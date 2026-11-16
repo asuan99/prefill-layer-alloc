@@ -11,6 +11,7 @@
 - promote 필요: 아니오 — 8·9차(2026-11-07)·10차(2026-11-10)·11차(2026-11-15: 사전등록 봉인 2건·감사 3회, 측정 결과 0). 11-08~09 코드 검토·예상 값은 사전 예측이라 미반영
 - 이번 세션(2026-11-16, CPU 재분석·미감사·인용 불가, 스크립트 `workspace/engine-port/results/motivation/reanalysis_2026-11-16/`): 사전 사다리와 10-29 긴 입력 사다리 원자료를 시간 지표로 재집계. **promote 필요: 예 (결정)** — 층 종류별 decode SM 스케일링을 Job으로 확인(사용자 2026-11-16), 지문·구성 대조가 유지되면 Workspace 실행도 공시 조건으로 수용 가능(사용자 2026-11-16)
 - 이번 세션(2026-11-16 2차, CPU 재집계·미감사·인용 불가, 스크립트와 값 `workspace/engine-port/results/motivation/reanalysis_2026-11-16/span_sm_mooncake/NOTE.txt`): implfix 게이트 Job 2개의 span별 GPU 시간(Nano, 32k 요청 하나, 2층 span, prefill 108/74/54 SM)에서 Mamba와 MLP의 SM 반응이 같고(74/108 1.342·1.341, 54/108 1.806·1.809) attention만 1.371·1.867, 74 SM 위는 층 종류 공통 포화, decode 동거가 첫 span을 약 10–12% 늦춤. CM-2의 prefill SM 항과 정본 수식 §8 층 종류별 효율 항의 첫 서빙 자료이나 설계된 측정이 아님(SM 3점·길이 1개). 정본 미반영
+- 결정(2026-11-16 3차, 사용자): 서빙 상한 비교 Job 2개 유지 · 작업 방식 두 항 메모리 저장(`existing-data-first-value-per-cost`) · span별 SM 반응 재집계는 claims-auditor 1회. **promote 필요: 예 (결정)**
 ## 현재 상태 (2026-11-16 2차)
 - **지금**: 본 측정 Job 4개 배정 대기 계속(08:26Z 전부 scheduling, 결과 0). 이번 세션은 방향 논의와 CPU 확인만 했고 사용자 결정으로 확정된 것은 없다
 - **논의에서 정리된 것(사용자와 공유, 결정 아님)**: (1) 단일 GPU SM 재배분 계열(층 종류별·span 단위·시간 기준 span과의 조합)은 처리량·TTFT 이득 상한 약 0.2%(위 재집계, 비중 × 스케일링 차이)로 정책 근거 없음. ITL을 고르게 하는 용도는 '겹친 span 구성별 decode 지연'이 미측정이라 값이 없을 뿐이고 기대값 낮음 (2) hybrid 고유성은 Mamba의 고정 크기 상태 하나에서 나온다 — 요청당 상주 메모리 s, decode step당 상태 읽기·쓰기(트래픽 식 `b₀·b`, a31에서는 0), 덮어쓰기라 정확히 같은 지점에서만 재사용, 진행 전체가 고정 크기. KV가 작다·긴 문맥에서 싸다는 attention 층이 적어 생기는 계수 차이 (3) 논문은 기법·특성화 모두 지금은 성립하지 않는다(긍정 결과 0, 규칙으로 쓸 측정 0)
@@ -30,21 +31,20 @@
 - **프로젝트 범주** / 단일 GPU SM 분할로는 논문이 서지 않음, 교수 방향은 multi-GPU / A hybrid 전용 multi-GPU · B 일반 multi-GPU 공간 분할 스케줄러 · A를 B 위에(권고, 다음 행동 1의 확인 뒤 결정) · C 특성화만. 교수 보고는 2026-11-16 회의에서 하지 않음 — 보고 시점·내용도 이 결정에 포함
 - **층 종류별 decode Job** / 방향이 multi-GPU로 가면 우선순위가 내려감 / 동거 칸만 1회(권고: 접는 문턱 = 구성별 지연 차이 × 시간 비중, 값 미정) · 세 칸 전부 · 보류. 매핑 도구 branch 병합 여부와 확인 실행 문턱 셋(미분류 시간 비율 상한, 두 방법 일치율 하한, replay 간 노드 집합 일치 하한)도 같이
 - **Mooncake 재편입** / 연기(2026-11-09)했으나 conversation trace가 긴 prefill + 긴 decode 실환경임을 확인 / 주 워크로드에 추가(도착률 축소 필요) · 간섭 셀을 이 분포로 교체 · 연기 유지
-- **이번 세션 재집계 감사** / span별 SM 반응 값은 미감사 / claims-auditor 1회 · 설계된 Job에서 다시 잼(권고) · 그대로 참고용
-- **서빙 상한 비교 Job 2개** / 대기열에 있음, 요청 수 상한 판정의 첫 서빙 자료 / 유지(권고) · 취소(되돌릴 수 없음)
+- **이번 세션 재집계 감사** / 결정(2026-11-16 3차): claims-auditor 1회 — 단일 GPU SM 재배분 계열을 닫는 근거로 쓸 수 있는지. 진행 중, 판정이 오면 이 줄 갱신
 - **평가 지표 추가** / 주 지표(요청 ITL p95 goodput)는 그대로, 평균 TPOT·요청별 최대 간격·완료 시각을 보조 열로 등록(권고) — Tropical은 요청별 평균 TPOT를 씀 / 간섭 셀에 vLLM arm 추가 여부 · 1단계(7 arm) 축소 여부
-- **작업 방식 메모리 저장** / (a) 새 측정 설계 전 기존 원자료가 같은 질문에 답하는지 확인 (b) 실험 순서는 '방향을 가르는 값 ÷ 비용', 접는 기준을 실행 전에 적음 / 저장(권고) · 보류
 - **간섭 셀 도착률 규칙·1단계 격자 단 수(2026-11-15 정리)** / 간섭: 0.5·0.911·1.23(권고) · 0.675·0.911·1.23 / 1단계: 4단 · 5단(권고 쪽) · 6단 — 프로젝트 범주 결정에 종속
 - **비용 수식 v2** / FLOPs·decode 항은 Mamba2 전용, causal 계수·ReplaySSM 인용·2s 커널 종속 / 층별 상태 항 분리(코드·문서·버전 동시, 대조 모델 측정 뒤 권고) · 보류
 - **HE0 셀 부하 재정의·통합 정책 측정 후속·보고서 후속** / 단일 GPU 정책 계열 — 프로젝트 범주가 multi-GPU로 정해지면 닫을지 함께 결정. 원문: `policy_tune/MEMO_HE0_cell_load_redefinition_2026-10-30.md`, implfix `RESULT_policy_implfix_2026-11-01.md`(하네스 PC 창 수정 + 플래그 분리 재측정 권고), 보고서 후속 (a)–(d)는 직전 커밋 `8d1e831c`의 이 절
 - **HyMux 원고·multi-GPU 위치** / 원고: 낮춤 · 구현 · 보류 / multi-GPU 위치는 프로젝트 범주 결정으로 대체
-- **봉인 문서 정오·잔여 정리** / worktree `agent-a33b…`·`agent-af8a…`·`agent-a65f…`(매핑 도구) 정리 · `fix/gate14-tci-analyze` 유지 · `handoff-report/claude_web_review_prompt_2026-10-28.md` 커밋 여부 · `/tmp/gate_t_*` 11개 삭제(권고) · 구판 runtime manifest 갱신(권고) · presubmit 차단 2건 범위 한정 OVERRIDE(권고) · roofline η 수식 §6 한 줄(권고) · 진단 PREREG rev2 addendum(`7af52ffb`) 문턱 그대로(권고)
+- **봉인 문서 정오·잔여 정리** / 처리(2026-11-16 3차): worktree `agent-a33b…`·`agent-af8a…` 삭제(main 병합분), `/tmp/gate_t_*` 삭제 · 남음: worktree `agent-a908…`(병합됨, 삭제 가능)·`agent-a65f…`(매핑 도구, 층 종류별 decode Job 결정에 종속) · `fix/gate14-tci-analyze` 유지 · `handoff-report/claude_web_review_prompt_2026-10-28.md` 커밋 여부 · 구판 runtime manifest 갱신·presubmit 차단 2건 범위 한정 OVERRIDE(권고였으나 대상 특정 필요 — 트랙 파일에 원문 맥락 없음) · roofline η 수식 §6 한 줄(promote 경로) · 진단 PREREG rev2 addendum(`7af52ffb`) 문턱 그대로
 ## 실행 중·미회수 Job
 - 회수 완료(이력): 고정 배치 리허설 7차 `pdmux-motivation-cap-e6064d2-20261114143917`(27분, 부팅 20개 done) · 사전 사다리 1–4차(측정 아님, 인용 불가). Job 안 리허설·부팅 재시도·부분 실패 경로는 GPU 미실행(시험 `tests/test_motivation_retry.py`)
 - **본 측정 Job 4개 제출·배정 대기(2026-11-15 제출, 2026-11-16 08:26Z 현재 전부 scheduling)**: 고정 배치 1·2회차 `pdmux-motivation-cap-7b5819f-20261115095207`·`pdmux-motivation-cap-309bea2-20261115095232`(09:52Z, 지문 `26a3fa8c…`, 봉인본 `results/motivation/PREREG_CAP_FIXED_BATCH_rev1_2026-11-15.md`) · 서빙 상한 비교 SG mixed `pdmux-motivation-cap-37e7e90-20261115122244`(창 720분)·PD-mux `pdmux-motivation-cap-881dc86-20261115122254`(창 540분)(12:22Z, 지문 `c5edd150…`, 봉인본 `results/motivation/PREREG_CAP_MEM_SERVING_rev1_2026-11-15.md`). 회수 = `fetch.sh motivation_cap <name>`, 서빙 두 Job이 끝나면 `mo_cap_analyze.py arms`로 고정 규칙을 읽는다. 기대값·결정·감사 처리는 두 봉인본(§7·§12/§13)과 PROJECT_STATUS 11차 블록. · **사전 사다리 1–4차 완료(측정 아님, 인용 불가)**: 네 대상 격자 확보 `results/motivation_pre_ladder_runs/<job>/analysis/pre_ladder.json`(미추적) — sharegpt SG mixed 엄격 1.23/1.66·기본 1.66/2.24·느슨 2.24/3.03, PD-mux 2.24/3.03·5.52/7.45·7.45/10.05; 간섭 짧은 쪽 자격 단 0.5–1.23; openchat PD-mux 엄격은 0.25에서도 미달; arXiv 요약 엄격은 무부하 상한이 0.9 미만(입력 p50 6,484). promote 필요: 아니오(11차 반영)
 ## 금지 서술 (링크만)
 128k 프로브 감사 금지 문안 · gate 감사 r1/r2 · telemetry 비대칭 감사 §3 · PREREG §9-2·§1-9 · RESULT_costterms §17 · Phase B 판정서 인용 금지 · `reports/audit/2026-11-08_unaudited_r1/` 각 판정서 · "슬롯 상한이 hybrid 고유" · M3 판정서 · J1 크기 문장 · AJ-2 J-H1 값 · 이번 세션 예상 값(`predict.json`)은 측정 아님
 ## 최근 로그
+- 2026-11-16 3차(main): catch-up, 결정 대기 중 방향 무관 묶음 처리(Job 2개 유지, 메모리 저장, worktree 2개·임시 디렉터리 정리, 재집계 감사 위임), Mooncake 긴 요청 막힘 빈도 어림 위임(`reanalysis_2026-11-16/mooncake_blocking/`, 판단용)
 - 2026-11-16 2차(main): catch-up, 매핑 도구 에이전트 위임·회수(미병합), 정본 수식으로 hybrid 고유 항 정리, span 구성·배치 계산, implfix 게이트 telemetry로 span별 SM 반응 재집계, 루프 겹침·계측 코드 확인, Mooncake trace 집계, Tropical 대조, 방향 논의(단일 GPU SM 재배분 정리 → multi-GPU 큰 그림·semi-disaggregated)
 - 2026-11-16(main): catch-up, 새 설계 실험 검토, 사전 사다리·10-29 긴 입력 사다리 CPU 재분석(실패 축·문헌식 SLO·시간 지표·그림 2개), 문헌 TTFT·TPOT 기준 대조, Workspace 생성·시작 시도(용량 거절), 방향·설계 상태·맴도는 원인 논의, 층 종류별 decode Job 확인 결정
 - 2026-11-13~16(main): 사전 사다리 4차 회수, 고정 배치·서빙 상한 비교 사전등록 봉인(감사 1회·2회), 본 측정 Job 4개 제출, promote 11차, 교수 보고 페이지 개편·감사 반영, 대기 Job 실패 가능성 검토
