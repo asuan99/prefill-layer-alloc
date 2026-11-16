@@ -51,6 +51,20 @@ class TestVesslLayout(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("ModuleNotFoundError", r.stderr)
 
+    def _digest_line(self, text):
+        line = [l.strip() for l in text.split("\n") if l.strip().startswith('hd="$(')]
+        self.assertEqual(len(line), 1)
+        return subprocess.run(["/usr/bin/bash", "-c", f'here="{self.mot}"; {line[0]}; echo "$hd"'], capture_output=True, text=True, timeout=120)
+
+    def test_the_job_script_digest_check_imports_through_the_symlink(self):
+        """2026-11-16: three measurement Jobs ended at the harness-digest guard (rc 16) -- `cd here && python3 -c` puts the
+        symlink-resolved cwd on sys.path."""
+        r = self._digest_line((ENG / "results" / "motivation" / "mo_cap_job.sh").read_text())
+        self.assertRegex(r.stdout.strip(), r"^[0-9a-f]{64}$", r.stderr[-600:])
+        old = """hd="$(cd "${here}" && python3 -c 'import mo_rehearsal as m; print(m.harness_digest())')\""""
+        r = self._digest_line(old)
+        self.assertIn("ModuleNotFoundError", r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
