@@ -1,0 +1,26 @@
+2026-11-16 2차 세션 CPU 재집계 스크립트 (미감사 · 인용 불가 · 정본 미반영)
+
+입력 자료
+- implfix worktree의 게이트 Job 2개 telemetry (설계된 측정 아님):
+  ~/Experiments/KISTI/prefill-layer-alloc-implfix/workspace/engine-port/results/impl_defects_gate/
+  pdmux-impl-defects-gate-c03d622-20261029060951, pdmux-impl-defects-gate-077434a-20261030070305
+- Mooncake FAST'25 공개 trace (저장소에 넣지 않음):
+  https://raw.githubusercontent.com/kvcache-ai/Mooncake/main/FAST25-release/traces/{conversation,toolagent,synthetic}_trace.jsonl
+  실행: python3 -I mooncake_stats.py <trace를 내려받은 디렉터리>
+- 정본 수식 코드 scripts/costmodel/analytic_terms.py (경로가 절대 경로로 박혀 있음)
+
+스크립트
+- span_mix.py / span_batch.py : Nano 층 배열과 예산 65536으로 span 구성과 attention 연산 비중 계산(요청 하나 / 배치)
+- chunk_survey.py : prefill_chunk 기록이 있는 arm별 배치 요청 수·토큰·span 층 수·SM 분할 조사
+- span_attn.py / span_attn2.py : 32k 단일 요청 2층 span의 chunk_gpu_ms를 span 구성 × prefill SM(108/74/54)으로 집계
+- coloc2.py : span 시간축 재구성 뒤 decode step을 겹친 span 구성으로 분류(이 자료에서는 attention span 전에 decode가 끝나 판정 불가)
+- mooncake_stats.py : 입력 길이 분위, 16k 이상 비중, 512토큰 블록·무제한 접두 캐시 가정의 새 prefill 토큰
+- move_cost.py : 요청 하나를 옮길 때의 메모리 양 s + k·L, Nano 대 a31(유도)
+
+읽은 값(중앙값, 두 Job이 0.5 ms 안에서 일치)
+- 2층 span, 32k, prefill 108 / 74 / 54 SM: Mamba+MLP 129.3 / 173.5 / 233.6 ms · attention+MLP 102.0 / 138.7 / 188.3 · Mamba+attention 157.0 / 212.6 / 287.5
+- 연립으로 푼 층 하나(유도): Mamba 92.2 ms, MLP 37.2, attention 64.9 (108 SM) · 74/108 비 1.342 / 1.341 / 1.371 · 54/108 비 1.806 / 1.809 / 1.867
+- 108 SM 실행은 decode가 없는 구간, 74·54 SM의 si>=12 span은 decode가 이미 끝난 뒤로 보임. 첫 span(si=0)은 decode 동거로 74 SM 191.3 ms, 54 SM 261.7 ms
+- Mooncake conversation: n 12,031, 입력 p50 6,909 / p95 39,552 / 최대 126,195, 16k 이상 요청 22.7%(입력 토큰의 62.7%), 출력 p50 350
+
+한계: SM 3점, 길이 1개, 게이트 Job, 독립 감사 0. 전력 제한·클럭 미대조.
