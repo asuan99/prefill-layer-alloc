@@ -1,0 +1,13 @@
+dstar-model proposal r1 (2026-11-17)
+W1: E[R]=286 ctx=373 D*=34 within 3% of best=[34]
+  D16  lam_cap(rho 1.13/1.16/1.19) = 2.446 / 2.297 / 2.225  binding=['ITL']
+  D24  lam_cap(rho 1.13/1.16/1.19) = 3.835 / 3.723 / 3.657  binding=['ITL']
+  D34  lam_cap(rho 1.13/1.16/1.19) = 4.308 / 4.291 / 4.274  binding=['ITL']
+  D44  lam_cap(rho 1.13/1.16/1.19) = 4.125 / 4.114 / 4.102  binding=['ITL']
+  D64  lam_cap(rho 1.13/1.16/1.19) = 3.364 / 3.364 / 3.364  binding=['ITL']
+W3: E[R]=1007 ctx=7609 D*=16 within 3% of best=[16]
+  D16  lam_cap(rho 1.13/1.16/1.19) = 0.291 / 0.291 / 0.291  binding=['ITL']
+  D24  lam_cap(rho 1.13/1.16/1.19) = 0.278 / 0.278 / 0.278  binding=['ITL']
+  D34  lam_cap(rho 1.13/1.16/1.19) = 0.260 / 0.260 / 0.260  binding=['TTFT']
+  D44  lam_cap(rho 1.13/1.16/1.19) = 0.175 / 0.175 / 0.175  binding=['TTFT']
+  D64  lam_cap(rho 1.13/1.16/1.19) = 0.000 / 0.000 / 0.000  binding=['TTFT']
