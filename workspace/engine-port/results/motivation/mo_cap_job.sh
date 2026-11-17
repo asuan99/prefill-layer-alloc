@@ -89,7 +89,8 @@ else
   [[ -n "${PDMUX_MOCAP_FACTOR:-}" ]] && common+=(--factor "${PDMUX_MOCAP_FACTOR}")
 fi
 if [[ -n "${PDMUX_MOCAP_EXPECT_HARNESS_DIGEST:-}" ]]; then
-  hd="$(cd "${here}" && python3 -c 'import mo_rehearsal as m; print(m.harness_digest())')"
+  # sys.path gets the path AS INVOKED: with cwd on sys.path Python resolves the results/ symlink (VESSL) and scripts/ is not found (2026-11-16)
+  hd="$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import mo_rehearsal as m; print(m.harness_digest())' "${here}")"
   echo "harness_digest=${hd}" >> "${out}/preflight.txt"
   [[ "${hd}" == "${PDMUX_MOCAP_EXPECT_HARNESS_DIGEST}" ]] || { echo "ABORT_HARNESS_DIGEST: ${hd:0:16} != registered ${PDMUX_MOCAP_EXPECT_HARNESS_DIGEST:0:16}" >&2; exit 16; }
 fi
