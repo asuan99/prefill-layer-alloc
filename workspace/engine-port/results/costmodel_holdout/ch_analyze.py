@@ -5,7 +5,7 @@ the committed prediction file (r1 and r0), descriptive columns.  CPU only.  No o
   ch_analyze.py --raw RAW_DIR --predictions <repo>/reports/cost_model/dstar/r1/holdout_w1_predictions.json
                 [--clk CLK.csv] --out ANALYSIS.json
 
-Registered rules (PREREG_DSTAR_R1_HOLDOUT rev0 section 5)
+Registered rules (PREREG_DSTAR_R1_HOLDOUT rev1 section 5)
   good request   : no error, TTFT <= 3000 ms, request-internal token ITL p95 <= 60 ms (sealed ph_verdict.req_good),
                    AND completed no later than the cell's last scheduled arrival + 120 s (drain rule)
   attainment     : sum(good) / sum(requests) over the 4 seeds of a (split, rung); pass = >= 0.90
@@ -13,7 +13,11 @@ Registered rules (PREREG_DSTAR_R1_HOLDOUT rev0 section 5)
   labels         : BRACKETED | NO_FAIL (every rung passes) | NO_PASS (lowest rung fails) | NONMONOTONE (a pass above the
                    first fail; the bracket is still the first-fail one) | INCOMPLETE (a registered cell is missing)
   capacity index : index of the bracket's lower rung in the global ladder; NO_FAIL / NO_PASS give a one-sided bound
-                   and an item that the bound cannot decide is UNDECIDED_OPEN (never HIT).
+                   (NO_PASS is open DOWNWARD: "anywhere below the lowest rung", audit B1) and an item that the bound
+                   cannot decide is UNDECIDED_OPEN (never HIT).
+  invalid cell   : a cell whose errored share (CELL_WALL_TIMEOUT excluded: that is a registered failure) is >= 0.5 is
+                   not a measurement (server death, audit B3) -> the split is INCOMPLETE.
+  INCOMPLETE     : no item is scored on that split, H-3 included (audit B2).
 """
 from __future__ import annotations
 
@@ -74,19 +78,46 @@ def _pcts(xs):
     return {q: (V.percentile(xs, p) if xs else None) for q, p in (("p50", 0.5), ("p95", 0.95), ("p99", 0.99))}
 
 
-def rung_row(runs, clk_rows=None):
+def cell_invalid(run):
+    """True when the cell is not a measurement: >= ERROR_INVALID_SHARE of its requests errored for a reason other than
+    the registered wall-clock cut (a dead server answers every request with a connection error; audit B3)."""
+    reqs = [r for s in run["segments"] for r in s["requests"]]
+    bad = sum(1 for r in reqs if r.get("error") and r.get("error_kind") != "CELL_WALL_TIMEOUT")
+    return bool(reqs) and bad / len(reqs) >= C.ERROR_INVALID_SHARE
+
+
+def send_delay_ms(raw, run_id):
+    """Client send delay (sent - scheduled arrival) of one cell from its raw segment file; the run record drops `sent_s`."""
+    out = []
+    for p in sorted((Path(raw) / "segments" / run_id).glob("*.jsonl")) if raw else []:
+        if ".poisoned" in p.name:
+            continue
+        for line in p.read_text().splitlines():
+            if line.strip():
+                r = json.loads(line)
+                if r.get("sent_s") is not None and r.get("scheduled_arrival_s") is not None:
+                    out.append((r["sent_s"] - r["scheduled_arrival_s"]) * 1e3)
+    return out
+
+
+def rung_row(runs, clk_rows=None, raw=None):
     """Pooled row of one (split, rung): attainment over its seeds + descriptive columns."""
     n = good = 0
     reasons = {}
     ttft, itl, over, steps, conc, thr, seeds = [], [], 0, 0, [], [], []
+    per_seed, delay = {}, []
     for run in runs:
         seeds.append(run["seed"])
         dur = sum(s["duration_s"] for s in run["segments"])
         life = 0.0
+        delay += send_delay_ms(raw, run.get("run_id", ""))
+        ps = per_seed.setdefault(str(run["seed"]), [0, 0])
         for r, late in cell_requests(run):
             n += 1
             g = is_good(r, late)
             good += g
+            ps[0] += g
+            ps[1] += 1
             if not g:
                 k = fail_reason(r, late) or "OTHER"
                 reasons[k] = reasons.get(k, 0) + 1
@@ -109,7 +140,13 @@ def rung_row(runs, clk_rows=None):
            "fail_share": {k: v / n for k, v in reasons.items()} if n else {},
            "ttft_ms": _pcts(ttft), "itl_ms": _pcts(itl), "itl_over_slo_step_share": (over / steps) if steps else None,
            "in_system_mean": statistics.fmean(conc) if conc else None,          # arrival -> completion, queue included
-           "n_errors": sum(v for k, v in reasons.items() if k == "ERROR")}
+           "n_errors": sum(v for k, v in reasons.items() if k == "ERROR"),
+           # descriptive only (audit M9): stability of the rung verdict, metric cliff (gate 6), client lag (confound 7)
+           "attainment_per_seed": {s: (g / m if m else None) for s, (g, m) in sorted(per_seed.items())},
+           "ttft_cliff_share": (sum(1 for x in ttft if x is not None and abs(x - C.TTFT_MS) <= C.TTFT_CLIFF_BAND * C.TTFT_MS)
+                                / n) if n else None,
+           "send_delay_ms": _pcts(delay) | {"max": max(delay) if delay else None, "n": len(delay)},
+           "invalid_cells": sorted(run.get("run_id", "?") for run in runs if cell_invalid(run))}
     if thr:
         row["clk"] = {"throttle_frac_mean": statistics.fmean(w["throttle_frac"] for w in thr),
                       "sm_mhz_median": statistics.median(w["sm_mhz_median"] for w in thr),
@@ -117,36 +154,39 @@ def rung_row(runs, clk_rows=None):
     return row
 
 
-def split_capacity(runs_D, D, clk_rows=None):
+def split_capacity(runs_D, D, clk_rows=None, raw=None):
     ladder = C.rungs_of(D)
-    rows, cells, missing = {}, [], []
+    rows, cells, missing, invalid = {}, [], [], []
     for r in ladder:
         rs = [x for x in runs_D if abs(x["spec"]["rate"] - r) < 1e-9]
         if sorted(x["seed"] for x in rs) != sorted(C.SEEDS):
             missing.append(r)
+        if any(cell_invalid(x) for x in rs):
+            invalid.append(r)
         if rs:
-            rows[r] = rung_row(rs, clk_rows)
+            rows[r] = rung_row(rs, clk_rows, raw)
             cells.append({"rate": r, "n": rows[r]["n"], "good": rows[r]["good"]})
     cap = V.capacity_per_D(cells, ladder)
     first_idx = C.RUNGS.index(ladder[0])
-    if missing:
+    if missing or invalid:
         label, lo, hi = "INCOMPLETE", None, None
     elif cap["first_fail"] is None:
         label, lo, hi = "NO_FAIL", C.RUNGS.index(ladder[-1]), IDX_MAX          # capacity index >= top rung
     elif cap["capacity"] is None:
-        label, lo, hi = "NO_PASS", -1, first_idx - 1                           # capacity index < lowest rung
+        label, lo, hi = "NO_PASS", -IDX_MAX, first_idx - 1                     # capacity index < lowest rung, open downward
     else:
         i = C.RUNGS.index(cap["capacity"])
         label, lo, hi = ("NONMONOTONE" if cap["nonmonotone"] else "BRACKETED"), i, i
     ff = cap["first_fail"]
     main = None
-    if ff is not None and ff in rows:
+    if label != "INCOMPLETE" and ff is not None and ff in rows:           # an incomplete split scores nothing (audit B2)
         sh = rows[ff]["fail_share"]
         itl_s = sh.get("ITL", 0.0) + sh.get("TTFT_ITL", 0.0)
         ttft_s = sh.get("TTFT", 0.0) + sh.get("TTFT_ITL", 0.0) + sh.get("DRAIN", 0.0)
         main = {"ITL_share": itl_s, "TTFT_share": ttft_s,
                 "main": "ITL" if itl_s > ttft_s else ("TTFT" if ttft_s > itl_s else "TIE")}
     return {"D": D, "label": label, "bracket": [cap["capacity"], ff], "idx_lo": lo, "idx_hi": hi, "missing_rungs": missing,
+            "invalid_rungs": invalid,
             "first_fail_reason": main, "rungs": {str(r): rows[r] for r in rows}}
 
 
@@ -206,8 +246,8 @@ def score(per_D, pred):
     if any(x is None for x in los):
         h5 = "NOT_SCORED"
     else:
-        best_lo = max(per_D[D]["idx_lo"] for D in C.D_GRID)
-        best_hi = max(per_D[D]["idx_hi"] for D in C.D_GRID)
+        best_lo = max(per_D[D]["idx_lo"] for D in C.D_GRID if D != 34)      # best of the OTHER splits (audit M1)
+        best_hi = max(per_D[D]["idx_hi"] for D in C.D_GRID if D != 34)
         a = per_D[34]
         h5 = "HIT" if a["idx_lo"] >= best_hi - 1 else ("MISS" if a["idx_hi"] < best_lo - 1 else "UNDECIDED_OPEN")
     return {"H-1": {m: {"per_D": h1[m], "all": _all(h1[m].values())} for m in h1},
@@ -224,7 +264,7 @@ def analyze(raw, pred_path, clk_path=None):
         raise SystemExit(f"ABORT_PREDICTIONS: sha256 {psha[:16]} != registered {C.PREDICTIONS_SHA256[:16]}")
     runs = load_runs(raw)
     clk_rows = COV.parse_clk(Path(clk_path).read_text()) if clk_path and Path(clk_path).exists() else None
-    per_D = {D: split_capacity([r for r in runs if r["arm"]["D"] == D], D, clk_rows) for D in C.D_GRID}
+    per_D = {D: split_capacity([r for r in runs if r["arm"]["D"] == D], D, clk_rows, raw) for D in C.D_GRID}
     return {"n_runs": len(runs), "predictions_sha256": psha, "clk": bool(clk_rows),
             "per_D": {str(D): per_D[D] for D in C.D_GRID}, "score": score(per_D, pred),
             "predicted": {str(D): {"r1": pred["per_D"][str(D)]["r1_bracket"], "r0": pred["per_D"][str(D)]["r0_bracket"]}

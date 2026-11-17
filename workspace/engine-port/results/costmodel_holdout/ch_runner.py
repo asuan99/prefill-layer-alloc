@@ -10,7 +10,12 @@ cell, run record, server stop; instrumentation OFF by its env allowlist).  This 
   (2) a replay function with a wall-clock safety: a replay still open CELL_WALL_EXTRA_S after its last scheduled arrival
       is cut, every request of that cell is recorded as failed (`CELL_WALL_TIMEOUT`), and the boot is restarted before
       the next cell (the server still holds the cut streams' work),
-  (3) one retry per boot (BOOT_ATTEMPTS); finished cells are kept (run_boot skips a cell whose record exists).
+  (3) one retry per boot (BOOT_ATTEMPTS); finished cells are kept (run_boot skips a cell whose record exists),
+  (4) a dead-server guard (audit B3): a cell in which >= ERROR_INVALID_SHARE of the requests came back with a
+      client-side error (connection refused / reset: the server process is gone) leaves NO run record and restarts the
+      boot, so the cell is run again; its segment file is kept as `<segment>.poisoned<k>.jsonl`,
+  (5) the first attempt's boot directory (server.log, boot.json, correctness.json) is kept as `boots/<id>.attempt<k>`
+      before a retry (audit M2).
 The 120 s drain rule is an ANALYSIS rule (ch_analyze): the replay itself waits for every stream, so the next cell
 starts on an empty server.
 """
@@ -41,7 +46,7 @@ class Replay:
     coroutine factory (default: the sealed loadgen); tests inject a fake."""
 
     def __init__(self, inner=None, extra_s=C.CELL_WALL_EXTRA_S):
-        self.inner, self.extra_s, self.poisoned, self.cut = inner, extra_s, False, []
+        self.inner, self.extra_s, self.poisoned, self.cut, self.dead = inner, extra_s, False, [], []
 
     def new_boot(self):
         self.poisoned = False
@@ -75,6 +80,13 @@ class Replay:
             self.cut.append(out_path.stem)
             return dur, recs
         recs = [json.loads(x) for x in out_path.read_text().splitlines() if x.strip()]
+        n_client = sum(1 for x in recs if x.get("error") and x.get("error_side") == "client")
+        if recs and n_client / len(recs) >= C.ERROR_INVALID_SHARE:
+            self.poisoned = True
+            keep = out_path.with_name(f"{out_path.stem}.poisoned{len(self.dead)}.jsonl")
+            os.replace(out_path, keep)
+            self.dead.append({"segment": f"{out_path.parent.name}/{out_path.stem}", "n": len(recs), "n_client_error": n_client})
+            raise BootPoisoned(f"{n_client}/{len(recs)} client-side errors in {out_path.parent.name}: server gone; no record kept")
         return summ["duration_s"], recs
 
 
@@ -92,11 +104,14 @@ def run_job(plan, out, make_server, replay, w1_pool, resume=False, run_id="local
         log = []
         for k in range(attempts):
             replay.new_boot()
+            bdir = out / "boots" / boot["boot_id"]
+            if k and bdir.exists():                                   # keep the failed attempt's server.log / boot.json
+                os.replace(bdir, out / "boots" / f"{boot['boot_id']}.attempt{k - 1}")
             try:
                 r = RU.run_boot(boot, out, make_server, replay, w1_pool, [], None, run_id)
                 st = r["status"]
-            except BootPoisoned:
-                st = "CELL_CUT_RESTART"
+            except BootPoisoned as e:
+                st = "SERVER_GONE_RESTART" if "server gone" in str(e) else "CELL_CUT_RESTART"
             log.append(st)
             missing = [x for x in want if not (out / "runs" / f"{x}.json").exists()]
             if not missing:
@@ -104,7 +119,7 @@ def run_job(plan, out, make_server, replay, w1_pool, resume=False, run_id="local
         res.append({"boot_id": boot["boot_id"], "status": "done" if not missing else "INCOMPLETE",
                     "attempts": log, "missing": missing})
     RU.dump({"job": plan["job"], "plan_sha": P.sha(plan), "boots": res, "resumed": bool(resume),
-             "cells_cut": list(replay.cut)}, out / "RUN_DONE.json")
+             "cells_cut": list(replay.cut), "cells_server_gone": list(getattr(replay, "dead", []))}, out / "RUN_DONE.json")
     return res
 
 

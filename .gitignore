@@ -170,6 +170,7 @@ workspace/engine-port/results/policy_*/**/meta/energy.csv
 workspace/engine-port/results/raw_export_20261028/*
 !workspace/engine-port/results/raw_export_20261028/MANIFEST.sha256
 workspace/engine-port/results/cap_char/policy_runs/*/raw/
+workspace/engine-port/results/costmodel_holdout_runs/*/raw/
 
 # 2026-11-11: Claude worktrees and Job raw telemetry / per-Job time series stay outside git (raw telemetry policy, CLAUDE.md)
 .claude/

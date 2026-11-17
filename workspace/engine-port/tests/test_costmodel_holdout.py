@@ -1,4 +1,4 @@
-"""CPU tests of the D* r1 hold-out harness (results/costmodel_holdout, PREREG_DSTAR_R1_HOLDOUT rev0).  No GPU, no server.
+"""CPU tests of the D* r1 hold-out harness (results/costmodel_holdout, PREREG_DSTAR_R1_HOLDOUT rev1).  No GPU, no server.
 Rule tests come in pairs: the registered rule holds, and the same data under the reverted rule gives a different answer
 (a test that cannot fail under the reverted rule is an identity gate, lesson 53)."""
 import asyncio
@@ -155,7 +155,8 @@ class RuleTests(unittest.TestCase):
         self.assertEqual((allp[16]["idx_lo"], allp[16]["idx_hi"]), (5, CA.IDX_MAX))
         nop = per_D(runs_with_capacity({D: -1 for D in C.D_GRID}))
         self.assertEqual(nop[24]["label"], "NO_PASS")
-        self.assertEqual((nop[24]["idx_lo"], nop[24]["idx_hi"]), (-1, 2))
+        self.assertEqual((nop[24]["idx_lo"], nop[24]["idx_hi"]), (-CA.IDX_MAX, 2))    # open downward (audit B1)
+        self.assertEqual((nop[16]["idx_lo"], nop[16]["idx_hi"]), (-CA.IDX_MAX, -1))
         rs = runs_with_capacity(R1_TRUE)
         rs = [r for r in rs if not (r["arm"]["D"] == 44 and r["seed"] == 304 and abs(r["spec"]["rate"] - C.RUNGS[4]) < 1e-9)]
         self.assertEqual(per_D(rs)[44]["label"], "INCOMPLETE")
@@ -165,6 +166,40 @@ class RuleTests(unittest.TestCase):
                 r["segments"][0]["requests"] = [req() for _ in range(100)]
         self.assertEqual(per_D(rs)[34]["label"], "NONMONOTONE")
         self.assertEqual(per_D(rs)[34]["idx_lo"], 6)
+
+    def test_a_mostly_errored_cell_makes_the_split_incomplete(self):
+        rs = runs_with_capacity(R1_TRUE)
+        dead = next(r for r in rs if r["arm"]["D"] == 24 and r["seed"] == 302 and abs(r["spec"]["rate"] - C.RUNGS[3]) < 1e-9)
+        dead["segments"][0]["requests"] = [dict(req(err="ClientConnectorError"), error_kind="client_exception") for _ in range(100)]
+        d = per_D(rs)[24]
+        self.assertEqual((d["label"], d["invalid_rungs"], d["first_fail_reason"]), ("INCOMPLETE", [C.RUNGS[3]], None))
+        self.assertEqual(per_D(rs)[34]["label"], "BRACKETED")
+        old = C.ERROR_INVALID_SHARE
+        try:
+            C.ERROR_INVALID_SHARE = 2.0                                             # reverted rule: the dead cell is a failed rung
+            d = per_D(rs)[24]
+            self.assertEqual((d["label"], d["idx_hi"]), ("NO_PASS", 2))             # a wrong bracket, silently
+        finally:
+            C.ERROR_INVALID_SHARE = old
+        cut = runs_with_capacity(R1_TRUE)                                         # the registered wall-clock cut stays a failure
+        c = next(r for r in cut if r["arm"]["D"] == 24 and r["seed"] == 302 and abs(r["spec"]["rate"] - C.RUNGS[8]) < 1e-9)
+        c["segments"][0]["requests"] = [dict(req(err="CELL_WALL_TIMEOUT"), error_kind="CELL_WALL_TIMEOUT") for _ in range(100)]
+        self.assertEqual(per_D(cut)[24]["label"], "BRACKETED")
+
+    def test_descriptive_columns(self):
+        rs = [run(34, C.RUNGS[5], s, 90 if s != 304 else 60, 10 if s != 304 else 40) for s in C.SEEDS]
+        rs[0]["segments"][0]["requests"][0]["ttft_ms"] = 2900.0                    # inside the +-5 % band
+        row = CA.rung_row(rs)
+        self.assertEqual(row["attainment_per_seed"], {"301": 0.9, "302": 0.9, "303": 0.9, "304": 0.6})
+        self.assertAlmostEqual(row["ttft_cliff_share"], 1 / 400)
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "segments" / rs[0]["run_id"]
+            d.mkdir(parents=True)
+            (d / "c.jsonl").write_text("".join(json.dumps({"sent_s": i + 0.004, "scheduled_arrival_s": float(i)}) + "\n" for i in range(10)))
+            (d / "c.poisoned0.jsonl").write_text(json.dumps({"sent_s": 99.0, "scheduled_arrival_s": 0.0}) + "\n")
+            sd = CA.rung_row(rs, raw=td)["send_delay_ms"]
+            self.assertEqual(sd["n"], 10)
+            self.assertAlmostEqual(sd["max"], 4.0, places=3)
 
     def test_pass_threshold_is_090(self):
         rs = [run(34, r, s, 89 if C.RUNGS.index(r) == 5 else (95 if C.RUNGS.index(r) < 5 else 50), 11 if C.RUNGS.index(r) == 5 else (5 if C.RUNGS.index(r) < 5 else 50))
@@ -219,6 +254,9 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(self.sc({**R1_TRUE, 24: 1})["H-4"], "UNDECIDED_OPEN")    # D24 below its own ladder: not comparable
         self.assertEqual(self.sc({**R1_TRUE, 44: 8})["H-5"], "MISS")              # D34 two rungs under the best split
         self.assertEqual(self.sc({**R1_TRUE, 44: 7})["H-5"], "HIT")
+        # audit M1: D34 open upward and the best split -> HIT (its own open bound is not the "best" it is compared with)
+        self.assertEqual(self.sc({**R1_TRUE, 34: 99})["H-5"], "HIT")
+        self.assertEqual(self.sc({**R1_TRUE, 34: 99, 44: 99})["H-5"], "UNDECIDED_OPEN")
 
     def test_open_brackets_never_score_a_hit(self):
         s = self.sc({D: 99 for D in C.D_GRID})                                    # every rung passes everywhere
@@ -226,15 +264,23 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(s["H-1"]["r1"]["per_D"]["16"], "MISS")                    # >= idx 5 against predicted idx 1
         self.assertEqual(s["H-1"]["r0"]["per_D"]["34"], "MISS")                    # >= idx 9 against predicted idx 7
         self.assertEqual(CA._within_one(9, CA.IDX_MAX, 8), "UNDECIDED_OPEN")       # a bound cannot confirm a prediction
-        self.assertEqual(CA._within_one(-1, 2, 3), "UNDECIDED_OPEN")
-        self.assertEqual(CA._within_one(-1, 2, 4), "MISS")
+        self.assertEqual(CA._within_one(-CA.IDX_MAX, 2, 3), "UNDECIDED_OPEN")
+        self.assertEqual(CA._within_one(-CA.IDX_MAX, 2, 4), "MISS")
         self.assertEqual(s["H-3"]["r1"]["all"], "NOT_SCORED")
+
+    def test_no_pass_at_the_bottom_of_the_ladder_is_open_downward(self):
+        s = self.sc({**R1_TRUE, 16: -1})                                          # audit B1: D16 fails at 1.80
+        self.assertEqual(s["H-1"]["r0"]["per_D"]["16"], "UNDECIDED_OPEN")          # r0 predicted idx 0: "< 1.80" cannot confirm it
+        self.assertEqual(s["H-1"]["r1"]["per_D"]["16"], "MISS")                    # r1 predicted idx 1: at least two rungs away
+        self.assertEqual(s["H-4"], "HIT")                                          # below the ladder is still below D24
 
     def test_incomplete_split_is_not_scored(self):
         rs = [r for r in runs_with_capacity(R1_TRUE) if not (r["arm"]["D"] == 34 and r["seed"] == 304)]
         s = CA.score(per_D(rs), self.pred)
         self.assertEqual(s["H-1"]["r1"]["per_D"]["34"], "NOT_SCORED")
         self.assertEqual((s["H-2"]["r1 (D64 strictly below D34)"], s["H-5"]), ("NOT_SCORED", "NOT_SCORED"))
+        self.assertEqual((s["H-3"]["r1"]["per_D"]["34"], s["H-3"]["r0"]["per_D"]["34"]), ("NOT_SCORED", "NOT_SCORED"))  # audit B2
+        self.assertEqual(s["H-3"]["r1"]["per_D"]["64"], "HIT")
 
     def test_analyze_refuses_a_changed_prediction_file(self):
         with tempfile.TemporaryDirectory() as td:
@@ -245,14 +291,15 @@ class ScoreTests(unittest.TestCase):
 
 
 class RunnerTests(unittest.TestCase):
-    def _fakes(self, slow_cell=None, dead_boot=None):
-        state = {"slow_done": False, "starts": {}}
+    def _fakes(self, slow_cell=None, dead_boot=None, die_at=None, die_always=False):
+        state = {"slow_done": False, "starts": {}, "died": False, "alive": True}
 
         class Srv:
             def __init__(s, bdir, argv, env):
                 s.log, s.port, s.name = Path(bdir) / "server.log", 1234, Path(bdir).name
                 s.log.write_text("[2026-11-17 10:00:00] boot\n")
                 state["starts"][s.name] = state["starts"].get(s.name, 0) + 1
+                state["alive"] = True
                 s.env = env
             def start(s): return "timeout" if dead_boot and dead_boot in s.name else "ok"
             def stop(s): return {"returncode": 0}
@@ -262,8 +309,12 @@ class RunnerTests(unittest.TestCase):
             if slow_cell and slow_cell in str(out_path) and not state["slow_done"]:
                 state["slow_done"] = True
                 await asyncio.sleep(5)
-            recs = [{"request_id": r["request_id"], "phase": r["phase"], "ttft_ms": 500.0, "token_itl_ms": [30.0] * 3, "error": "",
-                     "error_kind": "", "scheduled_arrival_s": r["arrival_s"] - first, "completion_s": r["arrival_s"] - first + 1.0,
+            if die_at and die_at in str(out_path) and (die_always or not state["died"]):
+                state["died"], state["alive"] = True, False                      # the server process dies in this cell
+            dead = not state["alive"]
+            recs = [{"request_id": r["request_id"], "phase": r["phase"], "ttft_ms": 500.0, "token_itl_ms": [30.0] * 3,
+                     "error": "ClientConnectorError" if dead else "", "error_side": "client" if dead else "",
+                     "error_kind": "client_exception" if dead else "", "scheduled_arrival_s": r["arrival_s"] - first, "completion_s": r["arrival_s"] - first + 1.0,
                      "input_tokens": r["input_tokens"], "requested_output_tokens": r["output_tokens"],
                      "observed_output_tokens": r["output_tokens"]} for r in reqs]
             Path(out_path).parent.mkdir(parents=True, exist_ok=True)
@@ -317,6 +368,37 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(done["cells_cut"], [target])
             self.assertEqual(done["boots"][1]["attempts"], ["CELL_CUT_RESTART", "done"])
             self.assertEqual(state["starts"][plan["boots"][1]["boot_id"]], 2)
+
+    def test_a_dead_server_leaves_no_record_and_the_boot_restarts(self):
+        with tempfile.TemporaryDirectory() as td:
+            plan = C.make_plan()
+            b = plan["boots"][2]
+            target = b["runs"][3]["run_id"]
+            Srv, replay, state = self._fakes(die_at=target)
+            out = Path(td) / "raw"
+            res = CR.run_job(plan, out, Srv, replay, W1_POOL)
+            self.assertEqual(CR.exit_code(res), 0)
+            runs = CA.load_runs(out)
+            self.assertEqual(len(runs), 132)
+            self.assertFalse([r["run_id"] for r in runs if CA.cell_invalid(r)])       # no errored cell was recorded as data
+            done = json.loads((out / "RUN_DONE.json").read_text())
+            self.assertEqual(done["boots"][2]["attempts"], ["SERVER_GONE_RESTART", "done"])
+            self.assertEqual([d["segment"].split("/")[0] for d in done["cells_server_gone"]], [target])
+            self.assertTrue(list((out / "segments" / target).glob("*.poisoned0.jsonl")))
+            self.assertTrue((out / "boots" / f"{b['boot_id']}.attempt0" / "server.log").exists())   # audit M2
+            self.assertTrue((out / "boots" / b["boot_id"] / "DONE.json").exists())
+            self.assertEqual(state["starts"][b["boot_id"]], 2)
+
+    def test_a_server_that_dies_twice_is_incomplete_rc17(self):
+        with tempfile.TemporaryDirectory() as td:
+            plan = C.make_plan()
+            target = plan["boots"][0]["runs"][5]["run_id"]
+            Srv, replay, state = self._fakes(die_at=target, die_always=True)
+            out = Path(td) / "raw"
+            res = CR.run_job(plan, out, Srv, replay, W1_POOL)
+            self.assertEqual(CR.exit_code(res), 17)
+            self.assertIn(target, res[0]["missing"])
+            self.assertFalse((out / "runs" / f"{target}.json").exists())
 
     def test_a_boot_that_never_starts_is_incomplete_rc17(self):
         with tempfile.TemporaryDirectory() as td:
@@ -409,6 +491,9 @@ class VesslLayoutTests(unittest.TestCase):
         if not (self.ch / "HARNESS_DIGEST.txt").exists():
             self.assertEqual(r.returncode, 13, r.stderr[-400:])
         self.assertEqual(self._job(PDMUX_HOLDOUT_SEALED="1", PDMUX_HOLDOUT_TEST_MODE="1").returncode, 16)
+        r = self._job(PDMUX_HOLDOUT_SEALED="1", PDMUX_HOLDOUT_RESUME="1")           # audit M13
+        self.assertEqual(r.returncode, 16)
+        self.assertIn("RESUME", r.stderr)
 
 
 if __name__ == "__main__":

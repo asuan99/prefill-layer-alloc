@@ -1,9 +1,11 @@
 #!/bin/bash
-# Job target of PREREG_DSTAR_R1_HOLDOUT (rev0): W1 constant-rate ladder on 5 static splits, one Job.  NOT SEALED: refuses
+# Job target of PREREG_DSTAR_R1_HOLDOUT (rev1): W1 constant-rate ladder on 5 static splits, one Job.  NOT SEALED: refuses
 # unless PDMUX_HOLDOUT_SEALED=1 (after the seal) or PDMUX_HOLDOUT_TEST_MODE=1 (CPU tests).
 #
 #   launch.sh --campaign costmodel_holdout --target workspace/engine-port/results/costmodel_holdout/ch_job.sh \
-#             --env PDMUX_HOLDOUT_SEALED=1 [--env PDMUX_HOLDOUT_RESUME=1]
+#             --env PDMUX_HOLDOUT_SEALED=1
+# PDMUX_HOLDOUT_RESUME is a CPU-test switch only: a new Job has a new raw path, and results of two Jobs are never pooled
+# (audit M13), so a sealed Job refuses it.
 #
 # The commit must carry the engine tree of digest 65cbb49d (policy_harness/ENGINE_DIGEST.txt): the Job refuses otherwise.
 # rc: 0 ok, 2 setup, 13 ABORT_ENGINE_DIGEST / ABORT_HARNESS_DIGEST / ABORT_DATASET, 16 config / unsealed / substrate,
@@ -20,7 +22,10 @@ summary="${PDMUX_HOLDOUT_SUMMARY:-${here}/../costmodel_holdout_runs/${name}}"
 cap_min=660                                   # ch_spec.HARD_CAP_MIN (tested equal)
 
 if [[ "${PDMUX_HOLDOUT_SEALED:-}" != 1 && "${PDMUX_HOLDOUT_TEST_MODE:-}" != 1 ]]; then
-  echo "ABORT_UNSEALED: hold-out harness not sealed (PREREG_DSTAR_R1_HOLDOUT rev0)" >&2; exit 16
+  echo "ABORT_UNSEALED: hold-out harness not sealed (PREREG_DSTAR_R1_HOLDOUT rev1)" >&2; exit 16
+fi
+if [[ "${PDMUX_HOLDOUT_SEALED:-}" == 1 && "${PDMUX_HOLDOUT_RESUME:-}" == 1 ]]; then
+  echo "ABORT_CONFIG: RESUME is not used in a sealed Job (no pooling across Jobs)" >&2; exit 16
 fi
 if [[ "${PDMUX_HOLDOUT_SEALED:-}" == 1 && "${PDMUX_HOLDOUT_TEST_MODE:-}" == 1 ]]; then
   echo "ABORT_CONFIG: SEALED and TEST_MODE are exclusive" >&2; exit 16
