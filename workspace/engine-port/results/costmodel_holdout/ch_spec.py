@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Registered constants and the plan of the D* r1 hold-out Job (PREREG_DSTAR_R1_HOLDOUT rev0, NOT SEALED).
+"""Registered constants and the plan of the D* r1 hold-out Job (PREREG_DSTAR_R1_HOLDOUT rev1, NOT SEALED).
 
 One Job: W1 (ShareGPT lengths, fixed output), 5 static non-sticky splits, a constant Poisson arrival rate per cell, a
 per-split ladder 1.8 x 1.15^k, 4 seeds.  The boot / load generator / cell execution are the sealed policy harness
@@ -41,6 +41,9 @@ CELL_ARRIVAL_S = 150.0                            # n_requests = round(rate x 15
 DRAIN_RULE_S = 120.0                              # analysis rule: completion later than last arrival + 120 s = failed
 CELL_WALL_EXTRA_S = 600.0                         # runner safety: a replay still open at last arrival + 600 s is cut
 BOOT_ATTEMPTS = 2                                 # one retry per boot (transient fault / cut cell)
+ERROR_INVALID_SHARE = 0.5                         # a cell with this share of errored requests is not a measurement (audit B3):
+                                                  # runner: no record is kept and the boot restarts; analysis: cell INVALID
+TTFT_CLIFF_BAND = 0.05                            # descriptive: share of requests with TTFT within +-5 % of the SLO (gate 6)
 W1_LENGTHS_SHA256 = "f3bd82bc87826c9aa06d525c6296a7a3b0a503d14d18f86184d30c8100b92255"     # CAP1-R / CAP2 pool (r1 input)
 
 # ---- time model (minutes; [derived], inputs are the r0/r1 capacities of the prediction file, not measurements) -----
