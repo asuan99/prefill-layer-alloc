@@ -1,0 +1,17 @@
+=== Job ===
+Name:                 pdmux-costmodel-holdout-407332a-20261117100702
+Slug:                 job-nc2z0zls6acb
+State:                succeeded
+Image:                ghcr.io/asuan99/sglang-runtime@sha256:1e0d335b2e68571c6bc424bed69ad78b481e4f418fc9222a924b4aa302a6867d
+Command:              bash /io/code/407332ada930f9e673de9ff29967c1dc0f5868d4/job_entry.sh
+Cluster:              cluster-betelgeuse
+Resource Spec:        resourcespec-a100x1
+Job Type:             k8s-job
+Created:              2026-11-17T10:07:11Z
+Started At:           2026-11-17T10:07:12Z
+Completed At:         2026-11-17T16:39:53Z
+Duration:             6h32m41s
+Image Pull Policy:    IfNotPresent
+Env Vars:             PDMUX_COMMIT=407332ada930f9e673de9ff29967c1dc0f5868d4, PDMUX_JOB_NAME=pdmux-costmodel-holdout-407332a-20261117100702, PDMUX_CAMPAIGN=costmodel_holdout, PDMUX_TARGET=workspace/engine-port/results/costmodel_holdout/ch_job.sh, PDMUX_IMAGE=ghcr.io/asuan99/sglang-runtime@sha256:1e0d335b2e68571c6bc424bed69ad78b481e4f418fc9222a924b4aa302a6867d, PDMUX_SPEC=resourcespec-a100x1, PDMUX_HOLDOUT_SEALED=1
+Object Volumes:       objvol-9vgmwmerzwd3:/io
+Cluster Volumes:      clustervol-havdzigstmv7:/data

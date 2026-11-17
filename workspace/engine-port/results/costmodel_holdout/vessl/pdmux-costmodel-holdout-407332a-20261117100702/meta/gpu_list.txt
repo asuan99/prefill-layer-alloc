@@ -1,0 +1,1 @@
+GPU 0: NVIDIA A100-SXM4-80GB (UUID: GPU-ff9dc35e-bc4b-6c21-ef89-1fbc61cdf72b)

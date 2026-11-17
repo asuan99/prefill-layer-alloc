@@ -1,0 +1,198 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>감사 판정서 — D* r1 hold-out (2026-11-18)</title>
+<style>body{font-family:"Noto Sans CJK KR","Noto Sans KR",sans-serif;max-width:1200px;margin:24px auto;padding:0 18px;line-height:1.55;color:#222}
+table{border-collapse:collapse;margin:8px 0 14px} th,td{border:1px solid #bbb;padding:3px 7px} th{background:#f0f0f0} code{background:#eee;padding:0 3px}
+.box{background:#f7f7f2;border-left:4px solid #888;padding:8px 14px;margin:10px 0}</style></head><body>
+<div class="box">claims-auditor 판정서 전문 보존본(2026-11-18, 이 대상 감사 1회차이자 마지막 회차, 읽기 전용 감사). 원문 그대로이며 편집하지 않았다.
+판정서가 가리키는 감사자의 임시 스크립트(scratchpad <code>re.py</code>·<code>itl.py</code>)는 보존되지 않는다 — 같은 표는 <code>audit_sensitivity.py</code>가 원자료에서 다시 계산했고 판정서 표와 불일치 0건이다.
+대상 보고서: <code>RESULT_dstar_r1_holdout_2026-11-18.html</code>(감사 반영판).</div>
+<h1>D* r1 hold-out 결과 감사 (1회차이자 마지막 회차, 읽기 전용)</h1>
+<p>대상 Job은 <code>pdmux-costmodel-holdout-407332a-20261117100702</code>입니다. 이 감사에서는 파일을 하나도 고치지 않았습니다.</p>
+<h2>원자료로 직접 재확인한 것</h2>
+<p>재계산 스크립트는 따로 짰고, 봉인 코드를 import하지 않았습니다. <code>raw/segments/*.jsonl</code>을 직접 읽었습니다(<code>/tmp/claude-1000/-home-wonho-Experiments-KISTI/41d5749c-e332-4dfd-86f8-e00155335e5d/scratchpad/re.py</code>, <code>itl.py</code>).</p>
+<ul>
+<li style="margin-left:0.0em"><b>33단 일치</b>: 달성률과 구간이 봉인 분석기 출력과 33단 전부 일치합니다. 예를 들어 D34@4.788은 0.873이고, 그중 seed 303이 0.514입니다. D64@5.51은 0.533입니다.</li>
+<li style="margin-left:1.6em">p95를 nearest-rank 방식으로 바꿔도 구간은 같습니다.</li>
+<li style="margin-left:0.0em"><b>drain 규칙</b>: 120초, 60초, 아예 끄는 경우 모두 33단 구간이 그대로입니다. drain 규칙은 판정에 영향이 없습니다.</li>
+<li style="margin-left:0.0em"><b>clk 파일</b>:</li>
+<li style="margin-left:1.6em"><code>raw/clk/&lt;job&gt;.csv</code>(224,211줄)는 meta <code>clk.csv</code>의 앞부분과 바이트까지 같습니다(cmp 통과).</li>
+<li style="margin-left:1.6em">빠진 85줄은 16:38:43.64–16:38:52 UTC 구간입니다. 마지막 셀은 16:38:42.09 UTC에 끝났습니다(run 레코드의 wall epoch). 그러니 빠진 부분은 모든 셀 창 밖입니다.</li>
+<li style="margin-left:1.6em">컨테이너 시각이 UTC라는 점도 맞습니다. start marker가 10:23:58Z이고 첫 표본이 10:24:21입니다.</li>
+<li style="margin-left:1.6em">봉인 <code>ph_covariates.parse_clk</code>는 시간대 없는 <code>strptime(...).timestamp()</code>를 써서, 분석 기계의 지역 시간대(KST)로 시각을 해석합니다.</li>
+<li style="margin-left:0.0em"><b>분할 적용</b>: D64 boot의 서버 로그에 sm_counts <code>(44,64)</code>가 들어 있습니다. 다만 telemetry가 꺼져 있어 실제로 그 분할이 적용됐는지는 로그로 보이지 않습니다. 단 전체 token ITL p95가 D16 &gt; D24 &gt; D34 &gt; D44 ≥ D64 순서로 단조라는 점은 정합합니다.</li>
+</ul>
+<h2>보고서에 없던 민감도 결과 (새로 계산, 기존 원자료, CPU)</h2>
+<table><thead><tr><th>바꾼 것</th><th>D16</th><th>D24</th><th>D34</th><th>D44</th><th>D64</th><th>H-2 r1</th><th>H-5</th></tr></thead><tbody>
+<tr><td>등록값</td><td>k1</td><td>k4</td><td>k6</td><td>k7</td><td>k7</td><td>MISS</td><td>HIT</td></tr>
+<tr><td>셀 앞 절반 도착만</td><td>k1</td><td>k4</td><td><b>k7</b></td><td>k7</td><td>k7</td><td>MISS</td><td>HIT(동률)</td></tr>
+<tr><td>셀 뒤 절반 도착만</td><td>k1</td><td>k4</td><td>k6</td><td><b>k6</b></td><td>k7</td><td>MISS</td><td>HIT</td></tr>
+<tr><td>ITL 문턱 63 ms (+5%)</td><td><b>k2</b></td><td><b>k5</b></td><td>k6</td><td>k7</td><td>k7</td><td>MISS</td><td>HIT</td></tr>
+<tr><td>ITL 문턱 57 ms (−5%)</td><td><b>k0</b></td><td>k4</td><td>k6 (첫 실패 사유 ITL 365 대 TTFT 366, 사실상 동률)</td><td>k7</td><td>k7</td><td>MISS</td><td>HIT</td></tr>
+<tr><td>ITL 문턱 55 ms (−8%)</td><td>k0</td><td><b>k3</b></td><td><b>k5, ITL 구속</b></td><td>k7</td><td>k7</td><td>MISS</td><td><b>MISS(2단 차)</b></td></tr>
+</tbody></table>
+<p>이 밖의 사실:</p>
+<ul>
+<li style="margin-left:0.0em"><b>seed 단위 쌍대 부호</b>: 같은 도착열을 다섯 분할에 넣었습니다. D64가 D34 이상인 것은 4.788에서 4/4 seed(동률 포함), 5.51과 6.33에서는 4/4 seed 모두 엄격히 큽니다. 단 5.51 이상은 과부하 셀이라 부호만 말할 수 있고 크기는 말할 수 없습니다.</li>
+<li style="margin-left:0.0em"><b>D64 ITL</b>: 6.33 req/s(실행 중 batch가 상한 48에 붙은 상태)에서도 요청별 ITL p95 &gt; 60 ms인 요청이 0건입니다. 중앙값은 44.0 ms입니다.</li>
+<li style="margin-left:0.0em"><b>D34 ITL</b>: 같은 조건에서 요청별 ITL p95 중앙값이 57.0 ms입니다. 60 ms 문턱까지 여유가 약 5%뿐입니다.</li>
+<li style="margin-left:0.0em"><b>전력 한도 노출</b>: 4.788 단에서 D64는 0.12–0.24, D34는 0.13–0.20입니다. CAP1-R에서도 D가 클수록 노출이 컸습니다(8.6→17.7%). 이번 Job과 boot 순서가 다른데도 같은 모양입니다. 그래서 노출은 boot 순서 교락보다는 D가 만드는 부하의 결과로 보이고, 방향은 D64에 불리합니다. 따라서 D64의 우위를 전력 노출로 설명할 수 없습니다.</li>
+</ul>
+<hr>
+<h2>주장별 판정</h2>
+<p><b>1. 실측 용량 구간 — CONFIRMED(등록 규칙 출력으로서) / PLAUSIBLE(용량 추정으로서, ±1단 정밀도)</b></p>
+<ul>
+<li style="margin-left:0.0em">규칙 출력은 독립 재계산으로 정확히 재현됩니다.</li>
+<li style="margin-left:0.0em">그러나 용량 추정으로 읽으면 구간 위치는 ±1단까지만 확정입니다. 근거는 셋입니다.</li>
+<li style="margin-left:1.6em">seed 하나를 빼면 D16, D24, D34가 각각 한 단 움직입니다.</li>
+<li style="margin-left:1.6em">셀의 앞/뒤 절반 중 어디를 보느냐에 따라 D34와 D44가 한 단 움직입니다.</li>
+<li style="margin-left:1.6em">ITL 문턱 ±5%에 D16과 D24가 한 단 움직입니다.</li>
+<li style="margin-left:0.0em"><b>confound 5(metric cliff), ITL 축</b>: 보고서 §5의 &quot;경계 단 판정을 흔드는 것은 SLO 문턱보다 seed 쪽이 크다&quot;는 TTFT 문턱만 움직여 본 결과입니다. ITL ±5%에서 D16과 D24 구간이 바뀌므로 이 문장은 과일반화입니다.</li>
+<li style="margin-left:0.0em"><b>셀 길이</b>: 뒤 절반만 보면 D44가 [4.16, 4.79)로 내려갑니다. TTFT 구속 분할의 150초 구간은 대기열이 쌓이는 도중의 값입니다. 지속 용량은 이보다 같거나 낮습니다.</li>
+<li style="margin-left:1.6em">PREREG §9-7은 &quot;ITL 구속 분할이 위로 치우친다&quot;고 예상했습니다. 실제로는 D16과 D24가 두 절반에서 같았고, 치우침은 TTFT 구속 쪽(D34–D64)에서 나타났습니다.</li>
+<li style="margin-left:0.0em"><b>seed 단위 신뢰구간</b>: 4 seed 평균의 t 신뢰구간(자유도 3)을 내면 다음과 같고, 전부 0.90을 포함합니다.</li>
+<li style="margin-left:1.6em">D34@4.788: 0.873 ± 0.38</li>
+<li style="margin-left:1.6em">D44@4.788: 0.940 ± 0.19</li>
+<li style="margin-left:1.6em">D64@4.788: 0.963 ± 0.12</li>
+<li style="margin-left:1.6em">D24@3.62: 0.861 ± 0.19</li>
+<li style="margin-left:1.6em">따라서 경계 단의 통과/실패는 통계적으로 확정되지 않았습니다. 판정은 합산 비율 규칙이 낸 것입니다.</li>
+</ul>
+<p><b>2. H-2 r1 MISS와 §7에 따른 lockstep 간격 항 철회 — CONFIRMED(MISS 판정과 등록된 철회 행동) / 철회를 넘는 해석은 NOT-YET-SUPPORTED</b></p>
+<ul>
+<li style="margin-left:0.0em">시험한 모든 축에서 MISS가 유지됩니다.</li>
+<li style="margin-left:1.6em">seed 하나 빼기: 5/5 MISS</li>
+<li style="margin-left:1.6em">셀 앞/뒤 절반: 둘 다 MISS</li>
+<li style="margin-left:1.6em">drain 120/60/없음: MISS</li>
+<li style="margin-left:1.6em">ITL 55/57/63 ms: MISS</li>
+<li style="margin-left:1.6em">TTFT ±5%: MISS</li>
+<li style="margin-left:0.0em">반전에 필요한 크기를 보면 우연으로 보기 어렵습니다.</li>
+<li style="margin-left:1.6em">r1이 맞으려면 D64가 3.15–3.62 req/s에서 ITL로 실패해야 합니다.</li>
+<li style="margin-left:1.6em">실측 D64는 batch 상한 포화에서도 ITL 초과 요청이 0이고 p95가 44 ms입니다.</li>
+<li style="margin-left:1.6em">기판 이동(§9-9)이나 boot 하나(§9-2)로 이걸 뒤집으려면 ITL이 약 36% 이상 늘어야 합니다.</li>
+<li style="margin-left:1.6em">전례상 GPU 간 용량 차는 약 15%(CAP1 대 CAP1-R의 D34)였습니다.</li>
+<li style="margin-left:1.6em">전력 노출은 앞서 봤듯 D64에 불리한 쪽입니다.</li>
+<li style="margin-left:1.6em">이 결과는 구간 위치만이 아니라 기전 수준의 반증입니다. H-3 r1도 D34–D64에서 MISS이고, 그 단들의 ITL 실패 비율은 0입니다.</li>
+<li style="margin-left:0.0em">철회 범위는 &quot;r1에 쓴 동거 decode 간격 항, 이 셀(W1, prefill eager, budget 65536)에서의 적용&quot;입니다. 다음은 지지되지 않습니다.</li>
+<li style="margin-left:1.6em">lockstep 결합이 없다는 해석</li>
+<li style="margin-left:1.6em">ANALYTIC_COST_FORMULAS §8 lockstep 칸의 식이 틀렸다는 해석. T_span의 크기와 빈도를 r1이 잘못 잡았을 가능성을 엔진 계측 없이 가를 수 없습니다(보고서 §9b 서술이 맞습니다).</li>
+<li style="margin-left:1.6em">A4(prefill 묶음 처리)가 원인이라는 해석. A4는 §7이 정한 재검토 후보일 뿐입니다.</li>
+</ul>
+<p><b>3. H-5 HIT의 문구와 §7 첫 행 동시 적용 — 사실 문장은 CONFIRMED / &quot;닫는다&quot;는 사용자 결정 필요</b></p>
+<ul>
+<li style="margin-left:0.0em">H-5 HIT 자체(D34 하단 k6이 최선 k7의 한 단 이내)는 등록값입니다. ITL ±5%, 셀 절반, seed 빼기에서도 HIT이 유지됩니다. 반전은 ITL 55 ms(−8%, ±5% 밖)에서만 일어납니다.</li>
+<li style="margin-left:0.0em">그러나 H-5는 판별력이 약합니다. 허용 폭 ±1단이면 다섯 분할 중 세 개(D34, D44, D64)가 HIT입니다. r0가 암묵적으로 고르는 D64도 HIT이고, 실측상 그쪽이 더 낫습니다.</li>
+<li style="margin-left:0.0em">r1이 예측한 순서는 D34 &gt; D44 &gt; D64였고, 실측 방향은 D64 ≥ D44 ≥ D34로 반대입니다. 4.788 단 seed 303 셀이 0.514 &lt; 0.762 &lt; 0.854, 뒤 절반에서는 D64 &gt; D44 = D34입니다.</li>
+<li style="margin-left:0.0em"><b>D34의 단은 seed 303 하나에 걸려 있습니다.</b> 그 셀의 실현 도착률은 5.44 req/s로 등록값(4.788)보다 13.5% 높습니다. 이 seed의 5.51 단 셀(실현 5.41)보다도 높습니다. 즉 단 축이 실현 도착률 기준으로는 단조가 아닙니다.</li>
+<li style="margin-left:0.0em">§7 첫 행(&quot;모형이 고른 static 분할이 실측 최선의 한 단 이내로 닫는다&quot;)과 둘째 행(항 철회, 새 식은 새 사전 예측 전 인용 금지)이 동시에 걸립니다.</li>
+<li style="margin-left:1.6em">철회 뒤에는 r1이 살아 있는 모형이 아니고, &quot;r1에서 항을 뺀 식&quot;은 새 식이라 둘째 행에 따라 인용할 수 없습니다.</li>
+<li style="margin-left:1.6em">그래서 첫 행의 &quot;닫는다&quot;를 걸 수 있는 살아 있는 모형이 없습니다.</li>
+<li style="margin-left:1.6em">r0로 바꿔 끼워 닫는 것은 사후 교체라 금지입니다. H-5는 r0에 대해 등록되지 않았습니다(표에 &quot;—&quot;).</li>
+<li style="margin-left:0.0em"><b>사용자 결정 필요</b></li>
+<li style="margin-left:1.6em">무엇: 결정 2026-11-16 4차(&quot;모델별 best static을 고르는 모형으로 닫는다&quot;)를 이 Job으로 닫을지.</li>
+<li style="margin-left:1.6em">왜: 고른 분할은 허용 폭 안에 들어왔지만, 고른 이유(기전)가 같은 Job에서 철회됐고, H-5의 기저 HIT 확률이 60%입니다.</li>
+<li style="margin-left:1.6em">선택지:</li>
+<li style="margin-left:3.2em">(a) &quot;닫지 않음. r1이 고른 분할의 위치 사실만 기록&quot; — <b>권고</b></li>
+<li style="margin-left:3.2em">(b) &quot;고원으로 기술(D34–D64가 ±1단 안), 모형 선택 주장 없음&quot;</li>
+<li style="margin-left:3.2em">(c) 새 식(A4 반영)의 사전 예측을 만들어 새 hold-out에서 시험 — 새 Job 필요</li>
+<li style="margin-left:3.2em">권고는 (a)이고, (b)의 고원 기술을 같이 써도 됩니다.</li>
+</ul>
+<p><b>4. &quot;D16·D24는 ITL 구속, D34 이상은 TTFT 구속&quot; — PLAUSIBLE(조건부)</b></p>
+<ul>
+<li style="margin-left:0.0em">등록 ITL 문턱 60 ms에서는 맞습니다. 첫 실패 단의 실패 사유 비율은 D16 ITL 1.0, D24 ITL 1.0, D34·D44·D64 TTFT 1.0입니다(D44는 ITL 실패 1건).</li>
+<li style="margin-left:0.0em">D44와 D64가 TTFT 구속이라는 것은 ITL 55–63 ms에서 모두 유지되어 견고합니다.</li>
+<li style="margin-left:0.0em">D34는 ITL cliff 위에 있습니다(confound 5, ITL 축).</li>
+<li style="margin-left:1.6em">여유가 약 5%입니다(포화 상태 요청별 ITL p95 중앙값 57.0 ms).</li>
+<li style="margin-left:1.6em">ITL 문턱 57 ms에서는 첫 실패 사유가 ITL 365 대 TTFT 366으로 동률입니다.</li>
+<li style="margin-left:1.6em">55 ms에서는 ITL 구속으로 바뀝니다.</li>
+<li style="margin-left:0.0em">&quot;TTFT 구속&quot;이 슬롯 포화 때문이라는 기전은 엔진에서 관측하지 못했습니다(telemetry OFF, batch 상한 48 조건).</li>
+</ul>
+<p><b>5. &quot;r0가 hold-out 전 항목 HIT&quot; — PLAUSIBLE(기록으로만) / 지지 증거로는 NOT-YET-SUPPORTED</b></p>
+<ul>
+<li style="margin-left:0.0em">허용 폭 끝에서 HIT한 것이 2건입니다.</li>
+<li style="margin-left:1.6em">D16은 seed 301을 빼거나 ITL 문턱을 63 ms로 올리면 MISS가 됩니다.</li>
+<li style="margin-left:1.6em">D34는 seed 303 하나에 걸린 단입니다.</li>
+<li style="margin-left:0.0em">r0는 D34, D44, D64에 같은 구간을 예측했습니다. 그래서 이 세 분할의 H-1은 실측이 k6–k8 어디에 있어도 HIT입니다.</li>
+<li style="margin-left:0.0em">r0의 H-2(&quot;D64 ≥ D34&quot;)는 동률을 포함하는 약한 예측입니다.</li>
+<li style="margin-left:0.0em">r0는 R Job에서 E-6, E-7, E-8이 MISS였고, 두 Job은 셀 종류와 GPU가 다릅니다.</li>
+<li style="margin-left:0.0em">r1의 H-2 MISS는 &quot;이 셀에서 그 항이 필요 없다&quot;는 뜻이지, &quot;r0 구조가 맞다&quot;는 뜻이 아닙니다.</li>
+</ul>
+<p><b>6. clk 결함이 판정에 영향이 없다는 주장 — CONFIRMED / 공시로 충분(MINOR), 단 다른 캠페인 점검 1건 필요</b></p>
+<ul>
+<li style="margin-left:0.0em"><code>ch_analyze</code>는 clk를 <code>rung_row</code>의 기술 열에만 씁니다. 판정에 쓰지 않습니다.</li>
+<li style="margin-left:0.0em">회수 파일이 짧은 문제(85줄)는 모든 셀 창 밖입니다(위에서 확인).</li>
+<li style="margin-left:0.0em">남는 위험은 다른 캠페인입니다. 이 파서를 <b>로컬(KST) 기계에서</b> VESSL clk에 적용한 분석이 있으면 같은 결함(창 표본 0 또는 9시간 어긋남)이 있습니다.</li>
+<li style="margin-left:1.6em">확인 대상: <code>power_cap/analysis_2026-10-07/pc_energy.py</code>, 그리고 로컬에서 재집계한 <code>covariates.json</code> 계열.</li>
+<li style="margin-left:1.6em">컨테이너 안에서 계산한 <code>REFCELL</code>은 안전합니다.</li>
+<li style="margin-left:1.6em"><code>policy_cap1r/throttle_by_D.json</code>은 별도 스크립트(<code>throttle_by_D.py</code>)라 해당 여부를 따로 확인해야 합니다.</li>
+</ul>
+<p><b>7. seed 간 SD(0.04–0.24)가 이항 표준오차보다 훨씬 큰 점 — CONFIRMED(약화 요인)</b></p>
+<ul>
+<li style="margin-left:0.0em">§6.1의 검출력 근거(&quot;±1단 오배치는 0.90 ± 0.03 안에서만 생긴다&quot;)는 분석 단위를 요청으로 잡아서 틀렸습니다. 실효 단위는 seed(도착열)이고 n = 4입니다.</li>
+<li style="margin-left:0.0em">약해지는 판정:</li>
+<li style="margin-left:1.6em">H-1의 경계 칸: r0의 D16과 D34, r1의 D24는 −1단 위치입니다.</li>
+<li style="margin-left:1.6em">H-5의 &quot;한 단 아래&quot;라는 크기: D34와 D44·D64 사이 차이는 미확정이고, 동률일 수 있습니다.</li>
+<li style="margin-left:1.6em">주장 1의 구간 위치 전반.</li>
+<li style="margin-left:0.0em">영향받지 않는 판정:</li>
+<li style="margin-left:1.6em">H-2(D64 ≥ D34): 모든 변형에서 같고, seed 단위 쌍대 부호도 일관됩니다.</li>
+<li style="margin-left:1.6em">H-4(D24 k4 대 D34 k6, 2단 차): 모든 seed 빼기에서 유지됩니다.</li>
+</ul>
+<hr>
+<h2>BLOCKER (promote 전에 고칠 것, 판정값은 바뀌지 않음)</h2>
+<ul>
+<li style="margin-left:0.0em"><b>B1</b>: 보고서 §5의 &quot;SLO 문턱보다 seed 쪽이 크다&quot;와 CM-6 행 제안의 &quot;D34 이상 TTFT 구속&quot; 앞에 ITL ±5% 결과를 넣어야 합니다.</li>
+<li style="margin-left:1.6em">ITL ±5%에서 D16과 D24가 ±1단 움직입니다.</li>
+<li style="margin-left:1.6em">D34의 첫 실패 사유는 57 ms에서 동률, 55 ms에서 ITL로 바뀝니다.</li>
+<li style="margin-left:1.6em">기존 원자료로 CPU에서 바로 됩니다. 위 표를 쓰면 됩니다.</li>
+<li style="margin-left:0.0em"><b>B2</b>: §7 첫 행(&quot;닫는다&quot;)을 정본, COSTMODEL, CONSENSUS §6에 &quot;모형이 best static을 고른다&quot;로 올리면 안 됩니다. 위 사용자 결정이 먼저입니다.</li>
+</ul>
+<h2>MINOR (공시)</h2>
+<ul>
+<li style="margin-left:0.0em">셀 절반 민감도: 뒤 절반에서 D44가 한 단 내려가고, 앞 절반에서 D34가 한 단 올라갑니다. 150초 구간은 TTFT 구속 분할에서 위로 치우칩니다.</li>
+<li style="margin-left:0.0em">H-5의 기저 HIT 확률은 3/5입니다. r0가 고르는 D64도 HIT입니다.</li>
+<li style="margin-left:0.0em">실행 중 분할이 실제로 지정 D였는지 로그로 직접 확인되지 않습니다(telemetry OFF). 정황(ITL이 D에 단조)만 있습니다.</li>
+<li style="margin-left:0.0em"><code>parse_clk</code> 시간대 결함이 다른 캠페인에 미쳤는지 점검이 필요합니다(주장 6).</li>
+<li style="margin-left:0.0em">실현 도착률이 등록값의 0.90–1.14배로 흩어집니다. seed 303은 4.788 단(5.44)이 5.51 단(5.41)보다 높습니다.</li>
+<li style="margin-left:0.0em">경계 단 판정은 seed 단위 신뢰구간으로 확정되지 않았습니다.</li>
+</ul>
+<h2>허용 문장</h2>
+<ul>
+<li style="margin-left:0.0em">&quot;Nano-9B-v2, A100 1장, 공개 PD-mux 루프, static 비sticky, W1, 일정 도착률, prefill eager, 150초 셀, 분할당 boot 1개 조건에서, 등록 규칙의 출력 구간은 D16 [2.07, 2.38) · D24 [3.15, 3.62) · D34 [4.16, 4.79) · D44 · D64 [4.79, 5.51)이며, 위치 정밀도는 ±1단이다(seed, 셀 창, ITL 문턱 ±5%에 의존).&quot;</li>
+<li style="margin-left:0.0em">&quot;r1의 H-2는 MISS다. 사전등록 §7에 따라 r1의 동거 decode 간격 항(이 셀 적용)을 철회한다. D64는 batch 상한 포화에서도 요청별 ITL p95가 60 ms를 넘는 요청이 0건이었다.&quot;</li>
+<li style="margin-left:0.0em">&quot;r1이 사전 등록으로 고른 D34는 이 셀에서 실측 최선(D44·D64)의 한 단 아래, 즉 허용 폭 안이었다. 같은 Job에서 r1이 그 분할을 고른 근거(D44·D64의 ITL 구속)는 관찰되지 않았다. 다섯 분할 중 세 개가 이 허용 폭을 만족한다.&quot;</li>
+<li style="margin-left:0.0em">&quot;등록 ITL 문턱 60 ms에서 첫 실패 사유는 D16·D24가 ITL, D34–D64가 TTFT였다. D34의 ITL 여유는 약 5%다.&quot;</li>
+<li style="margin-left:0.0em">&quot;r0의 사전 예측은 이 Job에서 전부 허용 폭 안이었다(그중 2건은 폭 끝). r0의 R Job MISS(E-6·E-7·E-8)와 함께 기록한다.&quot;</li>
+<li style="margin-left:0.0em">&quot;D34–D64는 이 사다리 해상도에서 고원이다. D34와 D44·D64 사이 한 단은 seed 하나에 걸려 있다.&quot;</li>
+</ul>
+<h2>금지 문장</h2>
+<ul>
+<li style="margin-left:0.0em">&quot;D* 모형(r1)이 Nano의 best static을 한 단 이내로 고른다 / 이 범위에서 닫혔다.&quot;</li>
+<li style="margin-left:0.0em">&quot;D34(또는 D44·D64)가 Nano의 최선·운영 기본 static이다.&quot; (PREREG §0, 결정 40/43)</li>
+<li style="margin-left:0.0em">&quot;lockstep 결합은 없다&quot; / &quot;정본 수식 §8 lockstep 칸이 반증됐다&quot; / &quot;A4가 원인이다.&quot;</li>
+<li style="margin-left:0.0em">&quot;r0가 옳은 모형이다 / r0 복권 / r0로 닫는다.&quot;</li>
+<li style="margin-left:0.0em">&quot;D34 이상은 ITL 문턱과 무관하게 TTFT 구속이다.&quot;</li>
+<li style="margin-left:0.0em">&quot;SLO 문턱은 구간 판정을 바꾸지 않는다.&quot;</li>
+<li style="margin-left:0.0em">&quot;용량 X req/s를 지속한다.&quot; (셀 150초)</li>
+<li style="margin-left:0.0em">&quot;D64가 D34보다 X% 높다.&quot; (과부하 셀은 부호만)</li>
+<li style="margin-left:0.0em">&quot;D34가 D44·D64보다 한 단 낮다(확정).&quot;</li>
+</ul>
+<h2>해소에 필요한 것 (기존 자료 우선)</h2>
+<ul>
+<li style="margin-left:0.0em">ITL ±5% 표와 셀 절반 표를 보고서 §5에 추가합니다. 기존 원자료, CPU입니다(B1).</li>
+<li style="margin-left:0.0em">seed 단위 쌍대 부호 표(분할 쌍별 4 seed 부호)를 넣습니다. 기존 원자료입니다.</li>
+<li style="margin-left:0.0em">로컬에서 VESSL clk에 <code>parse_clk</code>을 적용한 분석 목록을 점검합니다(grep으로 1회).</li>
+<li style="margin-left:0.0em">§7 첫 행 처리에 대한 사용자 결정을 받습니다(권고 (a)).</li>
+<li style="margin-left:0.0em">새 Job은 권고하지 않습니다. D34와 D44·D64의 순서를 꼭 정해야 한다면, 그때만 다음을 검토합니다.</li>
+<li style="margin-left:1.6em">분할당 boot 2개 이상, ABAB 번갈이 순서</li>
+<li style="margin-left:1.6em">4.79와 5.51 두 단만, 8 seed, 600초 셀</li>
+<li style="margin-left:1.6em">등록 SLO 고정, 같은 Job 안에서</li>
+<li style="margin-left:1.6em">다만 정책 비교 벤치가 아니라는 PREREG §0 한계는 그대로라, 이 Job으로도 운영 기본값은 정하지 못합니다.</li>
+</ul>
+<p>이 대상 감사는 이것으로 끝입니다(상한 1회). 남은 것은 사용자 결정 1건(주장 3)입니다.</p>
+<h2>관련 파일</h2>
+<ul>
+<li style="margin-left:0.0em"><code>/home/wonho/Experiments/KISTI/prefill-layer-alloc/workspace/engine-port/results/costmodel_holdout_runs/pdmux-costmodel-holdout-407332a-20261117100702/analysis/RESULT_dstar_r1_holdout_2026-11-18.html</code></li>
+<li style="margin-left:0.0em"><code>/home/wonho/Experiments/KISTI/prefill-layer-alloc/workspace/engine-port/results/costmodel_holdout_runs/pdmux-costmodel-holdout-407332a-20261117100702/analysis/holdout_result.json</code></li>
+<li style="margin-left:0.0em"><code>/home/wonho/Experiments/KISTI/prefill-layer-alloc/workspace/engine-port/results/costmodel_holdout/PREREG_DSTAR_R1_HOLDOUT_rev1_2026-11-17.md</code></li>
+<li style="margin-left:0.0em"><code>/home/wonho/Experiments/KISTI/prefill-layer-alloc/workspace/engine-port/results/cap_char/policy_harness/ph_covariates.py</code> (22–30행, 시간대 없는 <code>timestamp()</code>)</li>
+<li style="margin-left:0.0em"><code>/tmp/claude-1000/-home-wonho-Experiments-KISTI/41d5749c-e332-4dfd-86f8-e00155335e5d/scratchpad/re.py</code></li>
+<li style="margin-left:0.0em"><code>/tmp/claude-1000/-home-wonho-Experiments-KISTI/41d5749c-e332-4dfd-86f8-e00155335e5d/scratchpad/itl.py</code></li>
+</ul>
+</body></html>
