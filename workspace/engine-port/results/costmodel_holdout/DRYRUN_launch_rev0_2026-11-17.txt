@@ -1,0 +1,8 @@
+# dry-run 2026-11-17 (제출 없음). worktree ~/Experiments/KISTI/prefill-layer-alloc-holdout, branch holdout-dstar-r1 = 992ff8e8 + 하네스 커밋 8331f5f9.
+# 봉인(감사 수리 + HARNESS_DIGEST.txt 커밋) 뒤 커밋 해시와 Job 이름이 바뀌므로 그때 dry-run을 다시 뽑는다.
+# 명령: PDMUX_VESSL_ENV=<main>/workspace/engine-port/scripts/vessl/vessl.env bash workspace/engine-port/scripts/vessl/launch.sh --campaign costmodel_holdout --target workspace/engine-port/results/costmodel_holdout/ch_job.sh --env PDMUX_HOLDOUT_SEALED=1
+job name : pdmux-costmodel-holdout-8331f5f-20261117082823
+commit   : 8331f5f9b84ca5020bfe8783dea41995dd9f7572
+rate     : $1.48/h (resourcespec-a100x1) -- billed while running
+command  : vesslctl job create -n pdmux-costmodel-holdout-8331f5f-20261117082823 -r resourcespec-a100x1 -i ghcr.io/asuan99/sglang-runtime@sha256:1e0d335b2e68571c6bc424bed69ad78b481e4f418fc9222a924b4aa302a6867d --image-pull-policy IfNotPresent --cluster-volume clustervol-havdzigstmv7:/data --object-volume objvol-9vgmwmerzwd3:/io -e PDMUX_COMMIT=8331f5f9b84ca5020bfe8783dea41995dd9f7572 -e PDMUX_JOB_NAME=pdmux-costmodel-holdout-8331f5f-20261117082823 -e PDMUX_CAMPAIGN=costmodel_holdout -e PDMUX_TARGET=workspace/engine-port/results/costmodel_holdout/ch_job.sh -e PDMUX_IMAGE=ghcr.io/asuan99/sglang-runtime@sha256:1e0d335b2e68571c6bc424bed69ad78b481e4f418fc9222a924b4aa302a6867d -e PDMUX_SPEC=resourcespec-a100x1 -e PDMUX_HOLDOUT_SEALED=1 --tag costmodel-holdout --cmd bash\ /io/code/8331f5f9b84ca5020bfe8783dea41995dd9f7572/job_entry.sh
+(dry-run: nothing uploaded or created; add --submit after approval)
