@@ -1,6 +1,6 @@
-# 사전등록 rev1 (미봉인) — D\* 모형 r1 hold-out: 짧은 대화 워크로드의 일정 도착률 사다리, static 분할 5개, 2026-11-17
+# 사전등록 rev1 (봉인 2026-11-17) — D\* 모형 r1 hold-out: 짧은 대화 워크로드의 일정 도착률 사다리, static 분할 5개, 2026-11-17
 
-> **봉인 상태: 미봉인 rev1.** 측정 0, 판정 0, 제출 0. 남은 순서: 봉인 → `ch_digest.py make`로 `HARNESS_DIGEST.txt` 생성 → dry-run 재실행(커밋 해시가 바뀜; `DRYRUN_launch_rev0_2026-11-17.txt`는 rev0 기록) → 사용자 승인 → 제출.
+> **봉인 상태: 봉인 rev1 (2026-11-17, 사용자 승인 "권고대로 진행 및 job 제출").** 봉인 시점 측정 0, 판정 0. 하네스 지문은 같은 커밋의 `HARNESS_DIGEST.txt`. 이 뒤로 이 문서와 하네스 바이트는 고치지 않는다(`DRYRUN_launch_rev0_2026-11-17.txt`는 rev0 기록; 제출 기록은 `vessl_jobs.tsv`).
 > **하네스 감사 1회 실시(2026-11-17, claims-auditor), 판정 = 수리 후 제출.** BLOCKER B1–B4 수리, MINOR M1·M2·M3·M9·M13 수리, M4–M8·M10–M12 공시(§10 대조표). 기술 측정 규약에 따라 이 대상의 감사는 이것으로 끝이다.
 > 지위: 사용자 결정 2026-11-16 4차(static SM 분할 비용 모형은 모델별 best static을 고르는 모형으로 닫는다)와 2026-11-17("진행": hold-out 셀 = 짧은 대화 워크로드의 일정 도착률 사다리)의 실행 문서. **기술 측정**이다 — 정책 비교·우열 판정이 없고, 사전 예측의 항목별 HIT/MISS만 낸다.
 > 수치 라벨: [모델](`dstar_model_r1.py` 출력) · [유도] · [코드] · [결정](사용자, 날짜) · [제안] · [사후 재현](예측 아님).
@@ -117,7 +117,7 @@
 
 - **Job 1개**, GPU 1장(`resourcespec-a100x1`). 한 비교의 arm(분할 5개)이 한 Job 안에 있다.
 - 시간 [유도, `ch_spec.time_model()`; 입력은 예측 용량이며 측정값 아님]: 셀 493분(도착 330분 + drain·여유) + boot 5개 × 8분 = **약 533분(8.9시간)**. hard cap 660분(×1.24, Job 스스로 집행). 서빙 구간이 Job 벽시계의 약 92%, 도착이 진행 중인 구간이 약 62%.
-- ★6시간 원칙 초과: 비용 항 캠페인의 "Job ≤ 360분" 원칙을 넘는다. 줄이는 방법은 seed 2개씩 Job 2개로 나누는 것인데, 그러면 단의 달성률을 서로 다른 GPU의 Job에 걸쳐 합산하게 된다("Job 간 수치를 합치지 않는다"와 충돌). 한 Job 유지가 이 문서의 등록값이고, 분할 여부는 사용자 결정이다.
+- ★6시간 원칙 초과: 비용 항 캠페인의 "Job ≤ 360분" 원칙을 넘는다. 줄이는 방법은 seed 2개씩 Job 2개로 나누는 것인데, 그러면 단의 달성률을 서로 다른 GPU의 Job에 걸쳐 합산하게 된다("Job 간 수치를 합치지 않는다"와 충돌). 한 Job 유지가 등록값이다 [결정](사용자, 2026-11-17: 한 Job 유지).
 - 제출 커밋: `992ff8e8` 위에 이 하네스 디렉터리와 시험만 얹은 branch(worktree `~/Experiments/KISTI/prefill-layer-alloc-holdout`, branch `holdout-dstar-r1`). main에서 제출하면 Q-2로 rc 13이다.
 - 명령(봉인·승인 뒤, 그 worktree에서):
   `PDMUX_VESSL_ENV=<main>/workspace/engine-port/scripts/vessl/vessl.env bash workspace/engine-port/scripts/vessl/launch.sh --campaign costmodel_holdout --target workspace/engine-port/results/costmodel_holdout/ch_job.sh --env PDMUX_HOLDOUT_SEALED=1`
