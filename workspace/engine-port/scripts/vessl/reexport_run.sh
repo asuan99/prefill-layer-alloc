@@ -1,8 +1,8 @@
 #!/bin/bash
 # reexport_run.sh -- re-export an EARLIER Job's run directory from the cluster volume to the object volume (2026-11-17).
 #
-# WHY: pdmux-motivation-cap-de09fbe-20261117103455 finished rc 0 but its object-volume export lacked 19 files, SHA256SUMS
-# among them (DONE was there), so fetch.sh refused it.  The originals live in ${DATA}/runs/<job> on the cluster volume, which
+# WHY: pdmux-motivation-cap-de09fbe-20261117103455 finished rc 0 but its object-volume export lacked 19 files: the outer
+# SHA256SUMS plus 18 others (1 measurement file, raw/boots/capfb-r2_r2_nano_cap256/cells.jsonl; DONE was there), so fetch.sh refused it.  The originals live in ${DATA}/runs/<job> on the cluster volume, which
 # cannot be listed from outside.  This target repeats job_entry.sh's export step for that run: same file selection (meta, logs,
 # result files newer than start.marker, no .triton_cache), copies what is missing or differs, and writes SHA256SUMS computed
 # from the SOURCE (cluster volume) bytes.  It measures nothing and needs no GPU:
