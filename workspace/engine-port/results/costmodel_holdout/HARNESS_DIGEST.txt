@@ -1,0 +1,15 @@
+{
+ "digest": "6368e674278a9228360309b0be7a752758dc0baf63cfa178c12a236f5b07faf4",
+ "files": {
+  "results/cap_char/policy_harness/ENGINE_DIGEST.txt": "5c0146f871c6d382d8d1e526047f657358ff9e1bfca1637a98e3b786b87d61a0",
+  "results/cap_char/policy_harness/HARNESS_DIGEST.txt": "5bf416a7d9f29d85e7f1a7f0c55b66948f2c1ccb81bbec33d05fe23f482848c5",
+  "results/costmodel_holdout/ch_analyze.py": "588cf74b31ce478fb7c6fd7d8888ed8b3d33a0370d34e44ce6bc0dca3abd3e90",
+  "results/costmodel_holdout/ch_digest.py": "bde1910dd15881426221998fa9641eb2091eff1262866f1bf25a7397da6598ae",
+  "results/costmodel_holdout/ch_job.sh": "d1d60895201b2fbeaee22c1901cd5c57e1dad6ce8afe6cac0ba34672f5cc0c2f",
+  "results/costmodel_holdout/ch_runner.py": "0dcd2eee59ab7979bb3279e0581450462094bb5425f53616f09b4dbdf232db8f",
+  "results/costmodel_holdout/ch_spec.py": "53cba879933c4120befa531f098500a8704b062c3c9c5faaf95acbaa776d96c0"
+ },
+ "plan_sha": "6ad0f11ed101ee434d10dbdd1f57794dab5050dcf7c3a4ba20df9e558121a3b9",
+ "predictions_sha256": "a9c3fa28d30a98200b47cec3f0825351e29124ae1275ebd204f29c2f9fe7b02b",
+ "w1_lengths_sha256": "f3bd82bc87826c9aa06d525c6296a7a3b0a503d14d18f86184d30c8100b92255"
+}
