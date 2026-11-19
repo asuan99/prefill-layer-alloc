@@ -8839,3 +8839,10 @@ layer-type 기반 정책 중 층 경계 SM 전환 계열은 시험한 구현(KIS
 - 허용 문안과 금지 목록의 원문은 `reports/audit/2026-11-08_unaudited_r1/AUDIT_*_r1_2026-11-08.md` 4건과 `workspace/engine-port/results/opchar/AUDIT_sync_green_graph_2026-11-03.md`; 요약은 `PROJECT_STATUS.md` 파일 끝 10차 6줄. 모두 GO-with-edits, 死因 0, §1/§2/§6 모순 없음.
 - 공시: (a) D\* 대조는 사후 재현이고 예측 시험은 R Job 채점뿐 — §6 C의 "미검증·시험 가능" 불변 (b) F2·F4·F6 루프 구조는 SGLang 원본의 것이라 프로젝트 선택이 아님 — §6 G의 "공개 PD-mux 루프 범위" 불변 (c) cap 48은 최초 도입 시 근거 기록 없음, 통제 상수 역할 (d) green stream graph replay 뒤 device sync 조기 반환은 서빙 수치와 무관(범위 한정).
 - 결정(2026-11-09/10: 비교 기준선 SG chunk·SG mixed·vLLM 모두 기준선·주 비교 SG mixed, 측정 순서, 상한·트래픽 측정 추가, a31 대조, arXiv 요약 출력 조건)은 판정이 아니며 §6 등급을 바꾸지 않는다. 원문 `tracks/main.md`(git 이력)·`reports/motivation_gap_2026-11-09/`.
+
+## 13. 공시 추가 (2026-11-19 promote 12차 — 결정 2026-11-16~18 5건·감사 3건[span별 SM 반응 재집계 r1·고정 배치·D\* r1 hold-out], 등급 변경 0; 기존 줄 번호 보존을 위해 파일 끝에 둔다)
+
+- §1 새 확정 결론 없음 · §2 철회 신규 항목 없음(아래 (a)는 r1 식의 한 항 철회이지 §2 claim 철회가 아님) · §6 등급 변경 0. 요약은 `PROJECT_STATUS.md` 파일 끝 12차 6줄, 진척은 `COSTMODEL.md` CM-1·CM-2·CM-6.
+- 공시: (a) D\* r1 hold-out: 사전등록 §7에 따라 r1의 동거 decode 간격 항(W1·prefill eager·budget 65536 셀 적용) 철회, '모델별 best static을 고르는 모형'은 닫지 않음(결정 2026-11-18) — §6 C·E의 "미검증·시험 가능" 불변, 운영 기본값 근거 아님(PREREG §0) (b) span별 SM 반응 재집계: "74 SM 위 공통 포화" REFUTED, 층 종류 차이 4% 이내는 이 셀(Nano·32k 한 요청·2층 span·eager) 한정 PLAUSIBLE, "이득 상한 약 0.2%"는 계열 상한으로 NOT-YET-SUPPORTED — §1-3 층 경계 SM 전환 계열 死(범위 정정 2026-10-29)를 바꾸지 않고 decode 쪽 경로는 미측정 (c) 고정 배치: 해석식 하한 위반 0셀(자명에 가까움), 배치 기울기 방향 PLAUSIBLE·state 귀속 NOT-YET-SUPPORTED, 불일치 4셀 '대표값 없음'.
+- 판정서 원문(허용 문장·금지 문안 링크): `workspace/engine-port/results/costmodel_holdout_runs/pdmux-costmodel-holdout-407332a-20261117100702/analysis/AUDIT_dstar_r1_holdout_2026-11-18.html` · `workspace/engine-port/results/motivation_cap_runs/rounds_capfb_2026-11-17/AUDIT_cap_fixed_batch_2026-11-17.html` · span 재집계 감사는 판정서 파일 없음(원문 = `tracks/main.md` git 이력 2026-11-16 3차). 미반영: 조성별 기울기 표(사후·미감사).
+- 결정(2026-11-16~18)은 판정이 아니며 §6 등급을 바꾸지 않는다. 원문 `tracks/main.md`(git 이력).
