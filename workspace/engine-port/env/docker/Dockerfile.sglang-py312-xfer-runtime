@@ -1,0 +1,26 @@
+# PUBLIC image for the KV 전달 시간 Job: the existing py312 runtime (byte-unchanged, referenced by digest) + the PD-disaggregation
+# transfer stack.  No project engine code, patches, PREREG or results (the image is public).  Separate file on purpose: the
+# other campaigns keep using sglang-py312-runtime@sha256:4414b5f9... untouched.
+#   apt  libibverbs1 ibverbs-providers   -- mooncake's engine.so links libibverbs.so.1 (no RDMA device is used on VESSL)
+#   pip  mooncake-transfer-engine-cuda13==0.3.14, msgpack==1.2.4, sglang-router==0.3.2 (requirements.xfer-addon.txt)
+# Rebuild only when this file, requirements.xfer-addon.txt or the base digest changes.
+FROM ghcr.io/asuan99/sglang-py312-runtime@sha256:4414b5f98e43325848f3e15cfe40f05ba3d95d30463c3f30b9a8a557ded94a82
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libibverbs1 ibverbs-providers \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.xfer-addon.txt /opt/pdmux/requirements.xfer-addon.txt
+RUN /opt/sg312-venv/bin/pip install --no-cache-dir --no-deps -r /opt/pdmux/requirements.xfer-addon.txt
+
+# Fail the build if the transfer stack does not import, and record provenance next to the base image's freeze.
+RUN /opt/sg312-venv/bin/python -c "import mooncake.engine, sglang_router, msgpack; print('xfer stack import ok')" \
+ && /opt/sg312-venv/bin/pip list --format=freeze > /opt/sg312-venv/pip_freeze_xfer.txt \
+ && sha256sum /opt/sg312-venv/pip_freeze_xfer.txt | cut -d' ' -f1 > /opt/sg312-venv/pip_freeze_xfer.sha256
+
+ARG REPO_COMMIT=unknown
+LABEL org.opencontainers.image.title="sglang-py312-xfer-runtime" \
+      runtime.sglang_tag="v0.5.10" \
+      runtime.recipe_commit="${REPO_COMMIT}" \
+      runtime.base_digest="sha256:4414b5f98e43325848f3e15cfe40f05ba3d95d30463c3f30b9a8a557ded94a82" \
+      runtime.xfer_addons="mooncake-transfer-engine-cuda13==0.3.14,msgpack==1.2.4,sglang-router==0.3.2,apt:libibverbs1+ibverbs-providers"

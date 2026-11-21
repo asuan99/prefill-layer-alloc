@@ -1,0 +1,6 @@
+# Add-on pins of the xfer image (sglang-py312-xfer-runtime), installed into /opt/sg312-venv with `pip install --no-deps`.
+# Source: bring-up 2026-11-22 (results/multigpu_probe/disagg_bringup_2026-11-22/NOTE.txt STEP 2; freeze diff raw/client/freeze_*.txt).
+# nixl* were installed in the bring-up but never exercised; they are NOT added.
+mooncake-transfer-engine-cuda13==0.3.14
+msgpack==1.2.4
+sglang-router==0.3.2
