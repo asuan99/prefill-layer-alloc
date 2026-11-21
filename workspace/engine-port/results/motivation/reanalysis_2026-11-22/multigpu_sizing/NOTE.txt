@@ -1,0 +1,26 @@
+2026-11-22 Mooncake conversation trace × 기존 계수: multi-GPU 구성 어림 (식 계산, 측정 아님 · 미감사 · 인용 불가 · 정본 미반영)
+
+목적: "prefill 전용 GPU + 겸용 GPU, 길이 기준 배치" 설계안(결정 전)의 방향 판단용. 값은 out.txt.
+실행: python3 -I sizing.py <conversation_trace.jsonl이 있는 디렉터리>
+  trace sha256 b8cbb061a85206d729d91cdc2981f43c9e0d99209dce588d3af5f7934408b9df (저장소에 넣지 않음, 출처는 ../../reanalysis_2026-11-16/mooncake_blocking/NOTE.txt)
+
+쓴 계수와 범위
+- prefill 시간 9 ms + 0.111 ms/토큰 (CM-2 무경합 floor, Nano, 108 SM, 적합 1k–16k; 16k 초과는 외삽)
+- 겸용 GPU의 prefill 쪽 감속 74 SM 1.342배·54 SM 1.806배 (2026-11-16 span 재집계, Nano·32k 한 셀, 108 SM 점은 SW power cap 상태)
+- decode step = 해석식 하한(analytic_terms.decode_coefficients, 2.039 TB/s) × 1.26–1.95 (2026-11-17 고정 배치 감사의 측정/하한 비, 짧은 문맥 격자 —
+  이 trace의 평균 문맥 약 13k는 그 격자 밖) × 동거 1.19 (CM-4 총효과 상단)
+- 넘기는 양 s + k·L (analytic_terms), 전달 속도는 미측정이라 0.5–25 GB/s를 매개변수로 둠
+- a31의 prefill 시간은 FLOPs 식에 Nano의 실효 처리율(141 TFLOP/s)을 그대로 적용 [가정]
+- 접두 캐시 없음, 목표 사용률 0.7, 대기열·꼬리 지연은 계산하지 않음(평균 작업량만)
+
+읽은 것(식 안에서)
+1) trace 원래 도착률에서 prefill 작업량은 108 SM 기준 GPU 4.57장 분량, decode는 출력 1,165 토큰/s로 GPU 1장에 동시 19–66건(step 16–57 ms).
+   즉 이 워크로드는 prefill 쪽이 약 4.6 대 1 이하로 무겁다.
+2) 서비스 시간만 보면 겸용 GPU를 떠나는 편이 유리해지는 길이는 전달 속도에 달렸다(prefill 쪽 74 SM 기준): Nano 0.5 GB/s 33k · 1 GB/s 6.3k ·
+   2 GB/s 2.3k · 10 GB/s 0.3k. a31은 1 GB/s 이하에서 128k까지 없음, 2 GB/s 이상에서는 전 구간 유리.
+   32k에서 전달 시간 ÷ prefill 시간: Nano 1 GB/s 0.17·10 GB/s 0.017 / a31 1 GB/s 0.86·10 GB/s 0.086.
+3) 평균 작업량 기준 GPU 수(사용률 0.7): prefill 전부 전용 6.54장(+decode를 둘 곳), prefill 전부 겸용(74 SM) 8.77장.
+   길이 기준 16k면 전용 4.08 + 겸용의 prefill 쪽 3.29.
+
+한계: 평균 작업량 계산이라 긴 요청이 짧은 요청을 막는 꼬리 효과(mooncake_blocking 모형)는 들어 있지 않다. decode 긴 문맥 step·전달 속도·
+전용 GPU 대기열·동거 간섭의 길이 반응은 전부 미측정. n=1 trace. 독립 감사 0.

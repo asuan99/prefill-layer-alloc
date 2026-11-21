@@ -1,0 +1,47 @@
+# S1 trace: n=12031 dur=3537s rate=3.401/s  input mean=12035 p50=6909 p95=39552  output mean=343 p50=350 p95=698 max=2000
+
+# S2 prefill work at 108 SM (no prefix cache): 16180 GPU-s over 3537s = 4.57 GPU-equivalents
+  L>=  2048: 0.767 of requests, 0.975 of prefill work = 4.46 GPU-eq
+  L>=  4096: 0.659 of requests, 0.948 of prefill work = 4.34 GPU-eq
+  L>=  8192: 0.450 of requests, 0.844 of prefill work = 3.86 GPU-eq
+  L>= 16384: 0.227 of requests, 0.625 of prefill work = 2.86 GPU-eq
+  L>= 32768: 0.069 of requests, 0.328 of prefill work = 1.50 GPU-eq
+
+# S3 decode: output tokens/s = 1165; mean context of a decode step = 13126; a0=8.14ms b0=0.141ms c0=8.04ns
+  G = GPUs hosting decode; N = concurrent decoding requests (fixed point N = out_tok/s * T_step(b=N/G)); m = measured/lower-bound factor; x1.19 = co-located
+  G=1 m=1.26 rho=1.0: N=  18.7  per-GPU batch= 18.7  step= 16.1ms  per-GPU state+KV=  6.8GB
+  G=1 m=1.26 rho=1.19: N=  25.0  per-GPU batch= 25.0  step= 21.4ms  per-GPU state+KV=  9.1GB
+  G=1 m=1.95 rho=1.0: N=  42.0  per-GPU batch= 42.0  step= 36.0ms  per-GPU state+KV= 15.2GB
+  G=1 m=1.95 rho=1.19: N=  65.9  per-GPU batch= 65.9  step= 56.6ms  per-GPU state+KV= 23.9GB
+  G=2 m=1.26 rho=1.0: N=  14.6  per-GPU batch=  7.3  step= 12.5ms  per-GPU state+KV=  2.6GB
+  G=2 m=1.26 rho=1.19: N=  18.1  per-GPU batch=  9.1  step= 15.6ms  per-GPU state+KV=  3.3GB
+  G=2 m=1.95 rho=1.0: N=  25.7  per-GPU batch= 12.8  step= 22.0ms  per-GPU state+KV=  4.7GB
+  G=2 m=1.95 rho=1.19: N=  33.0  per-GPU batch= 16.5  step= 28.3ms  per-GPU state+KV=  6.0GB
+  G=4 m=1.26 rho=1.0: N=  13.1  per-GPU batch=  3.3  step= 11.3ms  per-GPU state+KV=  1.2GB
+  G=4 m=1.26 rho=1.19: N=  15.9  per-GPU batch=  4.0  step= 13.7ms  per-GPU state+KV=  1.4GB
+  G=4 m=1.95 rho=1.0: N=  21.5  per-GPU batch=  5.4  step= 18.5ms  per-GPU state+KV=  2.0GB
+  G=4 m=1.95 rho=1.19: N=  26.4  per-GPU batch=  6.6  step= 22.7ms  per-GPU state+KV=  2.4GB
+  per decoding request memory: state 143.5MB + KV 219.4MB (reserved length mean 13388)
+
+# S4 threshold by service time only (ignores queueing at the dedicated GPU and decode interference); effective 141 TFLOP/s applied to a31 too [assumption]
+  transfer bytes: L=4096: nano 0.21GB a31 0.52GB  L=16384: nano 0.41GB a31 2.08GB  L=32768: nano 0.68GB a31 4.16GB
+  prefill side 74 SM (x1.342), transfer  0.5 GB/s | nano: L_th=33408  transfer/prefill@32k=0.344 | a31: L_th=none<=128k  transfer/prefill@32k=1.714
+  prefill side 74 SM (x1.342), transfer  1.0 GB/s | nano: L_th=6336  transfer/prefill@32k=0.172 | a31: L_th=none<=128k  transfer/prefill@32k=0.857
+  prefill side 74 SM (x1.342), transfer  2.0 GB/s | nano: L_th=2304  transfer/prefill@32k=0.086 | a31: L_th=64  transfer/prefill@32k=0.429
+  prefill side 74 SM (x1.342), transfer  5.0 GB/s | nano: L_th=768  transfer/prefill@32k=0.034 | a31: L_th=64  transfer/prefill@32k=0.171
+  prefill side 74 SM (x1.342), transfer 10.0 GB/s | nano: L_th=320  transfer/prefill@32k=0.017 | a31: L_th=64  transfer/prefill@32k=0.086
+  prefill side 74 SM (x1.342), transfer 25.0 GB/s | nano: L_th=128  transfer/prefill@32k=0.007 | a31: L_th=64  transfer/prefill@32k=0.034
+  prefill side 54 SM (x1.806), transfer  0.5 GB/s | nano: L_th=4864  transfer/prefill@32k=0.344 | a31: L_th=107008  transfer/prefill@32k=1.714
+  prefill side 54 SM (x1.806), transfer  1.0 GB/s | nano: L_th=1856  transfer/prefill@32k=0.172 | a31: L_th=64  transfer/prefill@32k=0.857
+  prefill side 54 SM (x1.806), transfer  2.0 GB/s | nano: L_th=832  transfer/prefill@32k=0.086 | a31: L_th=64  transfer/prefill@32k=0.429
+  prefill side 54 SM (x1.806), transfer  5.0 GB/s | nano: L_th=256  transfer/prefill@32k=0.034 | a31: L_th=64  transfer/prefill@32k=0.171
+  prefill side 54 SM (x1.806), transfer 10.0 GB/s | nano: L_th=128  transfer/prefill@32k=0.017 | a31: L_th=64  transfer/prefill@32k=0.086
+  prefill side 54 SM (x1.806), transfer 25.0 GB/s | nano: L_th=64  transfer/prefill@32k=0.007 | a31: L_th=64  transfer/prefill@32k=0.034
+
+# S5 sizing at trace arrival rate, target utilisation 0.7, co-located prefill side 74 SM (x1.342); decode need from S3
+  L_th=  2048: dedicated prefill 6.37 GPUs | co-located prefill side 0.22 GPUs | moved bytes 1.03 GB/s avg (2.61 req/s)
+  L_th=  4096: dedicated prefill 6.19 GPUs | co-located prefill side 0.46 GPUs | moved bytes 0.96 GB/s avg (2.24 req/s)
+  L_th=  8192: dedicated prefill 5.52 GPUs | co-located prefill side 1.36 GPUs | moved bytes 0.79 GB/s avg (1.53 req/s)
+  L_th= 16384: dedicated prefill 4.08 GPUs | co-located prefill side 3.29 GPUs | moved bytes 0.53 GB/s avg (0.77 req/s)
+  L_th= 32768: dedicated prefill 2.14 GPUs | co-located prefill side 5.89 GPUs | moved bytes 0.25 GB/s avg (0.23 req/s)
+  all prefill on co-located GPUs (no dedicated): 8.77 GPUs;  all prefill dedicated: 6.54 GPUs
