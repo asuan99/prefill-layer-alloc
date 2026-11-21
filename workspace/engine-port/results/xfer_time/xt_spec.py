@@ -64,6 +64,15 @@ PATH_ENV_NAMES = tuple(sorted({k for v in PATH_ENV.values() for k in v}))
 GATE_LENGTHS = (1024, 8192, 32768)
 GATE_PROMPTS = 3
 GATE_OUT_TOKENS = 64
+GATE_LONG_LENGTHS = (65536,)                      # one prompt per boot: the longest length is stepped on before the measurement (audit M3)
+
+
+def gate_keys() -> list:
+    return [f"{L}:{i}" for L in GATE_LENGTHS for i in range(GATE_PROMPTS)] + [f"{L}:0" for L in GATE_LONG_LENGTHS]
+
+
+def gate_requests() -> list:
+    return [{"phase": "gate", "L": int(k.split(":")[0]), "tag": "gate", "k": int(k.split(":")[1]), "out_tokens": GATE_OUT_TOKENS} for k in gate_keys()]
 
 # ---- metrics -------------------------------------------------------------------------------------------------------
 XFER_METRIC = "sglang:kv_transfer_latency_ms"                  # histogram, ms; prefill.py:529-530 -> :629 (see PREREG sec 5)
@@ -77,6 +86,9 @@ FOLD_BELOW, KEEP_FROM = 0.2, 0.5                  # 접는 기준: (전달 시�
 FOLD_LEN = 32768
 SLOPE_RATIO_EXPECTED = None                       # filled below from analytic terms (126,976 / 16,384)
 MIN_FIT_CELLS = 3
+NVLINK_SPEC_GBPS = 300.0                          # A100 SXM NVLink3: 600 GB/s total (NVIDIA A100 datasheet) = 300 GB/s per direction; vendor figure, not measured
+MIN_DECODE_MAMBA = 64                             # decode boot log max_mamba_cache_size must be >= this (audit M2), else the boot is invalid before any request
+EARLY_ABORT_BOOTS = 2                             # the first two measurement boots both ending in decode death stop the Job
 
 
 
@@ -122,17 +134,17 @@ def boot_requests(lengths) -> list:
 def make_plan() -> dict:
     rng = random.Random(f"{JOB}:{SEED}")
     boots = []
+    first = [(m, p) for m in MODELS for p in PATHS]
+    rng.shuffle(first)
     for block in range(N_BLOCKS):
-        combos = [(m, p) for m in MODELS for p in PATHS]
-        rng.shuffle(combos)
+        combos = first if block % 2 == 0 else list(reversed(first))        # block 2 = reverse of block 1 (position balance)
         for m, p in combos:
             lens = list(LENGTHS)
             rng.shuffle(lens)
             boots.append({"boot_id": f"{JOB}_b{block}_{m}_{p}", "block": block, "model": m, "path": p, "mode": "disagg",
                           "lengths": lens, "requests": boot_requests(lens)})
     gate = []
-    gate_reqs = [{"phase": "gate", "L": L, "tag": "gate", "k": i, "out_tokens": GATE_OUT_TOKENS}
-                 for L in GATE_LENGTHS for i in range(GATE_PROMPTS)]
+    gate_reqs = gate_requests()
     conn = [{"phase": "conn_warm", "L": CONN_WARM_LEN, "tag": "conn", "k": i, "out_tokens": OUT_TOKENS} for i in range(N_CONN_WARM)]
     gate.append({"boot_id": f"{JOB}_gate_unified", "model": "nano", "path": None, "mode": "unified", "requests": gate_reqs})
     for p in PATHS:
@@ -152,6 +164,9 @@ def plan_problems(plan: dict) -> list:
     for blk in range(N_BLOCKS):
         if sorted((b["model"], b["path"]) for b in plan["boots"] if b["block"] == blk) != sorted((m, p) for m in MODELS for p in PATHS):
             out.append(f"block {blk} does not hold each (model, path) once")
+    for b in plan["gate"]:
+        if max(r["L"] for r in b["requests"]) + max(r["out_tokens"] for r in b["requests"]) > CTX:
+            out.append(f"{b['boot_id']}: input + output exceeds --context-length {CTX}")
     for b in plan["boots"]:
         if sorted(b["lengths"]) != sorted(LENGTHS):
             out.append(f"{b['boot_id']}: lengths != registered")
@@ -255,10 +270,11 @@ def boot_time_s(model: str, path: str, lengths=LENGTHS) -> dict:
 
 def gate_time_s() -> float:
     one = 0.0
-    for L in GATE_LENGTHS:
-        one += GATE_PROMPTS * (prefill_s("nano", L) + 0.011 * GATE_OUT_TOKENS + CLIENT_S)
+    n_of = lambda L: GATE_PROMPTS if L in GATE_LENGTHS else 1  # noqa: E731
+    for L in GATE_LENGTHS + GATE_LONG_LENGTHS:
+        one += n_of(L) * (prefill_s("nano", L) + 0.011 * GATE_OUT_TOKENS + CLIENT_S)
     return 3 * (BOOT_S["nano"] + STOP_S + CONN_WARM_S) + 3 * one + sum(
-        GATE_PROMPTS * xfer_s("nano", p, L) for p in PATHS for L in GATE_LENGTHS)
+        n_of(L) * xfer_s("nano", p, L) for p in PATHS for L in GATE_LENGTHS + GATE_LONG_LENGTHS)
 
 
 def time_model() -> dict:

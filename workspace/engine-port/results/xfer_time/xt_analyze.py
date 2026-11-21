@@ -13,7 +13,11 @@ Rules (all constants live in xt_spec):
   fit       per (model, path): OLS of the representative 전달 시간 on L over the OK cells (>= MIN_FIT_CELLS); also per boot.
   derived   effective rate = k / slope; intercept / (s / effective rate) (Nano); slope ratio a31 / Nano (expected k_a31 / k_nano);
             전달 시간 / prefill time per length (prefill time = stage prefill_forward, same requests).
-  접는 기준  per path, cell (a31, path, FOLD_LEN): ratio < 0.2 FOLD, >= 0.5 KEEP, between HOLD (cell not OK -> UNDECIDED).
+  접는 기준  per path, cell (a31, path, FOLD_LEN), decided PER BOOT (audit B1): ratio of the boot = its transfer median / its prefill median;
+            < 0.2 FOLD, >= 0.5 KEEP, between HOLD; both boots in the same interval -> that interval, else HOLD; a boot missing -> UNDECIDED.
+            The 10 % BOOT_DISAGREE gate belongs to the descriptive representative value only.
+  TOKEN_MISMATCH (audit B3)  Nano cells whose output hashes for the same (length, prompt) differ across boots/paths are excluded from fits and
+            Nano derived values.  NVLink speed above the vendor NVLink figure is flagged (EXCEEDS_NVLINK_SPEC; audit B2).
 No performance verdict beyond the registered 접는 기준; everything else is descriptive.
 """
 from __future__ import annotations
@@ -65,6 +69,10 @@ def is_valid(r) -> bool:
     if not st or st[1] != 1:
         return False
     return r.get("out_tokens") == S.OUT_TOKENS
+
+
+def fold_interval(r: float) -> str:
+    return "FOLD" if r < S.FOLD_BELOW else ("KEEP" if r >= S.KEEP_FROM else "HOLD")
 
 
 def final_attempt(raw: Path, boot_id: str):
@@ -123,7 +131,9 @@ def analyze(raw) -> dict:
                         c = per_boot[b["boot_id"]].get(L)
                         if c and len(c["x"]) == S.N_MEASURE:
                             parts.append((b["boot_id"], c))
-                cell = {"model": m, "path": p, "L": L, "boots": {bid: {"n_valid": len(c["x"]), "median_ms": median(c["x"]), "min_ms": min(c["x"]), "max_ms": max(c["x"])}
+                cell = {"model": m, "path": p, "L": L, "boots": {bid: {"n_valid": len(c["x"]), "median_ms": median(c["x"]), "min_ms": min(c["x"]), "max_ms": max(c["x"]),
+                                                                     "prefill_median_ms": median(c["pf"]),
+                                                                     "ratio": median(c["x"]) / median(c["pf"]) if median(c["pf"]) else None}
                                                                     for bid, c in parts},
                         "partial_boot": any(boots[bid]["partial"] for bid in (b["boot_id"] for b in plan["boots"] if b["model"] == m and b["path"] == p))}
                 if p in bad_paths:
@@ -144,6 +154,10 @@ def analyze(raw) -> dict:
                         cell["rep_ms"] = median(pool)
                         cell["prefill_ms"] = median(pf)
                         cell["ratio_xfer_over_prefill"] = cell["rep_ms"] / cell["prefill_ms"] if cell["prefill_ms"] else None
+                        bm = S.bytes_model(m)
+                        cell["rate_GBps"] = (bm["s"] + bm["k"] * L) / (cell["rep_ms"] * 1e-3) / 1e9 if cell["rep_ms"] > 0 else None
+                        if p == "nvlink" and cell["rate_GBps"] and cell["rate_GBps"] > S.NVLINK_SPEC_GBPS:
+                            cell["exceeds_nvlink_spec"] = True
                         cell["e2e_ms"] = median([v for _, c in parts[:2] for v in c["e2e"]])
                         cell["prefill_resp_ms"] = median([v for _, c in parts[:2] for v in c["pr"]])
                 cells[key] = cell
@@ -152,6 +166,15 @@ def analyze(raw) -> dict:
         for r in recs or []:
             if r.get("phase") == "meas" and not r.get("error") and r.get("out_sha"):
                 token_groups.setdefault(f"{b['model']}|{r['L']}|{r['k']}", set()).add(r["out_sha"])
+    bad_tok_L = sorted({int(k.split("|")[1]) for k, v in token_groups.items() if len(v) > 1 and k.startswith("nano|")})
+    for L in bad_tok_L:                                       # audit B3: Nano outputs must agree across boots and paths (greedy, same weights)
+        for p in S.PATHS:
+            c = cells[f"nano|{p}|{L}"]
+            if c["status"] == "OK":
+                c["status_before_token_check"] = "OK"
+                c["status"] = "TOKEN_MISMATCH"
+                for k in ("rep_ms", "prefill_ms", "ratio_xfer_over_prefill", "e2e_ms", "prefill_resp_ms", "rate_GBps"):
+                    c.pop(k, None)
     fits = {}
     for m in S.MODELS:
         for p in S.PATHS:
@@ -166,6 +189,8 @@ def analyze(raw) -> dict:
             rate = bm["k"] / (slope * 1e-3) if slope > 0 else None
             fit = {"status": "OK", "n_cells": len(ok), "slope_ms_per_token": slope, "intercept_ms": icpt, "r2": r2,
                    "effective_rate_GBps": rate / 1e9 if rate else None, "k_bytes_per_token": bm["k"], "s_bytes": bm["s"]}
+            if p == "nvlink" and rate and rate / 1e9 > S.NVLINK_SPEC_GBPS:
+                fit["exceeds_nvlink_spec"] = True
             if m == "nano" and rate and slope > 0:
                 pred_icpt_ms = bm["s"] / rate * 1e3
                 fit["intercept_over_state_time"] = icpt / pred_icpt_ms
@@ -189,15 +214,16 @@ def analyze(raw) -> dict:
     fold = {}
     for p in S.PATHS:
         c = cells[f"a31|{p}|{S.FOLD_LEN}"]
+        rs = [v["ratio"] for v in c["boots"].values()]
         if p in bad_paths:
             fold[p] = {"decision": "INVALID", "reason": "gate"}
-        elif c["status"] != "OK" or c.get("ratio_xfer_over_prefill") is None:
-            fold[p] = {"decision": "UNDECIDED", "reason": c["status"]}
+        elif len(rs) < 2 or any(r is None for r in rs):
+            fold[p] = {"decision": "UNDECIDED", "reason": "NEED_TWO_BOOTS"}
         else:
-            r = c["ratio_xfer_over_prefill"]
-            fold[p] = {"decision": "FOLD" if r < S.FOLD_BELOW else ("KEEP" if r >= S.KEEP_FROM else "HOLD"), "ratio": r,
-                       "rep_ms": c["rep_ms"], "prefill_ms": c["prefill_ms"]}
-    xcheck = {}
+            iv = [fold_interval(r) for r in rs]
+            fold[p] = {"decision": iv[0] if iv[0] == iv[1] else "HOLD", "boot_ratios": rs, "boot_intervals": iv,
+                       "cell_status": c["status"]}
+        xcheck = {}
     for m in S.MODELS:
         for L in S.LENGTHS:
             t, n = cells[f"{m}|tcp|{L}"], cells[f"{m}|nvlink|{L}"]

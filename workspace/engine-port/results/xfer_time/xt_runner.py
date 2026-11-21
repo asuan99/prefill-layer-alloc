@@ -319,10 +319,17 @@ def run_boot_attempt(ctx, boot, bdir: Path, attempt: int) -> dict:
         if why:
             result.update(status="BOOT_FAIL", reason=why)
             return result
+        if boot["mode"] == "disagg":                                  # audit M2: the decode pool must hold >= 64 Mamba slots
+            mm = facts["decode"].get("max_mamba_cache_size")
+            if mm is None or mm < S.MIN_DECODE_MAMBA:
+                result.update(status="BOOT_INVALID", reason=f"decode max_mamba_cache_size={mm} < {S.MIN_DECODE_MAMBA}")
+                return result
         clk.append({"at": "ready", **smi_snapshot(ctx)})
-        prev_L = None
+        prev_L, bad_L = None, []
         with open(bdir / "requests.jsonl", "w") as fh:
             for seq, req in enumerate(boot["requests"]):
+                if req["L"] in bad_L:                                 # audit M3: a length with an error is void; the next length goes on
+                    continue
                 if prev_L is not None and req["L"] != prev_L and req["phase"] == "len_warm":
                     clk.append({"at": f"after_L{prev_L}", **smi_snapshot(ctx)})
                 if req["phase"] in ("len_warm", "meas"):
@@ -336,14 +343,20 @@ def run_boot_attempt(ctx, boot, bdir: Path, attempt: int) -> dict:
                 dead = [s.name for s in servers if not s.alive()]
                 rec["alive_prefill"] = all(s.alive() for s in servers if s.name in ("prefill", "unified"))
                 rec["alive_decode"] = all(s.alive() for s in servers if s.name == "decode") if boot["mode"] == "disagg" else None
+                if not rec["error"] and rec.get("out_tokens") != req["out_tokens"]:
+                    rec["error"] = f"OUT_TOKENS {rec.get('out_tokens')} != {req['out_tokens']}"
                 fh.write(json.dumps(rec, sort_keys=True, separators=(",", ":")) + "\n")
                 fh.flush()
-                if dead or rec["error"]:
-                    result.update(status="DEAD" if dead else "ERROR", reason=(f"process dead: {dead}" if dead else rec["error"]), at_seq=seq,
-                                  at_L=req["L"], log_tail={s.name: s.log_tail() for s in servers})
+                if dead:
+                    result.update(status="DEAD", reason=f"process dead: {dead}", at_seq=seq, at_L=req["L"],
+                                  log_tail={s.name: s.log_tail() for s in servers})
                     return result
-                if rec.get("out_tokens") != req["out_tokens"]:
-                    result.update(status="ERROR", reason=f"OUT_TOKENS {rec.get('out_tokens')} != {req['out_tokens']}", at_seq=seq, at_L=req["L"])
+                if rec["error"]:
+                    if req["phase"] in ("len_warm", "meas"):          # servers alive: only this length is void
+                        bad_L.append(req["L"])
+                        result.setdefault("invalid_lengths", []).append({"L": req["L"], "seq": seq, "reason": rec["error"]})
+                        continue
+                    result.update(status="ERROR", reason=rec["error"], at_seq=seq, at_L=req["L"], log_tail={s.name: s.log_tail() for s in servers})
                     return result
                 result["n_done"] = seq + 1
         clk.append({"at": "end", **smi_snapshot(ctx)})
@@ -359,7 +372,8 @@ def run_boot(ctx, boot, out: Path, attempts=S.BOOT_ATTEMPTS) -> dict:
     log = []
     for k in range(attempts):
         r = run_boot_attempt(ctx, boot, Path(out) / "boots" / f"{boot['boot_id']}.attempt{k}", k)
-        log.append({"attempt": k, "status": r["status"], "reason": r["reason"], "n_done": r["n_done"]})
+        log.append({"attempt": k, "status": r["status"], "reason": r["reason"], "n_done": r["n_done"],
+                    "invalid_lengths": [x["L"] for x in r.get("invalid_lengths", [])]})
         if r["status"] == "OK":
             return {"boot_id": boot["boot_id"], "status": "done", "attempts": log}
     return {"boot_id": boot["boot_id"], "status": "INCOMPLETE", "attempts": log}
@@ -386,7 +400,7 @@ def compare_gate(ref: dict, got: dict, want_keys) -> dict:
 
 
 def run_gate(ctx, plan, out: Path) -> dict:
-    want = [f"{L}:{i}" for L in S.GATE_LENGTHS for i in range(S.GATE_PROMPTS)]
+    want = S.gate_keys()
     res, ref = {}, None
     done = {}
     for b in plan["gate"]:
@@ -437,10 +451,22 @@ def run_job(ctx, plan, out, with_gate=True) -> list:
     (out / "plan.json").write_text(json.dumps({"plan_sha": S.sha(plan), "plan": plan}, sort_keys=True) + "\n")
     (out / "env.json").write_text(json.dumps(collect_env(ctx), indent=1, sort_keys=True) + "\n")
     gate = run_gate(ctx, plan, out) if with_gate else {"skipped": True, "invalid_paths": []}
-    res = [run_boot(ctx, b, out) for b in plan["boots"]]
+    res, aborted = [], ""
+    for i, b in enumerate(plan["boots"]):
+        if aborted:
+            res.append({"boot_id": b["boot_id"], "status": "NOT_RUN", "attempts": []})
+            continue
+        res.append(run_boot(ctx, b, out))
+        if i + 1 == S.EARLY_ABORT_BOOTS and all(decode_death(r) for r in res):
+            aborted = "EARLY_ABORT_DECODE_DEATH"
     (out / "RUN_DONE.json").write_text(json.dumps({"job": plan["job"], "plan_sha": S.sha(plan), "gate_invalid_paths": gate.get("invalid_paths"),
-                                                   "boots": res}, indent=1, sort_keys=True) + "\n")
+                                                   "aborted": aborted, "boots": res}, indent=1, sort_keys=True) + "\n")
     return res
+
+
+def decode_death(r: dict) -> bool:
+    """A boot that ended INCOMPLETE with its last attempt killed by a decode-process death (audit M2 early-abort rule)."""
+    return r["status"] == "INCOMPLETE" and bool(r["attempts"]) and r["attempts"][-1]["status"] == "DEAD" and "decode" in r["attempts"][-1]["reason"]
 
 
 def exit_code(res) -> int:

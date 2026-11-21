@@ -23,6 +23,9 @@ class PlanTest(unittest.TestCase):
             self.assertEqual(pairs, [("a31", "nvlink"), ("a31", "tcp"), ("nano", "nvlink"), ("nano", "tcp")])
         # blocks are consecutive in the boot order (a time confound would show up as a block effect)
         self.assertEqual([b["block"] for b in self.plan["boots"]], [0, 0, 0, 0, 1, 1, 1, 1])
+        # audit M1: block 2 runs the four pairs in the reverse order of block 1
+        o = [(b["model"], b["path"]) for b in self.plan["boots"]]
+        self.assertEqual(o[4:], list(reversed(o[:4])))
 
     def test_plan_is_deterministic_and_seeded(self):
         self.assertEqual(S.sha(S.make_plan()), S.sha(self.plan))
@@ -58,8 +61,9 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(sorted(g), ["XFER_gate_nvlink", "XFER_gate_tcp", "XFER_gate_unified"])
         for b in g.values():
             gate = [x for x in b["requests"] if x["phase"] == "gate"]
-            self.assertEqual(len(gate), 9)
-            self.assertEqual(sorted({x["L"] for x in gate}), [1024, 8192, 32768])
+            self.assertEqual(len(gate), 10)                                   # 3 lengths x 3 prompts + one 64k prompt (audit M3)
+            self.assertEqual(sorted({x["L"] for x in gate}), [1024, 8192, 32768, 65536])
+            self.assertEqual(sum(1 for x in gate if x["L"] == 65536), 1)
             self.assertTrue(all(x["out_tokens"] == 64 for x in gate))
         self.assertEqual(g["XFER_gate_unified"]["mode"], "unified")
 
@@ -79,6 +83,14 @@ class PlanTest(unittest.TestCase):
             self.assertTrue(any("context-length" in x for x in S.plan_problems(self.plan)))
         finally:
             S.CTX = old
+
+
+class ConstantsTest(unittest.TestCase):
+    def test_audit_constants(self):
+        self.assertEqual(S.MIN_DECODE_MAMBA, 64)
+        self.assertEqual(S.EARLY_ABORT_BOOTS, 2)
+        self.assertEqual(S.NVLINK_SPEC_GBPS, 300.0)
+        self.assertEqual(len(S.gate_keys()), 10)
 
 
 class PromptAndBytesTest(unittest.TestCase):

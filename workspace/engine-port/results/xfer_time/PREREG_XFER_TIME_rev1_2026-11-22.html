@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>사전등록 rev1 — KV 전달 시간 측정 (분리 모드)</title>
+<style>
+body{font-family:-apple-system,'Noto Sans KR',sans-serif;max-width:1000px;margin:2em auto;line-height:1.55;color:#222;padding:0 1em}
+h1{font-size:1.5em} h2{margin-top:1.8em;border-bottom:1px solid #ccc;padding-bottom:.2em}
+table{border-collapse:collapse;margin:.8em 0;font-size:.92em} td,th{border:1px solid #bbb;padding:.25em .6em;text-align:right}
+th{background:#f0f0f0} td:first-child,th:first-child{text-align:left} code{background:#f4f4f4;padding:0 .25em}
+.warn{background:#fff4d6;border-left:4px solid #e0a800;padding:.5em .9em;margin:1em 0}
+.note{color:#555;font-size:.92em}
+</style></head><body>
+<h1>사전등록 rev1 — 공개 분리 모드의 KV 전달 시간 측정</h1>
+<div class="warn"><b>rev1 = 하네스 감사 반영판(rev0은 같은 디렉터리에 남김). 봉인하지 않았다 — 이미지 digest가 정해진 뒤 봉인한다.</b> 감사 판정과 처리는 §13. 하네스 지문(<code>HARNESS_DIGEST.txt</code>)이 없으므로 <code>xt_job.sh</code>는
+<code>PDMUX_XFER_SEALED=1</code> 없이는 시작하지 않는다(rc 16). 2026-11-22 작성. 기술 측정이며 정책 결론이 없다.</div>
+
+<p>하네스: <code>workspace/engine-port/results/xfer_time/</code> (<code>xt_job.sh · xt_runner.py · xt_spec.py · xt_analyze.py · xt_digest.py</code>),
+시험 <code>tests/test_xfer_time_*.py</code>, 이미지 변경안 <code>env/docker/Dockerfile.sglang-py312-xfer-runtime</code>.
+bring-up 근거: <code>results/multigpu_probe/disagg_bringup_2026-11-22/NOTE.txt</code> (측정 아님, 참고값).</p>
+
+<h2>1. 이 Job이 끝나면 답이 나오는 질문</h2>
+<ol>
+<li><b>Q1</b> — 모델(Nano, a31)과 전송 경로(TCP, NVLink)마다 전달 시간은 입력 길이에 선형인가? 기울기(ms/토큰)와 절편(ms)은 얼마인가.</li>
+<li><b>Q2</b> — 실효 속도(= k ÷ 기울기)는 경로마다 얼마인가.</li>
+<li><b>Q3</b> — 기울기 비 a31/Nano는 해석식의 7.75 (= 126,976 ÷ 16,384)와 맞는가. Nano 절편은 상태 143,548,416 B 분량의 전달 시간(절편 ÷ (s ÷ 실효 속도))과 맞는가. a31 절편은 0에 가까운가.</li>
+<li><b>Q4</b> — 전달 시간 ÷ prefill 시간은 길이별로 얼마인가. 사용자가 확정한 <b>접는 기준</b>(전송 경로별, 32k, a31: 0.2 미만이면 그 경로에서 “이전 비용 차별점”을 접는다, 0.5 이상이면 유지, 사이는 보류)은 어느 구간인가 — 구간은 <b>부팅별 비</b>로 정하고 두 부팅이 같은 구간이면 그 구간, 다르면 보류(§6).</li>
+<li><b>Q5</b> — 통합 모드와 분리 모드(TCP·NVLink 각각)의 greedy 출력 토큰은 일치하는가(Nano; Mamba 상태 전송 실패가 Success로 보고되는 결함의 방어).</li>
+</ol>
+<p>예산 때문에 줄인 질문: <b>없음</b> (arm을 줄이지 않았다).</p>
+
+<h2>2. 통제 요인 · 변인 요인 · 기대 · 진행 가부</h2>
+<table>
+<tr><th>통제 요인 (모든 부팅 동일)</th><td style="text-align:left">분리 모드 prefill 1(GPU 0) + decode 1(GPU 1), 게이트웨이 없이 직접 이중 전송 클라이언트, <code>--disable-radix-cache</code>, prefill <code>--chunked-prefill-size -1</code>,
+<code>--disable-piecewise-cuda-graph</code>, flashinfer, <code>--mem-fraction-static 0.7</code>, decode <code>--max-running-requests 64</code>, <code>--context-length 66,560</code>, 동시 1건 닫힌 루프, 출력 16토큰 고정(ignore_eos, temperature 0),
+프롬프트 = seed 고정 무작위 토큰(정확한 길이, 모든 부팅에서 같은 프롬프트), <code>--random-seed 1</code>, 엔진 수정 0(pristine SGLang 트리, pdmux 플래그·<code>PDMUX_*</code> 없음), 한 Job 안.</td></tr>
+<tr><th>변인 요인</th><td style="text-align:left">모델 {Nano, a31} × 전송 경로 {TCP, NVLink} × 부팅 반복 2 × 입력 길이 {1,024, 2,048, 4,096, 8,192, 16,384, 32,768, 65,536}.</td></tr>
+<tr><th>달라질 결과</th><td style="text-align:left">전달 시간(ms), 그 길이 의존(기울기·절편), prefill 시간 대비 비율. 아래 §4의 기대값과 어긋나면 어긋난 항(상태 몫·바이트 몫·고정 지연)을 가리킨다.</td></tr>
+<tr><th>진행 가부</th><td style="text-align:left">접는 기준의 세 구간 중 어디인지가 이 측정의 유일한 판정이다. 나머지는 기술값이며, 이 측정에서 정책 결론은 나오지 않는다.</td></tr>
+</table>
+
+<h2>3. 설계</h2>
+<ul>
+<li>한 Job, A100 SXM ×2(<code>resourcespec-a100x2</code>). GPU 2장이 필요한 이유: 전달이 장치 간(GPU 0 → GPU 1)이기 때문이다.</li>
+<li>부팅 쌍 8개 = (모델 × 전송 경로) 4조합을 한 번씩 담은 반복 블록 2개. 블록 1의 조합 순서와 부팅별 길이 순서는 seed 20261122로 섞고(<code>random.Random("XFER:20261122")</code>), <b>블록 2의 조합 순서는 블록 1의 역순</b>이다(위치 균형; 감사 M1) — 모델·경로가 시간에 교락되지 않는다.</li>
+<li>각 부팅: 연결 수립용 요청 3건(1k, <code>conn_warm</code>, 버림 표시) → 길이마다 [새 shape용 버림 요청 1건(<code>len_warm</code>) + 측정 20건(<code>meas</code>)].
+부팅당 요청 150건, 전체 1200건.</li>
+<li>decode <code>--max-running-requests</code> 64 고정(Nano·a31 동일): 33 미만이면 hybrid pool의 req 칸→Mamba 칸 번호표 크기 불일치(<code>mem_cache/memory_pool.py:511-512,567</code>, upstream PR #24244가 수정)로 mrr+1번째 요청에서 죽는다. <code>SGLANG_DISAGGREGATION_NUM_PRE_ALLOCATE_REQS</code>는 설정하지 않는다.</li>
+<li>전송 경로: TCP = <code>MC_FORCE_TCP=1</code>. NVLink = <code>MC_INTRANODE_NVLINK=1</code> + <code>SGLANG_MOONCAKE_CUSTOM_MEM_POOL=INTRA_NODE_NVLINK</code>(두 스위치를 묶어서 켠다; 개별 효과는 분리하지 않았다). 한 경로의 스위치는 다른 경로 부팅의 환경에 들어가지 않는다(시험으로 확인).</li>
+<li>모델: Nano = <code>nvidia/NVIDIA-Nemotron-Nano-9B-v2-Base</code> @ <code>dc0661c8</code>. a31 = <code>scripts/compo/make_variant.py --n-attn 31</code> 변형 + <code>--load-format dummy --max-mamba-cache-size 64</code>(attention 31층·Mamba 0층, dummy 가중치).</li>
+<li>서버는 <code>scripts/vessl/engine_tree.py boot</code>(pristine 트리, <code>PDMUX_*</code> 거부·제거, 부팅 지문 stamp 기록)로 띄운다. 서버·역할마다 triton/XDG/flashinfer 캐시 디렉터리를 분리한다.</li>
+<li>클라이언트: prefill 서버에는 비-스트림, decode 서버에는 스트림으로 같은 <code>bootstrap_room</code> 요청을 동시에 보낸다. TTFT = decode 스트림 첫 청크, e2e = decode 스트림 종료. 요청 전후 prefill <code>/metrics</code>를 읽어 차이를 쓴다.</li>
+</ul>
+
+<h2>4. 해석식과 기대값 (사전 예측, 식에서 유도 — 측정 아님)</h2>
+<p>전송 바이트 = s + k·L. 계산은 <code>scripts/costmodel/analytic_terms.py</code>만 사용(<code>state_bytes_per_request</code>, <code>kv_bytes_per_token</code>).</p>
+<table><tr><th>모델</th><th>s (B)</th><th>k (B/토큰)</th><th>32k 전송량 (GB)</th></tr>
+<tr><td>Nano-9B-v2</td><td>143,548,416</td><td>16,384</td><td>0.680</td></tr>
+<tr><td>a31 (Mamba 0층)</td><td>0</td><td>126,976</td><td>4.161</td></tr></table>
+<ul><li>기울기 비 a31/Nano = 7.75 (경로가 같을 때).</li>
+<li>Nano 절편 = 상태 143.5 MB 분량의 전달 시간, a31 절편 ≈ 0.</li>
+<li>bring-up 참고값(측정 아님, 동시 1건): TCP 약 1.3–1.4 GB/s(Nano 8k 198–201 ms, a31 8k 745–775 ms), NVLink 수 ms(Nano 8k 4.0–4.4 ms, a31 8k 10.4–11.4 ms). NVLink의 절편에는 상태 몫 외에 고정 지연(스케줄러 poll 주기·핸드셰이크)이 섞이므로 NVLink의 “절편 ÷ 상태 시간”은 1을 넘을 수 있다 — 기술값으로만 읽는다.</li>
+<li>접는 기준 셀의 예보(§9 시간 모형의 입력으로 계산한 [유도] 값): a31 32k 전달 시간 ÷ prefill 시간 = TCP 1.02(→ 유지 구간 예보), NVLink 0.014(→ 접음 구간 예보). Nano 32k 참고: TCP 0.13, NVLink 0.003. a31 prefill 시간은 bring-up 8k 한 점(0.49 s, 거친 추정)에서 FLOPs로 외삽했으므로 32k 값이 틀릴 수 있다 — 측정이 이를 대체한다.</li></ul>
+
+<h2>5. 지표 정의</h2>
+<ul>
+<li><b>전달 시간</b> = prefill 서버 <code>/metrics</code>의 <code>sglang:kv_transfer_latency_ms</code> histogram <code>_sum</code> 차이(요청 하나, 동시 1건이라 <code>_count</code> 차이 = 1이어야 유효). 시작 = 마지막 조각을 전송 큐에 넣은 시각(<code>disaggregation/prefill.py:529-530</code>, <code>set_prefill_transfer_queue_entry_time</code>), 끝 = prefill 이벤트 루프가 poll에서 Success를 확인하고 <code>set_completion_time</code>을 부른 시각(<code>prefill.py:653</code>; Success 확인 자체는 <code>:629</code>). 따라서 해상도는 prefill 스케줄러 루프 한 바퀴이다. <b>내장 지표의 끝점은 decode가 시작하는 Success 통지와 같은 사건이다</b>(<code>disaggregation/mooncake/conn.py:1311-1320</code>: 상태를 Success로 올리고 같은 상태를 decode 엔드포인트에 보낸다). 그러므로 클라이언트 e2e는 조기 Success(복사가 끝나기 전의 통지)를 잡지 못한다 — e2e 차이와 지표 차이를 나란히 적는 값(<code>crosscheck_metric_vs_e2e</code>)은 기술값일 뿐 NVLink 비동기 완료의 확인이 아니다. 정확성 방어는 Nano 토큰 게이트(전송량 0.68 GB 이하)뿐이며 <b>a31 32k(4.16 GB)에는 방어가 없다</b>.</li>
+<li><b>prefill 시간</b> = 같은 요청의 <code>sglang:per_stage_req_latency_seconds</code>{stage="<b>prefill_forward</b>"} <code>_sum</code> 차이(<code>observability/req_time_stats.py</code> <code>RequestStage.PREFILL_FORWARD</code>, <code>set_prefill_finished_time</code>이 <code>last_forward_entry_time</code>부터 잰다; 청크 prefill off라 요청당 count 1; 구간은 스케줄 시점부터 <code>copy_done.synchronize()</code>가 끝난 뒤(<code>disaggregation/prefill.py:480-500</code>, <code>req_time_stats.py:670-678</code>)까지이며 큐 대기와 전송은 포함하지 않는다). 모든 stage 라벨의 <code>_sum</code>/<code>_count</code> 차이를 요청별로 기록하고(예: <code>prefill_transfer_kv_cache</code> = 같은 구간의 다른 끝점), 분석은 위 stage만 쓴다.</li>
+<li>요청별 기록: 전달 시간 차이, 모든 stage 차이, 클라이언트 TTFT·e2e(decode), prefill 응답 시간, 입력·출력 토큰 수와 출력 해시, 두 프로세스 생존, 시각. 부팅별: 로그의 <code>max_total_num_tokens</code>·<code>max_mamba_cache_size</code> 등, 부팅 시작·길이 전환·종료의 <code>nvidia-smi</code> clk·전력·throttle 스냅샷(+ job_entry의 100 ms clk.csv), 엔진 지문(stamp), Job 수준 패키지 버전·GPU 목록.</li>
+</ul>
+
+<h2>6. 등록 규칙 (분석기 <code>xt_analyze.py</code>, 봉인 대상)</h2>
+<table>
+<tr><th>항</th><th>규칙</th><th>축약 입력 필터</th></tr>
+<tr><td style="text-align:left">셀</td><td style="text-align:left">(모델, 경로, 길이). 부팅마다 20건의 중앙값. 부팅 둘 모두 완전(유효 20건)해야 한다.</td><td style="text-align:left"><code>phase==meas</code>, 오류 없음, 두 프로세스 생존, 전달 시간 count 차이 = 1, <code>prefill_forward</code> count 차이 = 1, 출력 16토큰. <code>conn_warm</code>·<code>len_warm</code>·<code>gate</code> 기록은 입력에서 제외.</td></tr>
+<tr><td style="text-align:left">BOOT_DISAGREE (기술 셀 대표값만)</td><td style="text-align:left">두 부팅 중앙값의 max/min − 1 &gt; 0.10 → 기술 셀 대표값 없음. 아니면 대표값 = 부팅 둘의 40건을 합친 중앙값. <b>접는 기준 판정에는 이 문턱을 쓰지 않는다</b>(감사 B1).</td><td style="text-align:left">위와 같음</td></tr>
+<tr><td style="text-align:left">선형 적합</td><td style="text-align:left">(모델, 경로)마다 대표값이 있는 셀(3개 이상)에 전달 시간 ~ 길이 최소제곱: 절편·기울기·R². 두 부팅 각각(부팅 중앙값)도 적합.</td><td style="text-align:left">OK 셀의 대표값</td></tr>
+<tr><td style="text-align:left">파생값</td><td style="text-align:left">실효 속도 = k ÷ 기울기; Nano 절편 ÷ (s ÷ 실효 속도); 기울기 비 a31/Nano(기대 7.75); 전달 시간 ÷ prefill 시간(길이별).</td><td style="text-align:left">OK 셀의 두 부팅 40건</td></tr>
+<tr><td style="text-align:left">접는 기준</td><td style="text-align:left">경로별, 셀 (a31, 경로, 32,768). <b>부팅별 비</b> = 그 부팅의 전달 시간 중앙값 ÷ 그 부팅의 prefill 시간 중앙값. 비 &lt; 0.2 → 접음, ≥ 0.5 → 유지, 사이 → 보류. 두 부팅이 같은 구간이면 그 구간, 다르면 보류. 한 부팅이 불완전하면 판정 불가(UNDECIDED), 경로가 게이트 탈락이면 INVALID. 사후 조정 없음.</td><td style="text-align:left">부팅마다 유효 20건(위 필터)</td></tr>
+<tr><td style="text-align:left">TOKEN_MISMATCH (Nano)</td><td style="text-align:left">측정 요청의 프롬프트·출력 길이가 게이트와 달라 통합 모드 출력과 직접 대조할 수 없으므로, Nano는 두 전송 경로·두 부팅에서 같은 (길이, 프롬프트 번호)의 출력 해시가 서로 같아야 한다(greedy·같은 가중치). 하나라도 다른 길이는 두 경로의 Nano 셀을 TOKEN_MISMATCH로 표시하고 선형 적합과 Nano 파생값(절편 ÷ 상태 시간, 기울기 비)에서 뺀다(어느 쪽이 틀렸는지는 알 수 없다). a31은 목록 보고만.</td><td style="text-align:left"><code>phase==meas</code>, 오류 없음</td></tr>
+<tr><td style="text-align:left">NVLink 속도 표시</td><td style="text-align:left">NVLink 셀·적합의 실효 속도(셀은 (s+k·L) ÷ 대표값)가 300 GB/s를 넘으면 <code>exceeds_nvlink_spec</code>를 단다. 값의 출처: NVIDIA A100 SXM 데이터시트의 NVLink 600 GB/s(양방향 합) = 방향당 300 GB/s, bring-up의 <code>topo -m</code>가 NV12. <b>제조사 수치이며 측정 상한이 아니다</b>; 표시는 조기 Success의 가능성만 가리키고 판정을 바꾸지 않는다.</td><td style="text-align:left">OK 셀·OK 적합</td></tr>
+<tr><td style="text-align:left">부팅의 최종 시도</td><td style="text-align:left">마지막으로 OK인 시도. 모두 실패하면 마지막 시도를 PARTIAL 표시로 쓰며, 셀은 두 부팅이 모두 완전할 때만 대표값을 가진다.</td><td style="text-align:left">—</td></tr>
+<tr><td style="text-align:left">경로 교차 토큰 점검(기술)</td><td style="text-align:left">같은 (모델, 길이, 프롬프트 번호)의 출력 해시가 부팅·경로 사이에 다르면 목록으로 보고만 한다(판정 아님).</td><td style="text-align:left"><code>phase==meas</code>, 오류 없음</td></tr>
+</table>
+<p><b>검출력 사전 계산.</b> 이 PREREG의 판정 쌍은 접는 기준의 두 셀뿐이고 EQUIV·n≥4 라벨은 쓰지 않으므로 “라벨에 필요한 sd(n=4에서 EQUIV는 sd &lt; 0.0186)”는 해당 없음.
+대신 판정 여유를 적는다: 예보 비는 TCP 1.02(경계 0.5의 2.0배), NVLink 0.014(경계 0.2의 1/15). bring-up 요청 간 흩어짐은 a31 8k TCP 745–775 ms(±2%), NVLink 10.4–11.4 ms(±5%)(각 n=5–6)이고 prefill 시간의 흩어짐은 <b>미실측</b>이다.
+표본 단위는 부팅이고 n=2, 신뢰구간은 만들지 않는다. 판정은 두 부팅이 같은 구간에 드는 여유에 의존한다(동일 분포 가정에서 20건 중앙값의 오차는 수 % 이하이므로 예보가 맞으면 판정은 경계에서 멀다). 판정이 뒤집히려면 모델 예보(특히 외삽한 a31 prefill 시간)가 TCP에서 약 2배, NVLink에서 약 6배 틀려야 한다. BOOT_DISAGREE 문턱 10%(기술 셀 대표값 전용)는 요청 간 흩어짐(±5%)의 중앙값 오차보다 크지만, 부팅 간 계통 차이는 <b>미실측</b>이라 NVLink 짧은 길이(수 ms)에서 BOOT_DISAGREE가 날 수 있다(판정 셀이 아님; 적합은 남은 셀로 하되 3개 미만이면 NO_FIT).
+예보가 미달해 seed 수·셀을 바꿔야 하는 경우는 없다고 본다. 이 판단의 근거 중 prefill 시간 흩어짐은 첫 Job 이전에 확인할 수 없다.</p>
+
+<h2>7. 정확성 게이트 (Job 앞부분, Nano)</h2>
+<p>통합 모드 서버(GPU 0, 같은 플래그, mrr 64)의 greedy 출력과 분리 모드(TCP·NVLink 각각)의 출력을 비교한다. 길이 1,024, 8,192, 32,768, 프롬프트 3개씩 + <b>65,536 프롬프트 1개</b>(측정 전에 가장 긴 길이를 한 번 밟는다; 감사 M3), 출력 64토큰. 토큰 열이 하나라도 다르거나 부팅이 끝내 안 되면 그 전송 경로의 측정 전부를 INVALID로 표시하고(<code>gate.json</code>의 <code>invalid_paths</code>; 분석기가 모든 셀을 INVALID_GATE로 낸다) Job은 계속한다(다른 경로는 유효). 통합 모드 기준 부팅이 안 되면 두 경로 모두 INVALID.
+게이트는 Nano만 본다. a31은 dummy 가중치라 출력이 퇴화(반복 토큰)하여 토큰 비교의 검출력이 약하다 — §6의 경로 교차 점검이 보조 점검일 뿐이다.</p>
+
+<h2>8. 실패 처리</h2>
+<ul>
+<li>요청 하나마다 두 서버 프로세스의 생존을 확인한다. 프로세스 사망·HTTP 오류·300 s 초과·출력 토큰 수 불일치가 나면 그 시도를 끝내고(<code>result.json</code> 상태 DEAD/ERROR/BOOT_FAIL, 서버 로그 꼬리 보존) 부팅을 INVALID로 기록한 뒤 <b>재부팅 1회</b> 재시도한다. 시도 디렉터리는 <code>boots/&lt;boot_id&gt;.attempt&lt;k&gt;/</code>로 모두 남는다.</li>
+<li>재시도 후에도 못 끝내면 부팅 INCOMPLETE → 종료 코드 17(Job은 나머지 부팅을 계속한다). Job 사이의 재개·합산은 하지 않는다(재실행은 새 job name).</li>
+<li><b>decode 64건 초과(부팅당 150건)의 코드 근거</b>: mrr &gt; 32이면 사전 예약이 0이다(<code>model_executor/model_runner_kv_cache_mixin.py:424-426</code>). radix OFF이면 Mamba 칸 수 = mrr(<code>:228</code>)이라 번호표 크기와 칸 수가 모두 64로 같고, 칸은 FIFO로 순환한다(<code>disaggregation/decode.py:126,131,201</code>). 따라서 mrr 4·8에서 본 사망(번호표 크기 불일치)은 일어나지 않아야 한다. <b>실행 확인은 이 Job이 처음</b>이다.
+러너는 decode 부팅 로그의 <code>max_mamba_cache_size ≥ 64</code>를 확인하고 아니면 그 부팅을 요청 전에 BOOT_INVALID로 처리한다. <b>조기 중단</b>: 첫 두 측정 부팅이 모두 decode 프로세스 사망으로 끝나면(재시도 포함) Job을 중단하고 나머지 부팅은 NOT_RUN으로 기록, 그때까지의 자료를 내보낸다(종료 코드 17).</li>
+<li><b>요청 오류의 범위(감사 M3)</b>: 연결 수립·게이트 요청의 오류와 프로세스 사망은 시도를 끝낸다. 측정 루프(<code>len_warm</code>·<code>meas</code>)에서 서버가 모두 살아 있는 채 요청이 오류(HTTP 오류·시간 초과·출력 토큰 수 불일치)면 <b>그 길이만 무효</b>(<code>invalid_lengths</code>)로 하고 다음 길이로 계속한다. 그 길이의 셀은 유효 20건이 안 되므로 분석기에서 NEED_TWO_BOOTS가 된다.</li>
+<li>종료 코드: 13 지문·이미지(mooncake 미설치)·모델 준비 실패, 16 설정·미봉인·GPU 수 ≠ 2, 17 부팅 미완료, 18 raw 검증, 124/137 상한 초과(113분).</li>
+</ul>
+
+<h2>9. 시간 예산</h2>
+<p class="note">입력: 부팅 시간(bring-up: 기동 약 63 s Nano·약 50 s a31 + 여유), Nano prefill 9 ms + 0.111 ms/토큰(8k 기준 FLOPs 비례 외삽, 이차항 포함), a31 prefill은 bring-up 8k e2e 0.79 s에서 decode 32토큰 약 0.29 s·전달 0.011 s를 뺀 0.49 s(거친 추정)를 FLOPs 비례 외삽(이차항 포함), TCP 1.3 GB/s, NVLink 8k 정상상태 4.3 ms(Nano)·10.6 ms(a31)를 바이트에 비례 외삽, decode 16토큰 0.20/0.16 s, 요청당 클라이언트 0.06 s. 전부 [유도·추정]이며 측정이 아니다.</p>
+<table><tr><th>부팅 쌍 (모델_경로)</th><th>부팅(s)</th><th>prefill(s)</th><th>전달(s)</th><th>decode(s)</th><th>클라이언트(s)</th><th>1회(분)</th><th>×2 블록(분)</th></tr>
+<tr><td>nano_tcp</td><td>75</td><td>334</td><td>51</td><td>29</td><td>9</td><td>8.6</td><td>17.1</td></tr>
+<tr><td>nano_nvlink</td><td>75</td><td>334</td><td>1</td><td>29</td><td>9</td><td>7.7</td><td>15.5</td></tr>
+<tr><td>a31_tcp</td><td>60</td><td>306</td><td>267</td><td>24</td><td>9</td><td>11.3</td><td>22.7</td></tr>
+<tr><td>a31_nvlink</td><td>60</td><td>306</td><td>4</td><td>24</td><td>9</td><td>7.0</td><td>13.9</td></tr>
+</table>
+<p>정확성 게이트 6.1분(부팅 3 + 요청 30: 9+1개 × 3 부팅). <b>러너 합계 75.2분 → Job 창(자체 상한) = ×1.5 = 113분.</b> 러너 밖의 시작 비용(이미지 pull, <code>install_runtime.sh</code>, 변형 생성)은 상한에 포함되지 않는다(허용분 30분은 [제안, 미측정]) → 시계 시간 상한 약 143분.
+GPU-시간: 예상 2.5 GPU-h(2 GPU × 75분), 상한 3.8 GPU-h, 시작 비용 포함 상한 4.8 GPU-h — “Job당 ≲3–4 GPU-h” 지침과의 관계는 §11에서 결정을 요청한다.</p>
+<p>예상 GPU 사용률: prefill GPU(GPU 0) 약 57% (prefill 계산 시간 ÷ Job 시계), decode GPU(GPU 1) 약 5% (요청당 16토큰 decode뿐, 나머지는 대기·상주). 동시 1건 닫힌 루프라 의도된 값이다.</p>
+<table><tr><th>길이</th><th>prefill Nano(s)</th><th>prefill a31(s)</th><th>전달 TCP Nano(s)</th><th>전달 TCP a31(s)</th><th>전달 NVLink Nano(ms)</th><th>전달 NVLink a31(ms)</th><th>전송량 Nano(GB)</th><th>전송량 a31(GB)</th></tr>
+<tr><td>1,024</td><td>0.11</td><td>0.05</td><td>0.123</td><td>0.100</td><td>4.3</td><td>10.6</td><td>0.160</td><td>0.130</td></tr>
+<tr><td>2,048</td><td>0.23</td><td>0.10</td><td>0.136</td><td>0.200</td><td>4.3</td><td>10.6</td><td>0.177</td><td>0.260</td></tr>
+<tr><td>4,096</td><td>0.45</td><td>0.22</td><td>0.162</td><td>0.400</td><td>4.3</td><td>10.6</td><td>0.211</td><td>0.520</td></tr>
+<tr><td>8,192</td><td>0.92</td><td>0.49</td><td>0.214</td><td>0.800</td><td>4.3</td><td>10.6</td><td>0.278</td><td>1.040</td></tr>
+<tr><td>16,384</td><td>1.88</td><td>1.18</td><td>0.317</td><td>1.600</td><td>6.4</td><td>21.2</td><td>0.412</td><td>2.080</td></tr>
+<tr><td>32,768</td><td>3.90</td><td>3.13</td><td>0.523</td><td>3.201</td><td>10.5</td><td>42.4</td><td>0.680</td><td>4.161</td></tr>
+<tr><td>65,536</td><td>8.43</td><td>9.39</td><td>0.936</td><td>6.401</td><td>18.8</td><td>84.8</td><td>1.217</td><td>8.321</td></tr>
+</table>
+
+<h2>10. 범위 공시</h2>
+<ul>
+<li>TCP는 한 노드 안 loopback이라 노드 사이 네트워크의 대역폭을 대표하지 않는다.</li>
+<li>a31은 dummy 가중치(성능 측정용 변형; 출력은 퇴화)다.</li>
+<li>내장 지표의 시작·끝 정의는 §5. 끝점은 decode가 시작하는 Success 통지와 같은 사건이라 NVLink 비동기 복사의 완료 포함 여부를 이 Job은 확인하지 못한다(클라이언트 e2e로도 못 잡는다). poll 주기 해상도가 짧은 길이의 NVLink 값(수 ms)에 들어간다.</li>
+<li>(M4) 실효 속도는 링크 대역폭이 아니라 <b>엔진이 관측한 값</b>이다(GIL·층별 futures·poll 지연 포함).</li>
+<li>(M5) 분모인 prefill 단계는 스케줄 시점부터 <code>copy_done.synchronize()</code> 뒤까지이며(<code>disaggregation/prefill.py:480-500</code>, <code>req_time_stats.py:670-678</code>) 큐 대기와 전송을 포함하지 않는다.</li>
+<li>(M6) a31 dummy 가중치는 계산량이 같다고 보지만 실제 모델이 아니다. pool의 연속 구간(전송 블록 수)은 기록하지 않는다.</li>
+<li>(M7) 기대값(§4)은 bring-up 참고값을 본 <b>뒤에</b> 만들었다 — 독립 예측이 아니다. 표본 단위는 부팅, n=2, 신뢰구간 없음, 판정은 여유에 의존한다.</li>
+<li>(M8) 접는 기준은 32k에서만 판정한다. 다른 길이는 기술값이다: 예컨대 1k NVLink a31 예보 비는 0.21로 경계(0.2) 근처다.</li>
+<li>동시 1건이라 부하 시 직렬 대기는 포함되지 않는다. prefill은 eager(piecewise cuda graph off); decode는 기본 cuda graph.</li>
+<li>엔진은 pristine SGLang 트리(bring-up은 pdmux 플래그를 끈 개발 트리였다). 두 트리의 분리 모드 경로 코드는 같다고 보지만 이 Job에서 별도로 비교하지 않는다.</li>
+<li>decode 스트림으로 TTFT를 재는 경로는 bring-up에서 쓰지 않았다(bring-up은 비-스트림). 첫 사용은 정확성 게이트다.</li>
+<li>32k 이하 길이는 bring-up(8k까지)에서 분리 모드로 확인되지 않았다. 16k–64k 분리 모드 prefill·전달은 이 Job이 처음 돌린다.</li>
+<li>기술 측정이며 정책 결론이 없다.</li>
+</ul>
+
+<h2>11. 제출 전에 정해야 할 것</h2>
+<ol>
+<li>이미지: <code>Dockerfile.sglang-py312-xfer-runtime</code> 빌드·push(공개 ghcr 패키지), 새 digest를 <code>scripts/vessl/vessl.xfer.env</code>의 <code>PDMUX_VESSL_IMAGE_XFER</code>에 기입. 제안 태그 <code>sglang-py312-xfer-runtime:0.5.10-mooncake0.3.14-&lt;commit8&gt;</code>.</li>
+<li>decode 64건 초과: 코드 근거는 §8. 실행 확인은 이 Job이 처음이며 사전 Workspace 리허설은 선택 사항이다(조기 중단 규칙이 손실을 두 부팅으로 제한한다).</li>
+<li>GPU-h 지침(≲3–4) 대비 상한 3.8 GPU-h(시작 비용 포함 4.8) 수용 여부.</li>
+<li>감사(rev1 → 봉인): <code>HARNESS_DIGEST.txt</code> 생성은 봉인 직전에 한 번(<code>xt_digest.py make</code>), 그 뒤 dry-run을 다시 뽑는다.</li>
+</ol>
+
+<h2>12. 하네스와 시험</h2>
+<p>rev1 추가 시험: 접는 기준 부팅별 판정(중앙값 차 15%·두 부팅 접음 → 접음, 접음/보류 → 보류), NVLink 속도 표시, TOKEN_MISMATCH 제외, 블록 역순, 게이트 64k, Mamba 칸 확인, 조기 중단, 길이 단위 오류 격리.</p>
+<p>CPU 시험: <code>tests/test_xfer_time_spec.py</code>(격자·순서·프롬프트·명령·바이트·시간 모형), <code>test_xfer_time_runner.py</code>(metrics 파싱과 차이, 요청 루프, 프로세스 사망 → INVALID + 재시도 1회, 게이트, 원자료 배치, 로컬 HTTP 서버 대상 클라이언트), <code>test_xfer_time_analyze.py</code>(합성 입력의 선형 적합·BOOT_DISAGREE·접는 기준 세 구간과 경계·게이트 무효화·최종 시도 선택), <code>test_xfer_time_job.py</code>(미봉인 거부·지문). 결과 회수: <code>fetch.sh xfer_time &lt;job&gt;</code> → <code>results/xfer_time_runs/&lt;job&gt;/raw/</code>.</p>
+<h2>13. 하네스 감사 판정 요지와 처리 (rev0 → rev1)</h2>
+<p class="note">판정 = “수리 후 제출”(claims-auditor, 1회·종료). <b>감사 판정서 파일은 없다 — 세션 답변뿐이며</b> 아래는 메인 세션이 전달한 요지다.</p>
+<table><tr><th>항</th><th style="text-align:left">요지</th><th style="text-align:left">처리</th></tr>
+<tr><td>B1</td><td style="text-align:left">접는 기준 셀이 10% 부팅 일치 문턱에 걸림</td><td style="text-align:left">반영: 부팅별 비로 구간 판정, 같으면 그 구간·다르면 보류, 10%는 기술 대표값 전용(§6). 합성 시험 추가.</td></tr>
+<tr><td>B2</td><td style="text-align:left">“e2e로 NVLink 비동기 완료 교차 확인”은 성립하지 않음(끝점 = Success 통지)</td><td style="text-align:left">반영: §5·§10 문장 교체, a31 32k에 방어 없음 명시, 속도 표시 점검 추가(상한은 제조사 수치 300 GB/s, 측정 아님), 시험 1건.</td></tr>
+<tr><td>B3</td><td style="text-align:left">출력 해시 불일치 셀이 적합·파생값에 남음</td><td style="text-align:left">반영: Nano 경로·부팅 교차 일치로 판정, 어긋난 길이 TOKEN_MISMATCH 제외(게이트와는 프롬프트가 달라 직접 대조 불가라 교차 방식). 시험 추가.</td></tr>
+<tr><td>M1</td><td style="text-align:left">블록 순서 위치 불균형</td><td style="text-align:left">반영: 블록 2 = 블록 1 역순.</td></tr>
+<tr><td>M2</td><td style="text-align:left">64건 초과 위험의 코드 근거 부재</td><td style="text-align:left">반영: §8 갱신, Mamba 칸 확인, 조기 중단 규칙.</td></tr>
+<tr><td>M3</td><td style="text-align:left">요청 하나의 오류가 부팅 전체를 끝냄</td><td style="text-align:left">반영: 게이트에 64k 1건, 측정 루프는 길이 단위 격리. 시간 예산 갱신(§9).</td></tr>
+<tr><td>M4–M8</td><td style="text-align:left">공시 항목</td><td style="text-align:left">공시: §10.</td></tr></table>
+
+<h2>14. 이 측정에서 쓸 수 있는 문장 · 쓸 수 없는 문장 (감사 제공)</h2>
+<p><b>쓸 수 있는 것</b></p><ol>
+<li>이 기판·공개 분리 모드·동시 1건에서 엔진이 관측한 전달 시간의 길이 기울기.</li>
+<li>a31 32k의 전달 시간 ÷ prefill 시간과 접는 기준 판정(경로별).</li>
+<li>Nano 분리 모드 greedy 출력의 통합 모드 일치(게이트 범위).</li></ol>
+<p><b>쓸 수 없는 것</b></p><ol>
+<li>노드 사이 네트워크에 대한 문장.</li>
+<li>NVLink가 비동기 완료까지 포함해 X ms라는 문장.</li>
+<li>hybrid의 이전 비용 차별점이 일반적으로 있다·없다.</li></ol>
+</body></html>

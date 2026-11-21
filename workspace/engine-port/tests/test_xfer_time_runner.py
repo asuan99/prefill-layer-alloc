@@ -208,13 +208,42 @@ class RequestLoopTest(unittest.TestCase):
         self.assertEqual(R.exit_code([res]), 17)
         self.assertEqual(R.exit_code([{"status": "done"}]), 0)
 
-    def test_hung_request_and_wrong_output_length_end_the_attempt(self):
-        r = R.run_boot_attempt(make_ctx(self.tmp, FakeClient(error_at=2)), tiny_boot(), self.tmp / "e", 0)
+    def test_error_in_warmup_ends_the_attempt_but_a_measured_length_only_voids_itself(self):
+        r = R.run_boot_attempt(make_ctx(self.tmp, FakeClient(error_at=1)), tiny_boot(), self.tmp / "e", 0)       # conn_warm request fails
         self.assertEqual(r["status"], "ERROR")
         self.assertIn("TimeoutError", r["reason"])
+        two = tiny_boot()
+        two["requests"] += [{"phase": "meas", "L": 32, "tag": "m", "k": i, "out_tokens": 16} for i in range(3)]
+        r = R.run_boot_attempt(make_ctx(self.tmp, FakeClient(error_at=2)), two, self.tmp / "m", 0)               # first measured request fails
+        self.assertEqual(r["status"], "OK")                                                                      # servers alive: the boot goes on
+        self.assertEqual([x["L"] for x in r["invalid_lengths"]], [16])
+        recs = [json.loads(x) for x in (self.tmp / "m" / "requests.jsonl").read_text().splitlines()]
+        self.assertEqual([x["L"] for x in recs if x["phase"] == "meas" and not x["error"]], [32, 32, 32])      # L=16 was skipped after the error
         r = R.run_boot_attempt(make_ctx(self.tmp, FakeClient(wrong_len_at=2)), tiny_boot(), self.tmp / "w", 0)
+        self.assertEqual(r["status"], "OK")
+        self.assertIn("OUT_TOKENS", r["invalid_lengths"][0]["reason"])
+
+    def test_gate_error_still_ends_the_attempt(self):
+        b = tiny_boot()
+        b["requests"] = [{"phase": "gate", "L": 16, "tag": "gate", "k": 0, "out_tokens": 8}]
+        r = R.run_boot_attempt(make_ctx(self.tmp, FakeClient(error_at=1)), b, self.tmp / "g", 0)
         self.assertEqual(r["status"], "ERROR")
-        self.assertIn("OUT_TOKENS", r["reason"])
+
+    def test_decode_pool_without_64_mamba_slots_invalidates_the_boot_before_any_request(self):
+        c = FakeClient()
+        ctx = make_ctx(self.tmp, c)
+        real = ctx.spawn
+
+        def spawn(name, argv, env, log_path, stamp):
+            s = real(name, argv, env, log_path, stamp)
+            if name == "decode":
+                s.log_path.write_text(s.log_path.read_text().replace("max_mamba_cache_size: 64", "max_mamba_cache_size: 32"))
+            return s
+        ctx.spawn = spawn
+        r = R.run_boot_attempt(ctx, tiny_boot(), self.tmp / "b", 0)
+        self.assertEqual(r["status"], "BOOT_INVALID")
+        self.assertEqual(c.n, 0)
+        self.assertFalse((self.tmp / "b" / "requests.jsonl").exists())
 
     def test_boot_that_never_gets_ready_is_retried(self):
         ctx = make_ctx(self.tmp, FakeClient(), ready=False)
@@ -242,7 +271,7 @@ class GateTest(unittest.TestCase):
         return p
 
     def test_gate_pass_and_one_path_fails(self):
-        with tempfile.TemporaryDirectory() as t, mock.patch.object(S, "GATE_LENGTHS", (16,)), mock.patch.object(S, "GATE_PROMPTS", 2):
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(S, "GATE_LENGTHS", (16,)), mock.patch.object(S, "GATE_PROMPTS", 2), mock.patch.object(S, "GATE_LONG_LENGTHS", ()):
             tmp = Path(t)
 
             def out_fn(ids, n, port):                       # the NVLink path (decode on GPU 1 via 'nvlink' boots) corrupts one token
@@ -266,7 +295,7 @@ class GateTest(unittest.TestCase):
             self.assertEqual(json.loads((tmp / "gate.json").read_text())["invalid_paths"], ["nvlink"])
 
     def test_gate_without_reference_marks_every_path_invalid(self):
-        with tempfile.TemporaryDirectory() as t, mock.patch.object(S, "GATE_LENGTHS", (16,)), mock.patch.object(S, "GATE_PROMPTS", 2):
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(S, "GATE_LENGTHS", (16,)), mock.patch.object(S, "GATE_PROMPTS", 2), mock.patch.object(S, "GATE_LONG_LENGTHS", ()):
             tmp = Path(t)
             ctx = make_ctx(tmp, FakeClient(), ready=False)
             ticks = iter(range(0, 100000, 400))
@@ -275,9 +304,36 @@ class GateTest(unittest.TestCase):
             self.assertEqual(g["invalid_paths"], ["nvlink", "tcp"])
 
 
+class EarlyAbortTest(unittest.TestCase):
+    def test_two_decode_deaths_stop_the_job(self):
+        class Dying(FakeClient):
+            def stream(self, port, body, timeout=0):
+                for sv in self.servers:
+                    if sv.name == "decode":
+                        sv._alive = False
+                return super().stream(port, body, timeout)
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(S, "plan_problems", lambda p: []):
+            tmp = Path(t)
+            plan = S.make_plan()
+            plan["gate"] = []
+            for b in plan["boots"]:
+                b["requests"] = tiny_boot()["requests"][:3]
+            # no gate boots in this plan: the reference is missing, which only marks paths invalid
+            res = R.run_job(make_ctx(tmp, Dying()), plan, tmp / "raw", with_gate=False)
+            self.assertEqual([b["status"] for b in res], ["INCOMPLETE", "INCOMPLETE"] + ["NOT_RUN"] * 6)
+            done = json.loads((tmp / "raw" / "RUN_DONE.json").read_text())
+            self.assertEqual(done["aborted"], "EARLY_ABORT_DECODE_DEATH")
+            self.assertEqual(R.exit_code(res), 17)
+
+    def test_one_death_does_not_stop_the_job(self):
+        self.assertFalse(R.decode_death({"status": "done", "attempts": []}))
+        self.assertTrue(R.decode_death({"status": "INCOMPLETE", "attempts": [{"status": "DEAD", "reason": "process dead: ['decode']"}]}))
+        self.assertFalse(R.decode_death({"status": "INCOMPLETE", "attempts": [{"status": "ERROR", "reason": "x"}]}))
+
+
 class JobTest(unittest.TestCase):
     def test_run_job_layout_and_no_resume(self):
-        with tempfile.TemporaryDirectory() as t, mock.patch.object(S, "GATE_LENGTHS", (16,)), mock.patch.object(S, "GATE_PROMPTS", 2), \
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(S, "GATE_LENGTHS", (16,)), mock.patch.object(S, "GATE_PROMPTS", 2), mock.patch.object(S, "GATE_LONG_LENGTHS", ()), \
                 mock.patch.object(S, "plan_problems", lambda p: []):
             tmp = Path(t)
             plan = S.make_plan()

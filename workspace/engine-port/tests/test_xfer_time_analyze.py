@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ENG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -44,7 +45,7 @@ def write_raw(tmp, plan=None, scale=None, pf=None, gate_invalid=(), jitter=0.0):
         for L in b["lengths"]:
             for k in range(S.N_MEASURE):
                 x = xfer_ms(b["model"], b["path"], L, scale.get((b["boot_id"], L), 1.0)) * (1 + jitter * ((k % 5) - 2))
-                rows.append(rec(b["boot_id"], 0, seq, L, k, x, pf.get((b["model"], b["path"], L), 100.0)))
+                rows.append(rec(b["boot_id"], 0, seq, L, k, x, pf.get((b["boot_id"], L), pf.get((b["model"], b["path"], L), 100.0))))
                 seq += 1
         (d / "requests.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
         (d / "result.json").write_text(json.dumps({"status": "OK"}))
@@ -120,12 +121,48 @@ class AnalyzeTest(unittest.TestCase):
         _, _, a = self.run_case(pf={("a31", "tcp", S.FOLD_LEN): tx / 0.8, ("a31", "nvlink", S.FOLD_LEN): nx / 0.05})
         self.assertEqual((a["fold_rule"]["tcp"]["decision"], a["fold_rule"]["nvlink"]["decision"]), ("KEEP", "FOLD"))
 
-    def test_undecided_when_the_32k_cell_disagrees(self):
+    def _a31_tcp_boots(self, plan):
+        return [b["boot_id"] for b in plan["boots"] if b["model"] == "a31" and b["path"] == "tcp"]
+
+    def test_fold_rule_is_decided_per_boot_not_by_the_10pct_gate(self):             # audit B1
         plan, _, _ = self.run_case()
-        bid = [b["boot_id"] for b in plan["boots"] if b["model"] == "a31" and b["path"] == "tcp"][0]
-        _, _, a = self.run_case(scale={(bid, S.FOLD_LEN): 1.5})
-        self.assertEqual(a["fold_rule"]["tcp"], {"decision": "UNDECIDED", "reason": "BOOT_DISAGREE"})
-        self.assertEqual(a["fold_rule"]["nvlink"]["decision"] in ("FOLD", "HOLD", "KEEP"), True)
+        b0, b1 = self._a31_tcp_boots(plan)
+        x = xfer_ms("a31", "tcp", S.FOLD_LEN)
+        # median gap 15 %, both boots far below 0.2 -> the cell is BOOT_DISAGREE (descriptive) but the rule says FOLD
+        _, _, a = self.run_case(scale={(b0, S.FOLD_LEN): 1.15}, pf={("a31", "tcp", S.FOLD_LEN): x / 0.1})
+        self.assertEqual(a["cells"]["a31|tcp|32768"]["status"], "BOOT_DISAGREE")
+        self.assertEqual(a["fold_rule"]["tcp"]["decision"], "FOLD")
+        self.assertEqual(a["fold_rule"]["tcp"]["boot_intervals"], ["FOLD", "FOLD"])
+        # one boot FOLD (0.1), the other HOLD (0.3) -> HOLD
+        _, _, a = self.run_case(pf={(b0, S.FOLD_LEN): x / 0.1, (b1, S.FOLD_LEN): x / 0.3})
+        self.assertEqual(a["fold_rule"]["tcp"]["decision"], "HOLD")
+        self.assertEqual(sorted(a["fold_rule"]["tcp"]["boot_intervals"]), ["FOLD", "HOLD"])
+        # one boot KEEP, the other HOLD -> HOLD ; both KEEP with a 50 % gap -> KEEP
+        _, _, a = self.run_case(pf={(b0, S.FOLD_LEN): x / 0.6, (b1, S.FOLD_LEN): x / 0.3})
+        self.assertEqual(a["fold_rule"]["tcp"]["decision"], "HOLD")
+        _, _, a = self.run_case(scale={(b0, S.FOLD_LEN): 1.5}, pf={("a31", "tcp", S.FOLD_LEN): x / 0.9})
+        self.assertEqual(a["fold_rule"]["tcp"]["decision"], "KEEP")
+
+    def test_undecided_when_a_boot_of_the_32k_cell_is_missing(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        plan, raw = write_raw(t.name)
+        b = self._a31_tcp_boots(plan)[0]
+        p = raw / "boots" / f"{b}.attempt0" / "requests.jsonl"
+        rows = [json.loads(x) for x in p.read_text().splitlines() if json.loads(x)["L"] != S.FOLD_LEN]
+        p.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        a = A.analyze(raw)
+        self.assertEqual(a["fold_rule"]["tcp"], {"decision": "UNDECIDED", "reason": "NEED_TWO_BOOTS"})
+
+    def test_nvlink_rate_above_the_vendor_figure_is_flagged(self):                  # audit B2
+        _, _, a = self.run_case()
+        self.assertFalse(any(c.get("exceeds_nvlink_spec") for c in a["cells"].values()))
+        self.assertFalse(a["fits"]["a31|nvlink"].get("exceeds_nvlink_spec"))
+        with mock.patch.dict(RATE, {"nvlink": 400e9}):
+            _, _, a = self.run_case()
+        self.assertTrue(a["cells"]["a31|nvlink|32768"]["exceeds_nvlink_spec"])
+        self.assertTrue(a["fits"]["a31|nvlink"]["exceeds_nvlink_spec"])
+        self.assertFalse(a["cells"]["a31|tcp|32768"].get("exceeds_nvlink_spec"))
 
     def test_gate_failure_invalidates_the_whole_path(self):
         _, _, a = self.run_case(gate_invalid=["nvlink"])
@@ -209,7 +246,15 @@ class AnalyzeTest(unittest.TestCase):
         r = [r for r in rows if r["L"] == 4096 and r["k"] == 7][0]
         r["out_sha"] = "different"
         p.write_text("".join(json.dumps(x) + "\n" for x in rows))
-        self.assertEqual(A.analyze(raw)["xpath_token_mismatch"], ["nano|4096|7"])
+        a = A.analyze(raw)
+        self.assertEqual(a["xpath_token_mismatch"], ["nano|4096|7"])
+        # audit B3: both Nano paths lose the 4096 cell; the fits and derived values use the other six; a31 is untouched
+        for pth in S.PATHS:
+            self.assertEqual(a["cells"][f"nano|{pth}|4096"]["status"], "TOKEN_MISMATCH")
+            self.assertEqual(a["fits"][f"nano|{pth}"]["n_cells"], 6)
+        self.assertEqual(a["cells"]["a31|tcp|4096"]["status"], "OK")
+        self.assertEqual(a["fits"]["a31|tcp"]["n_cells"], 7)
+        self.assertAlmostEqual(a["slope_ratio_a31_over_nano"]["tcp"]["ratio"], 7.75, places=2)
 
     def test_render_text_runs_on_a_partial_world(self):
         _, _, a = self.run_case(gate_invalid=["tcp"])
