@@ -1,0 +1,57 @@
+SGLang disaggregated (PD) bring-up, VESSL A100 x2 Workspace "pdmux-disagg" (wsp-0wi0wa3c075o), 2026-11-21/22 UTC.
+BRING-UP ONLY -- no number here is a measurement. (Workspace clock reads 2026-11-21 UTC.)
+
+Created: vesslctl workspace create --name pdmux-disagg --cluster cluster-betelgeuse --resource-spec resourcespec-a100x2
+  --image ghcr.io/asuan99/sglang-py312-runtime@sha256:4414b5f9...94a82 --cluster-volume pdmux-cs:/data --object-volume pdmux-io:/io --ssh-key wonho-pc-ed25519
+Allocation succeeded first try. Existing 3 workspaces untouched. No Job submitted, no engine source edited.
+Python used: /opt/sg312-venv/bin (py3.12.16, torch 2.9.1+cu130, flashinfer 0.6.10, sglang-kernel 0.4.1+cu130,
+  sglang = /opt/pdmux/sglang_engine_dev/python "0.0.0.dev0" = project dev tree inside the image, pdmux flags NOT enabled).
+Node: driver 580.178.04 (CUDA 13.0), GPUs 0/1 A100-SXM4-80GB, topo NV12, no /sys/class/infiniband, no libibverbs in image, eth0 only.
+ssh sessions do not inherit image ENV: PATH must include /opt/sg312-venv/bin (else ninja missing -> boot fails; first attempt, logs not kept
+  except raw/server_logs/tcp1_run1 is the 2nd boot).
+
+STEP 1 OK  (logs/step1_a.log, step1_b.log)
+STEP 2 OK  pip install into venv: mooncake-transfer-engine-cuda13==0.3.14 (+msgpack 1.2.4), nixl (pulled nixl-cu12 1.5.2 too) + nixl-cu13==1.5.2, sglang-router==0.3.2.
+  freeze diff: raw/client/freeze_before.txt vs freeze_after.txt. import mooncake.engine failed (ImportError libibverbs.so.1) until
+  apt-get install -y libibverbs1 ibverbs-providers (50.0-2ubuntu0.2; root OK) -> import OK (libmlx5 came with providers). nixl, sglang_router import OK.
+  mooncake 0.3.14 worked with this SGLang tree; 0.3.9 not needed.
+STEP 3 OK (mooncake; nixl not run)  mooncake_xfer_test.py (2 processes, sender GPU0 -> receiver GPU1, P2PHANDSHAKE, "rdma" protocol arg as SGLang does)
+  MC_FORCE_TCP=1: log "MC_FORCE_TCP is set, using TCP transport only"; checksum equal; 64 MiB 0.049 s; 1 GiB 0.78 s (~1.28 GiB/s)
+  MC_INTRANODE_NVLINK=1: log "Using Intra-Node NVLink transport"; checksum equal; 64 MiB 0.27 ms (2nd write); 1 GiB 3.8 ms (2nd write; first 4.7 ms) -- sub-ms numbers depend on async copy completion semantics, treat as upper-plausible only
+  no env: falls to TCP-like speed (64 MiB 0.049 s), "No RDMA devices found" warning.
+  (logs/step3_*.log). Reference only.
+STEP 4 OK (with deviation) both paths booted. Boot script: boot_disagg.sh. pool: prefill max_total_num_tokens=1333344 max_mamba_cache_size=136 (mrr auto 136);
+  decode (mrr 4) max_total_num_tokens=2489862 max_mamba_cache_size=4; decode (mrr 64) 1964172 tokens, mamba 64. a31 dummy: 365069 tokens, mamba cache 64 (0 GB, n_mamba=0).
+  Warnings: "No IB devices specified for Mooncake backend, falling back to auto discovery." (harmless), CUTE_DSL package-walk warning.
+  expandable_segments not set; no warning seen.
+  ★DECODE CRASH with --max-running-requests small: decode scheduler dies with device-side assert "index out of bounds" at
+  disaggregation/decode.py:725 (req_to_token[req_pool_idx], pop_preallocated) after about mrr+1 requests total (warmup counts):
+  mrr 4 -> crashed on 5th request (twice: tcp1_run1, tcp2, and with --disable-overlap-schedule too: tcp4), mrr 8 -> crashed after 7 completed (tcp3).
+  Looks like one decode req-pool slot leaks per finished request (Nano-9B, mamba). Not root-caused; no engine edit.
+  WORKAROUND used: decode --max-running-requests 64: 20 requests (1k) + 6 (8k) ran without crash; larger mrr needs more mamba cache (8.6 GB ssm at 64).
+  A measurement Job doing >~mrr requests per decode boot must use a large mrr (and the leak should be root-caused by engine-porter before then; unknown whether 64 only postpones it to the 65th request).
+STEP 5 OK  1k input/32 output/greedy, direct bootstrap_host/port/room client (disagg_client.py) on TCP and NVLink; sglang-router 0.3.2
+  (--pd-disaggregation --prefill http://127.0.0.1:30000 8998 --decode http://127.0.0.1:30001) also worked, same tokens.
+STEP 6 OK  disagg (TCP and NVLink) vs unified server on GPU0 (same flags, chunked-prefill -1, mrr 64): all 32 output token ids identical, 1k and 8k,
+  Nano-9B-v2-Base@dc0661c8, random-token prompt seeded 7, ignore_eos. TCP 1k x20, 8k x6; NVLink 1k x6, 8k x6; unified 3 each (self-consistent). No Mamba-state mismatch seen.
+  Caveat: 32 greedy tokens only; single prompt per length.
+STEP 7 OK  kv_transfer_latency_ms _sum/_count delta per request (prefill /metrics), sequential single request (concurrency 1). First request flagged (conn setup).
+  Nano 8k TCP:    first 210 ms; next 5: 198-201 ms (median 199.5)
+  Nano 8k NVLink: first 4.8 ms; next 5: 4.0-4.4 ms (median 4.3)
+  Nano 1k TCP:    first 126 ms; next 19: median 116.5 ms
+  Nano 1k NVLink: first 8.6 ms; next 5: 2.8-3.2 ms
+  a31 (dummy) 8k NVLink: first 25.0 ms; next 5: 10.4-11.4 ms (median 10.6)
+  a31 (dummy) 8k TCP:    first 768 ms; next 5: 745-775 ms (median 748)
+  Caveat: the metric's start/end definition (and whether NVLink async copy completion is included) not verified against wall clock; client e2e_s in client logs
+  (Nano 8k e2e TCP 1.50 s vs NVLink 1.31 s => difference ~0.19 s consistent with the metric difference).
+  a31 booted with: --load-format dummy --max-mamba-cache-size 64 (n_mamba=0 variant from scripts/compo/make_variant.py --n-attn 31); output degenerate (dummy weights), expected.
+Not run: nixl transfer test; --max-running-requests 4 steady state (crashes, see above); 16k-64k lengths (context-length was 16384).
+
+Boot commands used (env set by boot_disagg.sh; both servers: --model-path nvidia/NVIDIA-Nemotron-Nano-9B-v2-Base --revision dc0661c8... --trust-remote-code --dtype bfloat16
+ --attention-backend flashinfer --disable-radix-cache --mem-fraction-static 0.7 --context-length 16384 --random-seed 1 --disable-piecewise-cuda-graph --host 127.0.0.1
+ --disaggregation-transfer-backend mooncake):
+ prefill: ... --disaggregation-mode prefill --base-gpu-id 0 --chunked-prefill-size -1 --enable-metrics --disaggregation-bootstrap-port 8998 --port 30000
+ decode : ... --disaggregation-mode decode --base-gpu-id 1 --max-running-requests 64 --port 30001
+ env: TCP: MC_FORCE_TCP=1 ; NVLink: MC_INTRANODE_NVLINK=1 SGLANG_MOONCAKE_CUSTOM_MEM_POOL=INTRA_NODE_NVLINK (CUSTOM_MEM_POOL effect not separately isolated)
+ per-run: TRITON_CACHE_DIR / XDG_CACHE_HOME / FLASHINFER_WORKSPACE_BASE / HF_MODULES_CACHE split, HF_HOME=/data/hf HF_HUB_OFFLINE=1, PATH=/opt/sg312-venv/bin:$PATH
+Image additions needed: mooncake-transfer-engine-cuda13==0.3.14, sglang-router==0.3.2, nixl-cu13==1.5.2 (optional, untested), apt libibverbs1 + ibverbs-providers.
