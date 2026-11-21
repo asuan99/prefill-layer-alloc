@@ -1,0 +1,700 @@
+<title>분리 모드 제어 흐름</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* layout: overview sequence diagram on top; below it one time-aligned table, prefill server on the left and decode server on the right, one row per step; a step picker lights the same step in both */
+:root{
+  --bg:#f6f7f9; --panel:#ffffff; --fg:#1b2330; --muted:#5b6676; --line:#d5dae2;
+  --ctl:#0f6e78; --ctl-soft:#e0f1f2; --data:#a85a00; --data-soft:#fbeedc;
+  --p:#0f6e78; --p-soft:#d9eef0; --d:#a85a00; --d-soft:#fbe9d0; --s:#5d4a9c; --s-soft:#e7e2f6; --one:#4a5568; --one-soft:#e3e7ee;
+  --bad:#9b2c3a; --bad-soft:#f8e0e3; --mid:#8a6a00; --mid-soft:#f7edc8; --ok:#2f6b3a; --ok-soft:#dff0e2;
+  --warn:#9b2c3a; --warn-soft:#f8e4e6; --code-bg:#eef0f4;
+  --sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#12161c; --panel:#1a2029; --fg:#e4e8ee; --muted:#9aa5b4; --line:#313a47;
+  --ctl:#5cc4cf; --ctl-soft:#14343a; --data:#f0a850; --data-soft:#3a2a12;
+  --p:#5cc4cf; --p-soft:#143a40; --d:#f0a850; --d-soft:#40300f; --s:#b3a2ee; --s-soft:#2c2548; --one:#aab4c3; --one-soft:#2a323e;
+  --bad:#f08a96; --bad-soft:#40202a; --mid:#e6c65a; --mid-soft:#3a3212; --ok:#7fcb8c; --ok-soft:#183422;
+  --warn:#f08a96; --warn-soft:#3b1c22; --code-bg:#10141a; color-scheme:dark } }
+:root[data-theme="dark"]{
+  --bg:#12161c; --panel:#1a2029; --fg:#e4e8ee; --muted:#9aa5b4; --line:#313a47;
+  --ctl:#5cc4cf; --ctl-soft:#14343a; --data:#f0a850; --data-soft:#3a2a12;
+  --p:#5cc4cf; --p-soft:#143a40; --d:#f0a850; --d-soft:#40300f; --s:#b3a2ee; --s-soft:#2c2548; --one:#aab4c3; --one-soft:#2a323e;
+  --bad:#f08a96; --bad-soft:#40202a; --mid:#e6c65a; --mid-soft:#3a3212; --ok:#7fcb8c; --ok-soft:#183422;
+  --warn:#f08a96; --warn-soft:#3b1c22; --code-bg:#10141a; color-scheme:dark }
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:15px;line-height:1.7;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 56px}
+main{max-width:1120px;margin:0 auto;display:flex;flex-direction:column;gap:30px}
+.narrow{max-width:860px}
+h1{font-size:26px;font-weight:600;line-height:1.3;margin:0;text-wrap:balance}
+h2{font-size:19px;font-weight:600;margin:0 0 10px;text-wrap:balance}
+h3{font-size:15px;font-weight:600;margin:0}
+p{margin:0 0 10px;max-width:68ch}
+.meta{color:var(--muted);font-size:13px}
+.lead{font-size:16px}
+code,pre{font-family:var(--mono);font-size:12px}
+code{background:var(--code-bg);padding:1px 5px;border-radius:3px}
+pre{background:var(--code-bg);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin:0;overflow-x:auto;line-height:1.55}
+pre code{background:none;padding:0}
+.src{font-family:var(--mono);font-size:11.5px;color:var(--muted);margin:0}
+.scroll{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px}
+svg text{font-family:var(--sans);fill:var(--fg)}
+svg g[data-step]{transition:opacity .15s;cursor:pointer}
+.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:13px;color:var(--muted);margin-top:8px}
+.legend span::before{content:"";display:inline-block;width:22px;height:0;border-top:3px solid;vertical-align:middle;margin-right:6px}
+.legend .c::before{border-color:var(--ctl)} .legend .d::before{border-color:var(--data);border-top-width:6px}
+
+.picker{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
+.picker span{font-size:13px;color:var(--muted);margin-right:4px}
+.picker button{font-family:var(--sans);font-size:13px;padding:5px 11px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--fg);cursor:pointer}
+.picker button:hover{border-color:var(--ctl)}
+.picker button:focus-visible{outline:2px solid var(--ctl);outline-offset:2px}
+.picker button[aria-pressed="true"]{background:var(--ctl);border-color:var(--ctl);color:var(--bg);font-weight:600}
+
+.pair{display:flex;flex-direction:column;gap:14px}
+.heads{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);padding-block:8px;z-index:2;border-bottom:1px solid var(--line)}
+.heads div{font-weight:600;font-size:14px}
+.heads small{display:block;font-weight:400;color:var(--muted);font-size:12px}
+.row{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid transparent;border-radius:8px;transition:opacity .15s}
+.row.on{border-color:var(--ctl);background:var(--panel)}
+.rowhead{display:flex;gap:10px;align-items:baseline;cursor:pointer}
+.num{flex:none;width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:13px;font-weight:500;background:var(--ctl-soft);color:var(--ctl)}
+.num.d{background:var(--data-soft);color:var(--data)}
+.rowhead small{color:var(--muted);font-size:13px}
+.cells{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.cell{min-width:0;display:flex;flex-direction:column;gap:6px;border-left:3px solid var(--ctl);padding-left:10px}
+.cell.data{border-left-color:var(--data)}
+.cell.idle{border-left:3px dashed var(--line)}
+.cell.idle .what{color:var(--muted)}
+.cell p{margin:0;font-size:13.5px;line-height:1.6}
+.who{display:none;font-size:12px;font-weight:600;color:var(--muted)}
+.st{font-family:var(--mono);font-size:11.5px;padding:1px 7px;border:1px solid var(--line);border-radius:4px;background:var(--panel);align-self:flex-start}
+.st.key{border-color:var(--ctl);color:var(--ctl)}
+.dim .row:not(.on){opacity:.38}
+@media (max-width:760px){ .heads{display:none} .cells{grid-template-columns:minmax(0,1fr)} .who{display:block} }
+
+.tbl{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--muted);font-size:12.5px;white-space:nowrap}
+.states{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-family:var(--mono);font-size:12.5px}
+.states b{font-weight:500;padding:4px 9px;border:1px solid var(--line);border-radius:4px;background:var(--panel)}
+.states i{font-style:normal;color:var(--muted)}
+.note{border-left:3px solid var(--warn);background:var(--warn-soft);padding:10px 14px;border-radius:0 6px 6px 0}
+ul{margin:0;padding-left:20px;max-width:68ch}
+li{margin-bottom:6px}
+
+/* part 2: colour means owner */
+.toc{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.toc a{display:block;padding:8px 14px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--fg);text-decoration:none;font-size:14px}
+.toc a:hover,.toc a:focus-visible{border-color:var(--ctl);outline:none}
+.toc b{color:var(--ctl);margin-right:6px}
+.part{display:flex;align-items:baseline;gap:12px;border-top:2px solid var(--fg);padding-top:14px;margin-top:10px}
+.part span{font-family:var(--mono);font-size:13px;color:var(--muted)}
+.part strong{font-size:22px;font-weight:600;line-height:1.3}
+.olegend{display:flex;flex-wrap:wrap;gap:8px 14px;font-size:13px}
+.chip{display:inline-flex;align-items:center;padding:2px 9px;border-radius:4px;border:1.5px solid;font-size:12.5px;line-height:1.5}
+.P{background:var(--p-soft);border-color:var(--p)} .D{background:var(--d-soft);border-color:var(--d)}
+.S{background:repeating-linear-gradient(135deg,var(--s-soft) 0 6px,var(--panel) 6px 10px);border-color:var(--s)}
+.O{background:var(--one-soft);border-color:var(--one)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:7px;min-width:0}
+.panel.now{border-color:var(--fg)}
+.panel h3{font-size:14.5px;line-height:1.35}
+.tag{font-size:12px;color:var(--muted);margin:0}
+.lbl{font-size:11.5px;color:var(--muted);letter-spacing:.04em;margin-top:5px}
+.own{display:flex;gap:4px}
+.own>span{flex:1;min-width:0;text-align:center;padding:5px 3px;border:1.5px solid;border-radius:4px;font-size:12px;line-height:1.35}
+.gpu{border:1px dashed var(--line);border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:4px}
+.gpu small{font-size:11px;color:var(--muted)}
+.txt{font-size:12.5px;margin:0;line-height:1.5}
+.wtbl{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+.wtbl table{font-size:13px;min-width:900px}
+.wtbl tr:last-child td,.wtbl tbody tr:last-child th{border-bottom:none}
+.wtbl th{white-space:normal;color:var(--fg)}
+.wtbl thead th{font-size:12.5px;background:var(--bg)}
+.wtbl tbody th{width:150px;font-size:13px}
+.wtbl small{display:block;color:var(--muted);font-size:11.5px;font-weight:400;line-height:1.45;margin-top:2px}
+.lv{display:inline-block;padding:1px 7px;border-radius:4px;font-size:12px;font-weight:600}
+.hi{background:var(--bad-soft);color:var(--bad)} .md{background:var(--mid-soft);color:var(--mid)} .no{background:var(--ok-soft);color:var(--ok)} .uk{background:var(--one-soft);color:var(--one)}
+.ev{font-family:var(--mono);font-size:10.5px;color:var(--muted);border:1px solid var(--line);border-radius:3px;padding:0 4px;margin-left:3px;white-space:nowrap}
+.answer{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--s);border-radius:0 8px 8px 0;padding:14px 18px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+@media (prefers-reduced-motion: reduce){ svg g[data-step],.row{transition:none} }
+</style>
+
+<main>
+<header class="narrow">
+  <p class="meta">SGLang v0.5.10 · <code>python/sglang/srt/disaggregation/</code> · 코드 읽기만, 실행 확인 없음 · 2026-11-21</p>
+  <h1>prefill과 decode를 나눠 돌릴 때의 제어 흐름과 자원 소유</h1>
+  <p class="lead" style="margin-top:12px">1부는 공개 분리 모드에서 요청 하나가 GPU 사이를 넘어가는 순서를 코드로 따라간다. 2부는 한 GPU를 두 worker가 같이 쓰는 구조까지 넓혀 소유자와 간섭을 비교한다.</p>
+  <nav class="toc" aria-label="목차"><a href="#flow"><b>1부</b>요청이 GPU 사이로 넘어가는 순서</a><a href="#share"><b>2부</b>한 GPU를 같이 쓸 때의 소유와 간섭</a><a href="#mixed"><b>3부</b>전용과 겸용을 섞는 구조의 문제점</a><a href="#open"><b>끝</b>확인하지 못한 것</a></nav>
+</header>
+
+<div class="part" id="flow"><span>1부</span><strong>분리 모드에서 요청 하나가 prefill GPU에서 decode GPU로 넘어가는 순서</strong></div>
+<p class="lead narrow" style="margin:-14px 0 0">prefill 서버는 decode 서버가 자리를 예약했다고 알려 올 때까지 그 요청의 prefill을 시작하지 않는다. Mamba 상태는 예약, 통지, 전송 세 지점에서 KV와 함께 다뤄지고, 요청당 칸 하나로 고정이다.</p>
+
+<section>
+  <h2>전체 순서</h2>
+  <div class="picker" id="picker" role="group" aria-label="단계 고르기">
+    <span>단계</span>
+    <button type="button" id="pk0" data-pick="0" aria-pressed="true">전체</button>
+    <button type="button" id="pk1" data-pick="1" aria-pressed="false">1 도착</button>
+    <button type="button" id="pk2" data-pick="2" aria-pressed="false">2 자리 예약</button>
+    <button type="button" id="pk3" data-pick="3" aria-pressed="false">3 통지</button>
+    <button type="button" id="pk4" data-pick="4" aria-pressed="false">4 prefill 실행</button>
+    <button type="button" id="pk5" data-pick="5" aria-pressed="false">5 전송</button>
+    <button type="button" id="pk6" data-pick="6" aria-pressed="false">6 마무리</button>
+    <button type="button" id="pk7" data-pick="7" aria-pressed="false">7 배치 합류</button>
+  </div>
+  <div class="scroll">
+  <svg id="seq" viewBox="0 0 780 600" width="780" height="600" role="img" aria-label="게이트웨이, prefill 서버, decode 서버 사이의 요청 흐름 일곱 단계">
+    <defs>
+      <marker id="ac" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0,0 L9,4 L0,8 z" fill="var(--ctl)"/></marker>
+      <marker id="ad" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0,0 L9,4 L0,8 z" fill="var(--data)"/></marker>
+    </defs>
+    <g font-size="14" font-weight="600" text-anchor="middle">
+      <rect x="40" y="10" width="150" height="34" rx="5" fill="var(--panel)" stroke="var(--line)"/><text x="115" y="32">게이트웨이</text>
+      <rect x="300" y="10" width="170" height="34" rx="5" fill="var(--panel)" stroke="var(--line)"/><text x="385" y="32">prefill 서버 (GPU A)</text>
+      <rect x="570" y="10" width="170" height="34" rx="5" fill="var(--panel)" stroke="var(--line)"/><text x="655" y="32">decode 서버 (GPU B)</text>
+    </g>
+    <g stroke="var(--line)" stroke-width="1.5" stroke-dasharray="4 4" fill="none">
+      <line x1="115" y1="44" x2="115" y2="590"/><line x1="385" y1="44" x2="385" y2="590"/><line x1="655" y1="44" x2="655" y2="590"/>
+    </g>
+    <g font-size="12.5">
+      <g data-step="1">
+        <line x1="115" y1="78" x2="377" y2="78" stroke="var(--ctl)" stroke-width="2" marker-end="url(#ac)"/>
+        <line x1="115" y1="92" x2="647" y2="92" stroke="var(--ctl)" stroke-width="2" marker-end="url(#ac)"/>
+        <text x="125" y="70"><tspan font-weight="600" fill="var(--ctl)">1</tspan> 같은 요청을 양쪽에 (prefill 주소 + 방 번호)</text>
+        <rect x="300" y="106" width="170" height="38" rx="4" fill="var(--ctl-soft)"/>
+        <text x="385" y="122" text-anchor="middle">대기열 등록</text>
+        <text x="385" y="137" text-anchor="middle" fill="var(--muted)" font-size="11.5">상태: Bootstrapping</text>
+        <rect x="570" y="106" width="170" height="38" rx="4" fill="var(--ctl-soft)"/>
+        <text x="655" y="122" text-anchor="middle">대기열 등록</text>
+        <text x="655" y="137" text-anchor="middle" fill="var(--muted)" font-size="11.5">prefill 서버 정보 조회</text>
+      </g>
+      <g data-step="2">
+        <rect x="555" y="164" width="200" height="72" rx="4" fill="var(--ctl-soft)" stroke="var(--ctl)" stroke-width="1.5"/>
+        <text x="655" y="182" text-anchor="middle"><tspan font-weight="600" fill="var(--ctl)">2</tspan> 자리 예약</text>
+        <text x="655" y="199" text-anchor="middle" font-size="11.5">요청 슬롯 · 토큰 메모리 확인</text>
+        <text x="655" y="215" text-anchor="middle" font-size="11.5">KV 자리(입력 전체) 확보</text>
+        <text x="655" y="230" text-anchor="middle" font-size="11.5" font-weight="600">Mamba 상태 칸 1개 확보</text>
+        <text x="385" y="204" text-anchor="middle" fill="var(--muted)" font-size="11.5">기다림</text>
+      </g>
+      <g data-step="3">
+        <line x1="655" y1="266" x2="393" y2="266" stroke="var(--ctl)" stroke-width="2" marker-end="url(#ac)"/>
+        <text x="400" y="258"><tspan font-weight="600" fill="var(--ctl)">3</tspan> 받을 자리 통지: KV 쪽 번호 + Mamba 칸 번호</text>
+        <text x="385" y="286" text-anchor="middle" fill="var(--muted)" font-size="11.5">상태: WaitingForInput</text>
+      </g>
+      <g data-step="4">
+        <rect x="285" y="300" width="200" height="42" rx="4" fill="var(--ctl-soft)" stroke="var(--ctl)" stroke-width="1.5"/>
+        <text x="385" y="318" text-anchor="middle"><tspan font-weight="600" fill="var(--ctl)">4</tspan> 실행 대기열 → prefill forward</text>
+        <text x="385" y="334" text-anchor="middle" font-size="11.5" fill="var(--muted)">통지가 온 요청만</text>
+        <text x="655" y="326" text-anchor="middle" fill="var(--muted)" font-size="11.5">기다림 (다른 요청 decode 계속)</text>
+      </g>
+      <g data-step="5">
+        <line x1="385" y1="384" x2="645" y2="384" stroke="var(--data)" stroke-width="6" marker-end="url(#ad)"/>
+        <text x="395" y="370"><tspan font-weight="600" fill="var(--data)">5</tspan> KV 쪽 + Mamba 상태 칸 + 첫 토큰</text>
+        <text x="395" y="404" fill="var(--muted)" font-size="11.5">GPU 메모리 → GPU 메모리 (전송 엔진)</text>
+      </g>
+      <g data-step="6">
+        <rect x="300" y="426" width="170" height="40" rx="4" fill="var(--ctl-soft)"/>
+        <text x="385" y="443" text-anchor="middle"><tspan font-weight="600" fill="var(--ctl)">6</tspan> 상태: Success</text>
+        <text x="385" y="459" text-anchor="middle" fill="var(--muted)" font-size="11.5">KV 잠금 해제, 요청 종료</text>
+        <rect x="570" y="426" width="170" height="40" rx="4" fill="var(--ctl-soft)"/>
+        <text x="655" y="443" text-anchor="middle"><tspan font-weight="600" fill="var(--ctl)">6</tspan> 수신 확정</text>
+        <text x="655" y="459" text-anchor="middle" fill="var(--muted)" font-size="11.5">첫 토큰 기록 → 실행 대기열</text>
+      </g>
+      <g data-step="7">
+        <rect x="555" y="488" width="200" height="54" rx="4" fill="var(--ctl-soft)" stroke="var(--ctl)" stroke-width="1.5"/>
+        <text x="655" y="506" text-anchor="middle"><tspan font-weight="600" fill="var(--ctl)">7</tspan> decode 배치 합류</text>
+        <text x="655" y="522" text-anchor="middle" font-size="11.5">빈 자리 = 동시 실행 상한 − 현재 배치</text>
+        <text x="655" y="536" text-anchor="middle" font-size="11.5">이후 토큰 생성</text>
+        <line x1="655" y1="572" x2="123" y2="572" stroke="var(--ctl)" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#ac)"/>
+        <text x="400" y="564" text-anchor="middle" fill="var(--muted)">토큰 스트림 응답</text>
+      </g>
+    </g>
+  </svg>
+  </div>
+  <div class="legend"><span class="c">제어 메시지와 서버 안 판단</span><span class="d">데이터 전송</span><span>테두리가 있는 상자 = 다음 단계를 여는 판단</span><span>단계를 누르면 아래 표의 같은 줄이 켜진다</span></div>
+  <p style="margin-top:14px">양쪽 서버는 요청마다 전송 상태를 하나 들고 루프를 돌 때마다 확인한다.</p>
+  <div class="states"><b>Bootstrapping</b><i>→ 3 통지 →</i><b>WaitingForInput</b><i>→ 5 전송 →</i><b>Transferring</b><i>→</i><b>Success</b><i>/</i><b>Failed</b></div>
+</section>
+
+<section>
+  <h2>두 서버에서 같은 시점에 도는 코드</h2>
+  <p>왼쪽은 prefill 서버, 오른쪽은 decode 서버다. 한 줄이 한 시점이고, 점선 칸은 그 서버가 이 요청에 대해 기다리는 시점이다.</p>
+  <div class="pair" id="pair">
+    <div class="heads">
+      <div>prefill 서버 (GPU A)<small>prefill.py · mooncake/conn.py</small></div>
+      <div>decode 서버 (GPU B)<small>decode.py · mem_cache/memory_pool.py</small></div>
+    </div>
+
+    <div class="row" data-step="0">
+      <div class="rowhead"><span class="num">∞</span><h3>루프 한 바퀴</h3><small>아래 일곱 단계는 전부 이 루프 안에서 호출된다</small></div>
+      <div class="cells">
+        <div class="cell"><span class="who">prefill 서버</span>
+          <p class="src">prefill.py:388-409 event_loop_normal_disagg_prefill</p>
+<pre><code>while True:
+    recv_reqs = self.recv_requests()
+    self.process_input_requests(recv_reqs)          # 1
+    self.waiting_queue.extend(
+        self.disagg_prefill_bootstrap_queue
+            .pop_bootstrapped())                    # 2·3·4
+    batch = self.get_next_disagg_prefill_batch_to_run()
+    if batch:
+        result = self.run_batch(batch)              # 4
+        self.process_batch_result(batch, result)    # 5
+    self.process_disagg_prefill_inflight_queue()    # 6</code></pre></div>
+        <div class="cell"><span class="who">decode 서버</span>
+          <p class="src">decode.py:1142-1158 event_loop_normal_disagg_decode</p>
+<pre><code>while True:
+    recv_reqs = self.recv_requests()
+    self.process_input_requests(recv_reqs)          # 1
+    # polling and allocating kv cache
+    self.process_decode_queue()                     # 2·3·6
+    batch = self.get_next_disagg_decode_batch_to_run()  # 7
+    if batch:
+        result = self.run_batch(batch)              # decode step
+        self.process_batch_result(batch, result)</code></pre></div>
+      </div>
+    </div>
+
+    <div class="row" data-step="1">
+      <div class="rowhead"><span class="num">1</span><h3>요청 도착</h3><small>게이트웨이가 같은 요청을 양쪽에 보낸다</small></div>
+      <div class="cells">
+        <div class="cell"><span class="who">prefill 서버</span><span class="st">Bootstrapping</span>
+          <p class="what">보내는 쪽 객체를 만들고 예약 대기열에 넣는다. 아직 실행 대기열이 아니다.</p>
+          <p class="src">prefill.py:234-242 PrefillBootstrapQueue.add</p>
+<pre><code>req.disagg_kv_sender = kv_sender_class(
+    mgr=self.kv_manager,
+    bootstrap_addr=f"{req.bootstrap_host}:{self.bootstrap_port}",
+    bootstrap_room=req.bootstrap_room, ...)
+self._process_req(req)
+self.queue.append(req)</code></pre></div>
+        <div class="cell"><span class="who">decode 서버</span><span class="st">Bootstrapping</span>
+          <p class="what">받는 쪽 객체를 만들고 예약 대기열에 넣는다. prefill 서버 정보를 아직 모르면 따로 모아 둔다.</p>
+          <p class="src">decode.py:409-423 DecodePreallocQueue.add</p>
+<pre><code>decode_req = self._create_receiver_and_enqueue(req)
+# Fast path: cache-only lookup, no network calls
+prefill_dp_rank = self._resolve_prefill_dp_rank(req)
+if prefill_dp_rank is not None:
+    decode_req.kv_receiver.init(prefill_dp_rank)
+    return
+self.pending_reqs.append(decode_req)</code></pre></div>
+      </div>
+    </div>
+
+    <div class="row" data-step="2">
+      <div class="rowhead"><span class="num">2</span><h3>자리 예약</h3><small>decode 서버만 일한다</small></div>
+      <div class="cells">
+        <div class="cell idle"><span class="who">prefill 서버</span><span class="st">Bootstrapping</span>
+          <p class="what">기다린다. 루프는 돌지만 이 요청은 건너뛴다. GPU가 비어 있어도 마찬가지다.</p>
+          <p class="src">prefill.py:299-300 pop_bootstrapped</p>
+<pre><code>if poll == KVPoll.Bootstrapping:
+    continue</code></pre></div>
+        <div class="cell"><span class="who">decode 서버</span><span class="st key">판단</span>
+          <p class="what">요청 슬롯, 메타데이터 버퍼, 토큰 메모리를 차례로 본다. 모자라면 이 요청부터 뒤는 다음 바퀴로 미룬다. 통과하면 입력 전체 길이의 KV 자리와 Mamba 상태 칸 하나를 잡는다.</p>
+          <p class="src">decode.py:689-717 pop_preallocated</p>
+<pre><code>if self.req_to_token_pool.available_size() &lt;= 0:
+    break
+...
+required_tokens_for_request = (
+    origin_input_len + self.num_reserved_decode_tokens)
+if required_tokens_for_request &gt; allocatable_tokens:
+    break
+dst_kv_indices = self._pre_alloc(decode_req.req)</code></pre>
+          <p class="src">memory_pool.py HybridReqToTokenPool.alloc — Mamba 칸은 부족하면 대기가 아니라 assert</p>
+<pre><code>mid = self.mamba_pool.alloc(1)
+assert (mid is not None), \
+    "Not enough space for mamba cache, ..."
+req.mamba_pool_idx = mid[0]</code></pre></div>
+      </div>
+    </div>
+
+    <div class="row" data-step="3">
+      <div class="rowhead"><span class="num">3</span><h3>받을 자리 통지</h3><small>decode → prefill, 제어 메시지 하나</small></div>
+      <div class="cells">
+        <div class="cell"><span class="who">prefill 서버</span><span class="st key">→ WaitingForInput</span>
+          <p class="what">수신 스레드가 통지를 받아 상태를 바꾼다. 스케줄러 루프와 다른 스레드다.</p>
+          <p class="src">mooncake/conn.py:1416-1421 bootstrap_thread</p>
+<pre><code>self.transfer_infos[room][mooncake_session_id] = (
+    TransferInfo.from_zmq(waiting_req_bytes))
+# NOTE: after bootstrapping we can mark the req
+# as waiting for input
+if len(self.transfer_infos[room]) == required_dst_info_num:
+    self.update_status(room, KVPoll.WaitingForInput)</code></pre></div>
+        <div class="cell"><span class="who">decode 서버</span><span class="st">WaitingForInput</span>
+          <p class="what">2에서 잡은 KV 쪽 번호와 Mamba 칸 번호 하나를 한 메시지로 보낸다.</p>
+          <p class="src">decode.py:729-737, 773-775</p>
+<pre><code>if isinstance(self.token_to_kv_pool, HybridLinearKVPool):
+    # Mamba hybrid model: single mamba state index
+    state_indices = [self.req_to_token_pool
+        .req_index_to_mamba_index_mapping[
+            decode_req.req.req_pool_idx].cpu().numpy()]
+...
+decode_req.kv_receiver.send_metadata(
+    page_indices, decode_req.metadata_buffer_index,
+    state_indices)</code></pre></div>
+      </div>
+    </div>
+
+    <div class="row" data-step="4">
+      <div class="rowhead"><span class="num">4</span><h3>prefill 실행</h3><small>prefill 서버만 일한다</small></div>
+      <div class="cells">
+        <div class="cell"><span class="who">prefill 서버</span><span class="st">WaitingForInput</span>
+          <p class="what">상태가 바뀐 요청이 실행 대기열로 넘어가고 다음 배치에서 forward가 돈다.</p>
+          <p class="src">prefill.py:319-340 pop_bootstrapped · 391-405</p>
+<pre><code># KV.WaitingForInput - init here
+req.time_stats.set_bootstrap_done_time()
+...
+req.disagg_kv_sender.init(num_pages, req.metadata_buffer_index)
+bootstrapped_reqs.append(req)
+# 루프
+self.waiting_queue.extend(...pop_bootstrapped())
+result = self.run_batch(batch)</code></pre></div>
+        <div class="cell idle"><span class="who">decode 서버</span><span class="st">WaitingForInput</span>
+          <p class="what">기다린다. 정해진 바퀴 수마다 전송 상태만 확인하고, 그 사이 다른 요청의 decode step은 계속 돈다.</p>
+          <p class="src">decode.py:1310-1320 process_decode_queue</p>
+<pre><code>self.polling_count = (
+    self.polling_count + 1) % self.polling_interval
+if self.polling_count % self.polling_interval == 0:
+    req_conns, _ = (self.disagg_decode_prealloc_queue
+        .pop_preallocated())
+    self.disagg_decode_transfer_queue.extend(req_conns)
+    transferred_reqs = (
+        self.disagg_decode_transfer_queue.pop_transferred())</code></pre></div>
+      </div>
+    </div>
+
+    <div class="row" data-step="5">
+      <div class="rowhead"><span class="num d">5</span><h3>전송</h3><small>prefill → decode, 데이터</small></div>
+      <div class="cells">
+        <div class="cell data"><span class="who">prefill 서버</span><span class="st">Transferring</span>
+          <p class="what">배치 결과 처리에서 마지막 조각을 보낸다. 이때만 Mamba 칸 번호가 붙고, 층별 상태 버퍼에서 그 칸 하나씩을 상대의 예약된 칸으로 복사한다. 복사량은 입력 길이와 무관하다.</p>
+          <p class="src">prefill.py:529, 770-780, 817 · mooncake/conn.py:1040-1046</p>
+<pre><code>self.send_kv_chunk(req, last_chunk=True)
+...
+if last_chunk:
+    # Mamba hybrid model: send single mamba state index
+    state_indices = [self.req_to_token_pool
+        .req_index_to_mamba_index_mapping[
+            req.req_pool_idx].cpu().numpy()]
+req.disagg_kv_sender.send(page_indices, state_indices)
+
+# _send_mamba_state
+for i, dst_state_ptr in enumerate(dst_state_data_ptrs):
+    length   = prefill_state_item_lens[i]
+    src_addr = (prefill_state_data_ptrs[i]
+                + length * int(prefill_mamba_index[0]))
+    dst_addr = (dst_state_ptr
+                + length * int(req.dst_state_indices[0]))
+    transfer_blocks.append((src_addr, dst_addr, length))</code></pre></div>
+        <div class="cell idle"><span class="who">decode 서버</span><span class="st">Transferring</span>
+          <p class="what">스케줄러 코드는 이 요청에 대해 돌지 않는다. 전송 엔진이 2에서 예약한 자리에 직접 쓴다. 루프는 4와 같은 확인만 반복한다.</p>
+          <p class="src">base/conn.py:26-28 KVArgs — 양쪽이 미리 등록해 둔 상태 버퍼 정보</p>
+<pre><code>state_type: str  # "none", "mamba", "swa"
+# for mamba state different tp slice transfer
+state_dim_per_tensor: List[int]</code></pre></div>
+      </div>
+    </div>
+
+    <div class="row" data-step="6">
+      <div class="rowhead"><span class="num">6</span><h3>마무리</h3><small>양쪽이 각자 전송 완료를 확인한다</small></div>
+      <div class="cells">
+        <div class="cell"><span class="who">prefill 서버</span><span class="st">Success</span>
+          <p class="what">KV 잠금을 풀고 요청을 끝낸다. 이 서버에서 요청의 수명은 여기까지다.</p>
+          <p class="src">prefill.py:623-630 process_disagg_prefill_inflight_queue</p>
+<pre><code>elif poll == KVPoll.Success:  # transfer done
+    release_kv_cache(req, self.tree_cache)  # unlock the tree
+    req.finished_reason = FINISH_LENGTH(length=0)
+    if hasattr(req.disagg_kv_sender, "clear"):
+        req.disagg_kv_sender.clear()
+    done_reqs.append(req)</code></pre></div>
+        <div class="cell"><span class="who">decode 서버</span><span class="st">Success</span>
+          <p class="what">메타데이터의 방 번호를 대조하고, prefill이 뽑은 첫 토큰을 요청에 붙인 뒤 실행 대기열로 넘긴다.</p>
+          <p class="src">decode.py:981-1005 _commit_transfer_to_req</p>
+<pre><code>elif actual_room == 0:
+    # Case 1: Metadata not ready yet
+    return False
+elif actual_room != expected_room:
+    # Case 2: Real corruption detected (mismatch)
+    ...
+# Case 3: Success - commit the transfer
+decode_req.req.output_ids.append(output_id[0].item())</code></pre></div>
+      </div>
+    </div>
+
+    <div class="row" data-step="7">
+      <div class="rowhead"><span class="num">7</span><h3>decode 배치 합류</h3><small>decode 서버만 일한다</small></div>
+      <div class="cells">
+        <div class="cell idle"><span class="who">prefill 서버</span>
+          <p class="what">이 요청은 더 없다. 접두 캐시에 KV가 남아 다음 요청이 재사용할 수 있다.</p>
+          <p class="src">prefill.py:505</p>
+<pre><code>self.tree_cache.cache_unfinished_req(req)  # update the tree and lock</code></pre></div>
+        <div class="cell"><span class="who">decode 서버</span><span class="st key">판단</span>
+          <p class="what">동시 실행 상한에서 현재 배치 크기를 뺀 만큼만 들어간다. 나머지는 대기열에 남는다. 이후는 일반 decode다.</p>
+          <p class="src">decode.py:1255-1267 get_new_prebuilt_batch</p>
+<pre><code>curr_batch_size = self.running_batch.batch_size()
+batch_size = min(self.req_to_token_pool.size,
+                 self.max_running_requests)
+num_not_used_batch = batch_size - curr_batch_size
+for i in range(len(self.waiting_queue)):
+    req = self.waiting_queue[i]
+    if i &lt; num_not_used_batch:
+        can_run_list.append(req)</code></pre></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="narrow">
+  <h2>판단이 내려지는 자리</h2>
+  <div class="tbl"><table>
+    <tr><th>판단</th><th>누가</th><th>무엇을 보고</th><th>hybrid에서 달라지는 점</th></tr>
+    <tr><td>어느 GPU 쌍으로 보낼지</td><td>게이트웨이</td><td>정책별. prefill 쪽과 decode 쪽 정책이 따로다(<code>pd_router.rs:737-747</code>). 정책 파일은 random, round_robin, power_of_two, cache_aware, consistent_hashing, prefix_hash, bucket, manual</td><td>부하 정보는 서버별 처리 중 요청 수뿐이다(<code>worker.rs:754-761</code>). 메모리나 Mamba 칸 여유는 보지 않는다</td></tr>
+    <tr><td>prefill을 시작해도 되는지 (단계 2)</td><td>decode 서버</td><td>요청 슬롯, 메타데이터 버퍼, 토큰 메모리(입력 길이 + 예약 decode 토큰)</td><td>Mamba 칸이 요청당 하나 추가로 잡힌다. 부족은 대기가 아니라 assert</td></tr>
+    <tr><td>decode 배치에 넣을지 (단계 7)</td><td>decode 서버</td><td>동시 실행 상한 − 현재 배치 크기</td><td>없음</td></tr>
+    <tr><td>접두 캐시를 쓸지</td><td>부팅 인자</td><td>decode 모드는 radix cache를 강제로 끈다(<code>server_args.py:3252-3254</code>)</td><td>decode 서버에서는 Mamba 상태 재사용이 없다</td></tr>
+  </table></div>
+</section>
+
+<section class="narrow">
+  <h2>방향 논의에 걸리는 점</h2>
+  <ul>
+    <li><strong>prefill 시작이 decode 쪽 메모리에 묶여 있다.</strong> decode 서버가 가득 차면 prefill 서버는 GPU가 비어 있어도 그 요청을 시작하지 않는다. 요청 수가 묶는 동시 실행 상한이라는 hybrid 후보는 이 자리에서 prefill 대기 시간으로 나타난다.</li>
+    <li><strong>옮기는 양은 KV 쪽 수 × 쪽 크기 + Mamba 칸 하나다.</strong> 프로젝트의 이동 비용 식 <code>s + k·L</code>과 같은 구조이고, 공개 코드에서 그대로 측정할 수 있다.</li>
+    <li><strong>이동 시점은 prefill 끝 한 번뿐이다.</strong> decode 도중에 요청을 다른 GPU로 옮기는 경로는 분리 모듈에서 찾지 못했다.</li>
+    <li><strong>PD-mux와는 같이 켤 수 없다.</strong> 부팅 인자 검사가 막는다(<code>server_args.py:6124-6134</code>). 한 GPU에서 prefill과 decode를 같이 돌리는 worker는 이 흐름의 어느 쪽에도 설 수 없다.</li>
+  </ul>
+</section>
+
+<div class="part" id="share"><span>2부</span><strong>한 GPU를 prefill과 decode가 같이 쓸 때, 무엇을 누가 갖는가</strong></div>
+<section>
+  <p>1부는 GPU마다 worker가 하나인 구조였다. 여기서는 한 GPU 안에 두 worker를 두는 구조까지 넓혀 다섯 가지를 비교한다. 색은 소유자를 뜻한다. 새 측정은 없다.</p>
+  <div class="olegend">
+    <span class="chip P">prefill worker 소유</span><span class="chip D">decode worker 소유</span>
+    <span class="chip S">둘이 공유</span><span class="chip O">한 주체가 전부</span>
+  </div>
+</section>
+<section>
+  <h2>다섯 구조</h2>
+  <div class="grid">
+
+    <div class="panel">
+      <h3>가. GPU마다 전용</h3><p class="tag">분리 모드 · 공개 코드에 있음 · 1부의 흐름</p>
+      <div class="lbl">실행 주체</div>
+      <div class="own"><span class="P">프로세스 P</span><span class="D">프로세스 D</span></div>
+      <div class="lbl">장치</div>
+      <div class="gpu"><small>GPU A</small><div class="own"><span class="P">SM 전부</span></div><div class="own"><span class="P">가중치</span><span class="P">KV</span><span class="P">Mamba</span></div></div>
+      <div class="gpu"><small>GPU B</small><div class="own"><span class="D">SM 전부</span></div><div class="own"><span class="D">가중치</span><span class="D">KV</span><span class="D">Mamba</span></div></div>
+      <div class="lbl">자리 배정 장부</div><p class="txt">GPU마다 따로. 받는 쪽(D)이 예약한다.</p>
+      <div class="lbl">요청 넘김</div><p class="txt">GPU 사이 복사. KV 쪽 + Mamba 칸 하나.</p>
+    </div>
+
+    <div class="panel now">
+      <h3>나. 한 프로세스, 한 루프</h3><p class="tag">공개 PD-mux · 지금까지의 측정 전부</p>
+      <div class="lbl">실행 주체</div>
+      <div class="own"><span class="O">프로세스 1개 · 루프 1개</span></div>
+      <div class="lbl">장치</div>
+      <div class="gpu"><small>GPU A</small><div class="own"><span class="O" style="flex:44">SM 44<br>prefill용</span><span class="O" style="flex:64">SM 64<br>decode용</span></div><div class="own"><span class="O">가중치</span><span class="O">KV</span><span class="O">Mamba</span></div></div>
+      <div class="lbl">자리 배정 장부</div><p class="txt">루프 하나가 가진다.</p>
+      <div class="lbl">요청 넘김</div><p class="txt">없음. 같은 메모리에서 배치만 옮긴다.</p>
+    </div>
+
+    <div class="panel">
+      <h3>다. 한 프로세스, 스레드 2개</h3><p class="tag">프로젝트 dual worker · AMD 트랙 전용</p>
+      <div class="lbl">실행 주체</div>
+      <div class="own"><span class="P">스레드 P</span><span class="D">스레드 D</span></div>
+      <div class="lbl">장치</div>
+      <div class="gpu"><small>GPU A</small><div class="own"><span class="P" style="flex:44">SM 44</span><span class="D" style="flex:64">SM 64</span></div><div class="own"><span class="S">가중치</span><span class="S">KV</span><span class="S">Mamba</span></div></div>
+      <div class="lbl">자리 배정 장부</div><p class="txt">프로세스 안 한 벌. 잠금으로 보호.</p>
+      <div class="lbl">요청 넘김</div><p class="txt">없음. 요청 소유만 P에서 D로 바뀐다.</p>
+    </div>
+
+    <div class="panel">
+      <h3>라. 2 프로세스, pool 공유</h3><p class="tag">Bullet 방식 · SGLang에 없음</p>
+      <div class="lbl">실행 주체</div>
+      <div class="own"><span class="P">프로세스 P</span><span class="D">프로세스 D</span></div>
+      <div class="lbl">장치</div>
+      <div class="gpu"><small>GPU A (MPS 필요)</small><div class="own"><span class="P" style="flex:44">SM 44</span><span class="D" style="flex:64">SM 64</span></div><div class="own"><span class="S">가중치</span><span class="S">KV</span><span class="S">Mamba</span></div></div>
+      <div class="lbl">자리 배정 장부</div><p class="txt">한 곳으로 정해야 한다. 한쪽 worker, 공유 메모리, 별도 관리자 중 하나.</p>
+      <div class="lbl">요청 넘김</div><p class="txt">복사 없음. 칸 번호만 넘긴다.</p>
+    </div>
+
+    <div class="panel">
+      <h3>마. 2 프로세스, 각자 pool</h3><p class="tag">분리 모드 서버 2개를 한 GPU에 · 형태만 가능</p>
+      <div class="lbl">실행 주체</div>
+      <div class="own"><span class="P">프로세스 P</span><span class="D">프로세스 D</span></div>
+      <div class="lbl">장치</div>
+      <div class="gpu"><small>GPU A (MPS 필요)</small><div class="own"><span class="P" style="flex:44">SM 44</span><span class="D" style="flex:64">SM 64</span></div><div class="own"><span class="P">가중치</span><span class="P">KV</span><span class="P">Mb</span><span class="D">가중치</span><span class="D">KV</span><span class="D">Mb</span></div></div>
+      <div class="lbl">자리 배정 장부</div><p class="txt">각자. 받는 쪽(D)이 예약한다.</p>
+      <div class="lbl">요청 넘김</div><p class="txt">같은 GPU 안에서 복사.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>소유 단위별 비교</h2>
+  <p>"장치를 worker가 갖는가, 요청만 갖고 장치는 공유하는가"는 자원마다 답이 다르다.</p>
+  <div class="wtbl"><table>
+    <thead><tr><th></th><th>가. GPU 전용</th><th>나. 한 루프</th><th>다. 스레드 2개</th><th>라. pool 공유</th><th>마. 각자 pool</th></tr></thead>
+    <tbody>
+    <tr><th>요청<small>누가 이 요청을 진행시키나</small></th>
+      <td><span class="chip P">P</span> → <span class="chip D">D</span><small>prefill 끝에 넘어감</small></td>
+      <td><span class="chip O">루프</span><small>소유 이동 없음</small></td>
+      <td><span class="chip P">P</span> → <span class="chip D">D</span></td>
+      <td><span class="chip P">P</span> → <span class="chip D">D</span></td>
+      <td><span class="chip P">P</span> → <span class="chip D">D</span></td></tr>
+    <tr><th>연산 (SM)<small>GPU에 일을 발행하는 권한</small></th>
+      <td><span class="chip P">GPU A</span> <span class="chip D">GPU B</span><small>장치 단위 소유</small></td>
+      <td><span class="chip O">루프</span><small>조각은 나뉘어도 발행은 한 곳</small></td>
+      <td><span class="chip P">조각</span> <span class="chip D">조각</span><small>SM 조각 단위 소유</small></td>
+      <td><span class="chip P">조각</span> <span class="chip D">조각</span></td>
+      <td><span class="chip P">조각</span> <span class="chip D">조각</span></td></tr>
+    <tr><th>KV · Mamba 메모리</th>
+      <td><span class="chip P">A</span> <span class="chip D">B</span></td>
+      <td><span class="chip O">루프</span></td>
+      <td><span class="chip S">공유</span></td>
+      <td><span class="chip S">공유</span><small>프로세스 사이 공유를 새로 구현</small></td>
+      <td><span class="chip P">절반</span> <span class="chip D">절반</span><small>고정으로 쪼갬</small></td></tr>
+    <tr><th>가중치</th>
+      <td>GPU마다 1벌</td><td>1벌</td><td>1벌</td><td>1벌<small>공유 구현 필요</small></td><td>2벌<small>Nano 두 벌이 한 GPU에</small></td></tr>
+    <tr><th>자리 배정 장부</th>
+      <td>GPU마다</td><td>루프</td><td>한 벌 + 잠금</td><td>한 곳 지정 필요</td><td>각자</td></tr>
+    <tr><th>SM 분할을 바꾸는 주체</th>
+      <td>해당 없음</td><td>루프 안 정책</td><td>두 스레드 밖의 중재자</td><td>두 프로세스 밖의 합의 필요</td><td>두 프로세스 밖의 합의 필요</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>공유할 때 생기는 간섭</h2>
+  <p>칸의 꼬리표는 근거의 종류다. <span class="ev">측정</span> 프로젝트 서빙 측정(구조 나 한정), <span class="ev">코드</span> 코드에서 확인, <span class="ev">유도</span> 구조에서 추론, <span class="ev">미확인</span>.</p>
+  <div class="wtbl"><table>
+    <thead><tr><th>간섭</th><th>가. GPU 전용</th><th>나. 한 루프</th><th>다. 스레드 2개</th><th>라. pool 공유</th><th>마. 각자 pool</th></tr></thead>
+    <tbody>
+    <tr><th>발행 순서 묶임<small>decode step이 prefill 발행을 기다림</small></th>
+      <td><span class="lv no">없음</span></td>
+      <td><span class="lv hi">큼</span><span class="ev">측정</span><small>한 바퀴에 decode 한 번 + prefill span 한 번. 동적 제어가 static을 못 넘은 원인으로 정본에 기록</small></td>
+      <td><span class="lv hi">남음</span><span class="ev">코드</span><small>지금 구현은 루프가 매 바퀴 두 스레드에 일을 하나씩 맡기고 두 결과를 다 기다린다. 풀린 것은 호스트 쪽 발행 대기열뿐</small></td>
+      <td><span class="lv no">없음</span><span class="ev">유도</span></td>
+      <td><span class="lv no">없음</span><span class="ev">유도</span></td></tr>
+    <tr><th>연산 간섭<small>SM을 나눠도 같이 돌면 느려짐</small></th>
+      <td><span class="lv no">없음</span></td>
+      <td><span class="lv md">있음</span><span class="ev">측정</span><small>동거 시 decode step이 단독보다 느림(비용 모델 계수 1.13–1.19). SM은 나뉘어도 메모리 대역폭과 캐시는 공유</small></td>
+      <td><span class="lv md">있음</span><span class="ev">유도</span></td>
+      <td><span class="lv md">있음</span><span class="ev">유도</span></td>
+      <td><span class="lv md">있음</span><span class="ev">유도</span></td></tr>
+    <tr><th>전력 · 클럭<small>한 GPU의 전력 상한을 같이 씀</small></th>
+      <td><span class="lv no">GPU별</span></td>
+      <td><span class="lv md">있음</span><span class="ev">측정</span><small>108 SM 점에서 SW power cap 관측</small></td>
+      <td><span class="lv md">있음</span><span class="ev">유도</span></td><td><span class="lv md">있음</span><span class="ev">유도</span></td><td><span class="lv md">있음</span><span class="ev">유도</span></td></tr>
+    <tr><th>메모리 자리 경쟁<small>decode가 쥔 칸 때문에 prefill 입장이 막힘</small></th>
+      <td><span class="lv md">있음</span><span class="ev">코드</span><small>D가 예약해야 P가 시작</small></td>
+      <td><span class="lv hi">있음</span><span class="ev">측정</span><small>동시 실행 상한에서 대기열이 생김</small></td>
+      <td><span class="lv hi">있음</span><span class="ev">유도</span></td>
+      <td><span class="lv hi">있음</span><span class="ev">유도</span></td>
+      <td><span class="lv md">다른 형태</span><span class="ev">유도</span><small>경쟁은 없지만 한쪽이 남아도 다른 쪽이 못 씀</small></td></tr>
+    <tr><th>넘김 비용</th>
+      <td><span class="lv md">GPU 사이 복사</span><span class="ev">코드</span></td>
+      <td><span class="lv no">없음</span></td><td><span class="lv no">없음</span></td><td><span class="lv no">없음</span></td>
+      <td><span class="lv md">GPU 안 복사</span><span class="ev">유도</span></td></tr>
+    <tr><th>시분할<small>두 프로세스가 번갈아 GPU를 씀</small></th>
+      <td><span class="lv no">없음</span></td><td><span class="lv no">없음</span></td><td><span class="lv no">없음</span></td>
+      <td><span class="lv uk">MPS에 달림</span><span class="ev">미확인</span></td>
+      <td><span class="lv uk">MPS에 달림</span><span class="ev">미확인</span></td></tr>
+    <tr><th>분할 변경 비용</th>
+      <td>해당 없음</td>
+      <td><span class="lv md">있음</span><span class="ev">측정</span><small>진행 중 prefill이 끝나야 바뀜</small></td>
+      <td><span class="lv md">있음</span><span class="ev">코드</span><small>양쪽 작업이 비어야 전환 허용</small></td>
+      <td><span class="lv uk">수단에 달림</span><span class="ev">미확인</span></td>
+      <td><span class="lv uk">수단에 달림</span><span class="ev">미확인</span></td></tr>
+    <tr><th>메모리 낭비</th>
+      <td><span class="lv no">없음</span></td><td><span class="lv no">없음</span></td><td><span class="lv no">없음</span></td><td><span class="lv no">없음</span></td>
+      <td><span class="lv hi">가중치 2벌</span><span class="ev">코드</span></td></tr>
+    </tbody>
+  </table></div>
+  <p style="margin-top:10px" class="meta">구조 다·라·마의 간섭 크기는 측정이 없다. 구조 나에서 본 값이 그대로 옮겨 간다고 볼 근거도 없다.</p>
+</section>
+
+<section class="two">
+  <div class="answer">
+    <h2>어느 단위로 소유해야 하나</h2>
+    <ul>
+      <li><strong>요청은 worker가 갖는다.</strong> prefill worker가 시작하고 끝에 decode worker로 넘긴다. 구조 가·다·라·마가 모두 이렇다.</li>
+      <li><strong>연산은 SM 조각을 worker가 갖는다.</strong> 조각 크기는 고정으로 둔다. 프로젝트 결과가 고정 분할을 가리킨다.</li>
+      <li><strong>메모리는 공유하고, 장부만 한 곳이 갖는다.</strong> decode worker가 예약하고 prefill worker는 받은 칸에 쓴다. 분리 모드의 순서를 그대로 쓴다.</li>
+    </ul>
+    <p style="margin:10px 0 0">즉 "요청만 소유하고 장치는 공유"도, "장치를 통째로 소유"도 아닌 중간이다. 연산은 나눠 갖고 메모리는 같이 쓴다. 다섯 구조 중 다와 라가 여기에 해당한다.</p>
+  </div>
+  <div class="answer" style="border-left-color:var(--bad)">
+    <h2>공유로는 없어지지 않는 간섭</h2>
+    <ul>
+      <li><strong>연산 간섭과 전력 상한.</strong> 같은 GPU에 있는 한 어떤 구조에서도 남는다. 줄이는 방법은 GPU를 나누는 것뿐이다.</li>
+      <li><strong>메모리 자리 경쟁.</strong> pool을 공유하면 decode가 쥔 칸이 prefill 입장을 막는다. hybrid에서는 Mamba 칸이 요청 수만큼 고정으로 묶인다.</li>
+    </ul>
+    <p style="margin:10px 0 0">구조를 바꿔 없앨 수 있는 것은 발행 순서 묶임 하나다. 다·라로 가는 값은 이 간섭이 실제 지연에서 차지하는 몫에 달려 있고, 그 몫을 분리해 잰 측정은 없다.</p>
+  </div>
+</section>
+
+<div class="part" id="mixed"><span>3부</span><strong>전용 worker와 겸용 worker를 섞는 구조의 문제점</strong></div>
+<section>
+  <p>사용자 제안(2026-11-21): 프로세스 P(prefill 전용 GPU), 프로세스 D(decode 전용 GPU), 프로세스 C(한 GPU에서 스레드 P·D를 함께 관리)가 서로 요청을 주고받는다. 2부의 가와 다를 합친 형태다. 구현은 어디에도 없고 아래는 코드에서 읽은 걸림돌이다.</p>
+  <div class="grid">
+    <div class="panel"><h3>프로세스 P</h3><p class="tag">GPU A · prefill 전용</p><div class="gpu"><small>GPU A</small><div class="own"><span class="P">SM 전부</span></div><div class="own"><span class="P">가중치</span><span class="P">KV</span><span class="P">Mamba</span></div></div><p class="txt">끝나면 D 또는 C로 넘긴다.</p></div>
+    <div class="panel now"><h3>프로세스 C</h3><p class="tag">GPU B · 스레드 P와 스레드 D</p><div class="gpu"><small>GPU B</small><div class="own"><span class="P" style="flex:44">스레드 P</span><span class="D" style="flex:64">스레드 D</span></div><div class="own"><span class="S">가중치</span><span class="S">KV</span><span class="S">Mamba</span></div></div><p class="txt">자기 요청은 안에서 끝낸다. P에서 받기도 하고 D로 보내기도 한다.</p></div>
+    <div class="panel"><h3>프로세스 D</h3><p class="tag">GPU C · decode 전용</p><div class="gpu"><small>GPU C</small><div class="own"><span class="D">SM 전부</span></div><div class="own"><span class="D">가중치</span><span class="D">KV</span><span class="D">Mamba</span></div></div><p class="txt">P 또는 C에서 받는다.</p></div>
+  </div>
+</section>
+<section>
+  <div class="wtbl"><table>
+    <thead><tr><th>걸리는 곳</th><th>문제</th><th>근거</th></tr></thead>
+    <tbody>
+    <tr><th>스레드 2개가 아직 한 루프다</th><td>지금의 dual worker는 루프가 매 바퀴 decode 일 하나와 prefill 일 하나를 맡기고 둘 다 끝나기를 기다린다. 두 스레드가 각자 도는 구조가 아니다. 각자 돌게 하려면 대기열, 실행 배치, 자리 배정, 접두 캐시를 두 스레드가 같이 만지게 되는데 스케줄러는 스레드 하나를 전제로 쓰여 있다.</td><td><span class="ev">코드</span><small>multiplexing_mixin.py:1390, 1462, 1489-1504 · 설계 문서 "thread safety 미확정"</small></td></tr>
+    <tr><th>서버 역할이 하나로 고정</th><td>역할 값이 프로세스당 하나(없음, prefill, decode)이고 스케줄러가 이 값으로 갈리는 자리가 열 곳 남짓이다. C는 요청마다 셋 중 하나여야 한다. 전송 관리자도 보내는 쪽과 받는 쪽을 둘 다 띄워야 한다.</td><td><span class="ev">코드</span><small>scheduler.py:1962, 2448, 2867, 2970, 3221, 3246, 3533</small></td></tr>
+    <tr><th>부팅 검사</th><td>PD-mux와 분리 모드를 함께 켜면 부팅에서 거부한다. 검사만 풀어서는 안 되고 위 두 항목이 먼저다.</td><td><span class="ev">코드</span><small>server_args.py:6124-6134</small></td></tr>
+    <tr><th>한 pool에 입장 규칙이 둘</th><td>C의 메모리를 세 곳이 요구한다. 자기 prefill, 밖에서 들어오는 요청의 자리 예약, 진행 중 decode의 증가분이다. 일반 모드와 decode 모드는 입장 계산이 서로 다르고 지금은 한 서버에 하나만 돈다.</td><td><span class="ev">코드</span><small>decode.py:689-717 대 일반 모드 입장</small></td></tr>
+    <tr><th>메모리가 모자랄 때</th><td>받은 요청을 내리는 경로가 hybrid에서 예외를 낸다. Mamba 칸은 모자라면 기다리지 않고 assert로 멈춘다. C는 자기 요청과 받은 요청이 같은 칸을 쓰므로 더 쉽게 닿는다.</td><td><span class="ev">코드</span><small>schedule_batch.py:2021-2026 · memory_pool.py</small></td></tr>
+    <tr><th>접두 캐시</th><td>decode 모드는 접두 캐시를 끈다. C는 자기 요청에는 캐시를 쓰고 받은 요청에는 못 쓰는 상태가 섞인다. Mamba 상태 캐시도 같은 pool의 칸을 쓴다.</td><td><span class="ev">코드</span><small>server_args.py:3252-3254</small></td></tr>
+    <tr><th>게이트웨이</th><td>worker 종류가 prefill과 decode뿐이고 (prefill, decode) 쌍을 고른다. C가 들어오면 고를 경우가 셋으로 늘어난다(C 안에서 끝냄, C에서 D로, P에서 C로). 보는 부하도 처리 중 요청 수 하나뿐이라 C의 prefill 밀림과 decode 점유를 구분하지 못한다.</td><td><span class="ev">코드</span><small>pd_router.rs:715-747 · worker.rs:754-761</small></td></tr>
+    <tr><th>전송과 SM 분할</th><td>전송은 스케줄러 밖의 스레드에서 돈다. C에서 이 복사가 어느 SM 조각을 쓰는지, decode step을 얼마나 늦추는지 모른다.</td><td><span class="ev">미확인</span></td></tr>
+    <tr><th>기판</th><td>GPU가 3장 이상 필요하다. AMD 트랙 기록으로는 VESSL 기판에 mooncake와 IB가 없다. 전송 백엔드 설치와 다중 GPU Job이 먼저다.</td><td><span class="ev">기록</span><small>tracks/amd.md V0</small></td></tr>
+    <tr><th>이득의 근거</th><td>프로젝트 결과는 고정 분할이 동적 제어보다 낫고 D34 이상은 분할이 용량을 가르지 않는다는 것이다. C가 전용 P·D 조합보다 나으려면 부하 구성이 바뀔 때의 유연성에서 나와야 하는데 그 측정이 없다. 비교하려면 가만 쓴 구성과 독립 PD-mux 여러 대가 기준선으로 필요하다.</td><td><span class="ev">측정</span><small>구조 나 한정</small></td></tr>
+    <tr><th>기존 결정과의 충돌</th><td>결정 F3(2026-10-15)은 스레드 2개 구조를 AMD 트랙 전용으로 두었다. 이 구조를 main의 PD-mux 방식으로 삼으려면 F3을 고쳐야 한다.</td><td><span class="ev">기록</span></td></tr>
+    </tbody>
+  </table></div>
+  <p style="margin-top:10px">순서로 보면 첫 항목이 나머지보다 앞선다. 스레드 2개가 실제로 각자 돌지 않으면 C는 지금의 한 루프 PD-mux에 전송 처리를 붙인 것과 같아진다.</p>
+</section>
+
+<section class="note narrow" id="open">
+  <h2>확인하지 못한 것</h2>
+  <ul>
+    <li>실제 부팅, 전송 정확성, 전송 시간. 전부 코드 읽기다.</li>
+    <li>decode 서버가 메모리 부족으로 요청을 CPU로 내리는 경로는 hybrid에서 예외를 낸다. CPU 복사 함수가 일반 attention pool 두 종류에만 있고 hybrid pool은 기반 클래스의 <code>NotImplementedError</code>로 떨어진다(<code>schedule_batch.py:2021-2026</code> → <code>memory_pool.py:731-735</code>). 호출 경로는 끝까지 따라갔고 실행으로 확인하지는 않았다.</li>
+    <li><code>mooncake/conn.py</code>의 전송 스레드 내부와 staging buffer 경로. TCP 전송이 GPU 메모리를 직접 읽고 쓰는지도 읽지 않았다.</li>
+    <li>2부의 구조 다·라·마에서 간섭이 얼마나 되는지. 측정이 없고 표의 값은 구조에서 추론한 것이다.</li>
+    <li>VESSL 컨테이너에서 MPS를 켤 수 있는지, 프로세스가 각자 만든 green context가 겹치지 않는 SM을 받는지.</li>
+    <li>Bullet 저장소가 장부를 어디에 두는지와 Mamba 상태 pool을 공유하는지. 2부의 Bullet 서술은 프로젝트의 기존 대조 문서에 근거한다.</li>
+  </ul>
+</section>
+</main>
+
+<script>
+(function(){
+  var pair=document.getElementById('pair'), seq=document.getElementById('seq'), picker=document.getElementById('picker');
+  function pick(n){
+    n=String(n);
+    picker.querySelectorAll('button').forEach(function(b){b.setAttribute('aria-pressed', b.dataset.pick===n?'true':'false');});
+    seq.querySelectorAll('g[data-step]').forEach(function(g){g.style.opacity=(n==='0'||g.dataset.step===n)?'1':'0.22';});
+    pair.classList.toggle('dim', n!=='0');
+    pair.querySelectorAll('.row').forEach(function(r){r.classList.toggle('on', n!=='0' && r.dataset.step===n);});
+  }
+  picker.addEventListener('click',function(e){var b=e.target.closest('button'); if(b) pick(b.dataset.pick);});
+  seq.addEventListener('click',function(e){var g=e.target.closest('g[data-step]'); if(!g) return; pick(g.dataset.step);
+    var r=pair.querySelector('.row[data-step="'+g.dataset.step+'"]'); if(r) r.scrollIntoView({block:'center',behavior:'smooth'});});
+  pair.addEventListener('click',function(e){var h=e.target.closest('.rowhead'); if(!h) return; var s=h.parentNode.dataset.step; if(s!=='0') pick(s);});
+})();
+</script>

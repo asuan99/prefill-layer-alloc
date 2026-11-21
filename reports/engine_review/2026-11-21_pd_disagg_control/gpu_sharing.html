@@ -1,0 +1,231 @@
+<title>GPU 공유 구조 비교</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* layout: five structures as equal panels in one row (wrap when narrow); colour means owner everywhere on the page; below, one ownership table and one interference table with the same five columns */
+:root{
+  --bg:#f6f7f9; --panel:#ffffff; --fg:#1b2330; --muted:#5b6676; --line:#d5dae2;
+  --p:#0f6e78; --p-soft:#d9eef0; --d:#a85a00; --d-soft:#fbe9d0; --s:#5d4a9c; --s-soft:#e7e2f6; --one:#4a5568; --one-soft:#e3e7ee;
+  --bad:#9b2c3a; --bad-soft:#f8e0e3; --mid:#8a6a00; --mid-soft:#f7edc8; --ok:#2f6b3a; --ok-soft:#dff0e2;
+  --sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#12161c; --panel:#1a2029; --fg:#e4e8ee; --muted:#9aa5b4; --line:#313a47;
+  --p:#5cc4cf; --p-soft:#143a40; --d:#f0a850; --d-soft:#40300f; --s:#b3a2ee; --s-soft:#2c2548; --one:#aab4c3; --one-soft:#2a323e;
+  --bad:#f08a96; --bad-soft:#40202a; --mid:#e6c65a; --mid-soft:#3a3212; --ok:#7fcb8c; --ok-soft:#183422; color-scheme:dark } }
+:root[data-theme="dark"]{
+  --bg:#12161c; --panel:#1a2029; --fg:#e4e8ee; --muted:#9aa5b4; --line:#313a47;
+  --p:#5cc4cf; --p-soft:#143a40; --d:#f0a850; --d-soft:#40300f; --s:#b3a2ee; --s-soft:#2c2548; --one:#aab4c3; --one-soft:#2a323e;
+  --bad:#f08a96; --bad-soft:#40202a; --mid:#e6c65a; --mid-soft:#3a3212; --ok:#7fcb8c; --ok-soft:#183422; color-scheme:dark }
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 56px}
+main{max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:32px}
+h1{font-size:26px;font-weight:600;line-height:1.3;margin:0;text-wrap:balance}
+h2{font-size:19px;font-weight:600;margin:0 0 10px}
+h3{font-size:14.5px;font-weight:600;margin:0;line-height:1.35}
+p{margin:0 0 10px;max-width:70ch}
+.meta{color:var(--muted);font-size:13px}
+code{font-family:var(--mono);font-size:12.5px}
+.legend{display:flex;flex-wrap:wrap;gap:8px 14px;font-size:13px}
+.chip{display:inline-flex;align-items:center;padding:2px 9px;border-radius:4px;border:1.5px solid;font-size:12.5px;line-height:1.5}
+.P{background:var(--p-soft);border-color:var(--p)} .D{background:var(--d-soft);border-color:var(--d)}
+.S{background:repeating-linear-gradient(135deg,var(--s-soft) 0 6px,var(--panel) 6px 10px);border-color:var(--s)}
+.O{background:var(--one-soft);border-color:var(--one)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:12px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:7px;min-width:0}
+.panel.now{border-color:var(--fg)}
+.tag{font-size:12px;color:var(--muted);margin:0}
+.lbl{font-size:11.5px;color:var(--muted);letter-spacing:.04em;margin-top:5px}
+.row{display:flex;gap:4px}
+.row>span{flex:1;min-width:0;text-align:center;padding:5px 3px;border:1.5px solid;border-radius:4px;font-size:12px;line-height:1.35}
+.gpu{border:1px dashed var(--line);border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:4px}
+.gpu small{font-size:11px;color:var(--muted)}
+.txt{font-size:12.5px;margin:0;line-height:1.5}
+.tbl{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:13px;min-width:900px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line)}
+tr:last-child td{border-bottom:none}
+thead th{font-size:12.5px;font-weight:600;background:var(--bg)}
+tbody th{font-weight:600;width:150px}
+td small,th small{display:block;color:var(--muted);font-size:11.5px;font-weight:400;line-height:1.45;margin-top:2px}
+.lv{display:inline-block;padding:1px 7px;border-radius:4px;font-size:12px;font-weight:600}
+.hi{background:var(--bad-soft);color:var(--bad)} .md{background:var(--mid-soft);color:var(--mid)} .no{background:var(--ok-soft);color:var(--ok)} .uk{background:var(--one-soft);color:var(--one)}
+.ev{font-family:var(--mono);font-size:10.5px;color:var(--muted);border:1px solid var(--line);border-radius:3px;padding:0 4px;margin-left:3px;white-space:nowrap}
+.answer{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--s);border-radius:0 8px 8px 0;padding:14px 18px}
+ul{margin:0;padding-left:20px;max-width:72ch} li{margin-bottom:6px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+</style>
+
+<main>
+<header>
+  <p class="meta">SGLang v0.5.10 코드와 프로젝트 기존 결과에 근거한 정리 · 새 측정 없음 · 2026-11-21</p>
+  <h1>한 GPU를 prefill과 decode가 같이 쓸 때, 무엇을 누가 갖는가</h1>
+  <p style="margin-top:12px">색은 페이지 전체에서 소유자를 뜻한다.</p>
+  <div class="legend">
+    <span class="chip P">prefill worker 소유</span><span class="chip D">decode worker 소유</span>
+    <span class="chip S">둘이 공유</span><span class="chip O">한 주체가 전부</span>
+  </div>
+</header>
+
+<section>
+  <h2>다섯 구조</h2>
+  <div class="grid">
+
+    <div class="panel">
+      <h3>가. GPU마다 전용</h3><p class="tag">분리 모드 · 공개 코드에 있음</p>
+      <div class="lbl">실행 주체</div>
+      <div class="row"><span class="P">프로세스 P</span><span class="D">프로세스 D</span></div>
+      <div class="lbl">장치</div>
+      <div class="gpu"><small>GPU A</small><div class="row"><span class="P">SM 전부</span></div><div class="row"><span class="P">가중치</span><span class="P">KV</span><span class="P">Mamba</span></div></div>
+      <div class="gpu"><small>GPU B</small><div class="row"><span class="D">SM 전부</span></div><div class="row"><span class="D">가중치</span><span class="D">KV</span><span class="D">Mamba</span></div></div>
+      <div class="lbl">자리 배정 장부</div><p class="txt">GPU마다 따로. 받는 쪽(D)이 예약한다.</p>
+      <div class="lbl">요청 넘김</div><p class="txt">GPU 사이 복사. KV 쪽 + Mamba 칸 하나.</p>
+    </div>
+
+    <div class="panel now">
+      <h3>나. 한 프로세스, 한 루프</h3><p class="tag">공개 PD-mux · 지금까지의 측정 전부</p>
+      <div class="lbl">실행 주체</div>
+      <div class="row"><span class="O">프로세스 1개 · 루프 1개</span></div>
+      <div class="lbl">장치</div>
+      <div class="gpu"><small>GPU A</small><div class="row"><span class="O" style="flex:44">SM 44<br>prefill용</span><span class="O" style="flex:64">SM 64<br>decode용</span></div><div class="row"><span class="O">가중치</span><span class="O">KV</span><span class="O">Mamba</span></div></div>
+      <div class="lbl">자리 배정 장부</div><p class="txt">루프 하나가 가진다.</p>
+      <div class="lbl">요청 넘김</div><p class="txt">없음. 같은 메모리에서 배치만 옮긴다.</p>
+    </div>
+
+    <div class="panel">
+      <h3>다. 한 프로세스, 스레드 2개</h3><p class="tag">프로젝트 dual worker · AMD 트랙 전용</p>
+      <div class="lbl">실행 주체</div>
+      <div class="row"><span class="P">스레드 P</span><span class="D">스레드 D</span></div>
+      <div class="lbl">장치</div>
+      <div class="gpu"><small>GPU A</small><div class="row"><span class="P" style="flex:44">SM 44</span><span class="D" style="flex:64">SM 64</span></div><div class="row"><span class="S">가중치</span><span class="S">KV</span><span class="S">Mamba</span></div></div>
+      <div class="lbl">자리 배정 장부</div><p class="txt">프로세스 안 한 벌. 잠금으로 보호.</p>
+      <div class="lbl">요청 넘김</div><p class="txt">없음. 요청 소유만 P에서 D로 바뀐다.</p>
+    </div>
+
+    <div class="panel">
+      <h3>라. 2 프로세스, pool 공유</h3><p class="tag">Bullet 방식 · SGLang에 없음</p>
+      <div class="lbl">실행 주체</div>
+      <div class="row"><span class="P">프로세스 P</span><span class="D">프로세스 D</span></div>
+      <div class="lbl">장치</div>
+      <div class="gpu"><small>GPU A (MPS 필요)</small><div class="row"><span class="P" style="flex:44">SM 44</span><span class="D" style="flex:64">SM 64</span></div><div class="row"><span class="S">가중치</span><span class="S">KV</span><span class="S">Mamba</span></div></div>
+      <div class="lbl">자리 배정 장부</div><p class="txt">한 곳으로 정해야 한다. 한쪽 worker, 공유 메모리, 별도 관리자 중 하나.</p>
+      <div class="lbl">요청 넘김</div><p class="txt">복사 없음. 칸 번호만 넘긴다.</p>
+    </div>
+
+    <div class="panel">
+      <h3>마. 2 프로세스, 각자 pool</h3><p class="tag">분리 모드 서버 2개를 한 GPU에 · 형태만 가능</p>
+      <div class="lbl">실행 주체</div>
+      <div class="row"><span class="P">프로세스 P</span><span class="D">프로세스 D</span></div>
+      <div class="lbl">장치</div>
+      <div class="gpu"><small>GPU A (MPS 필요)</small><div class="row"><span class="P" style="flex:44">SM 44</span><span class="D" style="flex:64">SM 64</span></div><div class="row"><span class="P">가중치</span><span class="P">KV</span><span class="P">Mb</span><span class="D">가중치</span><span class="D">KV</span><span class="D">Mb</span></div></div>
+      <div class="lbl">자리 배정 장부</div><p class="txt">각자. 받는 쪽(D)이 예약한다.</p>
+      <div class="lbl">요청 넘김</div><p class="txt">같은 GPU 안에서 복사.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>소유 단위별 비교</h2>
+  <p>"장치를 worker가 갖는가, 요청만 갖고 장치는 공유하는가"는 자원마다 답이 다르다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th></th><th>가. GPU 전용</th><th>나. 한 루프</th><th>다. 스레드 2개</th><th>라. pool 공유</th><th>마. 각자 pool</th></tr></thead>
+    <tbody>
+    <tr><th>요청<small>누가 이 요청을 진행시키나</small></th>
+      <td><span class="chip P">P</span> → <span class="chip D">D</span><small>prefill 끝에 넘어감</small></td>
+      <td><span class="chip O">루프</span><small>소유 이동 없음</small></td>
+      <td><span class="chip P">P</span> → <span class="chip D">D</span></td>
+      <td><span class="chip P">P</span> → <span class="chip D">D</span></td>
+      <td><span class="chip P">P</span> → <span class="chip D">D</span></td></tr>
+    <tr><th>연산 (SM)<small>GPU에 일을 발행하는 권한</small></th>
+      <td><span class="chip P">GPU A</span> <span class="chip D">GPU B</span><small>장치 단위 소유</small></td>
+      <td><span class="chip O">루프</span><small>조각은 나뉘어도 발행은 한 곳</small></td>
+      <td><span class="chip P">조각</span> <span class="chip D">조각</span><small>SM 조각 단위 소유</small></td>
+      <td><span class="chip P">조각</span> <span class="chip D">조각</span></td>
+      <td><span class="chip P">조각</span> <span class="chip D">조각</span></td></tr>
+    <tr><th>KV · Mamba 메모리</th>
+      <td><span class="chip P">A</span> <span class="chip D">B</span></td>
+      <td><span class="chip O">루프</span></td>
+      <td><span class="chip S">공유</span></td>
+      <td><span class="chip S">공유</span><small>프로세스 사이 공유를 새로 구현</small></td>
+      <td><span class="chip P">절반</span> <span class="chip D">절반</span><small>고정으로 쪼갬</small></td></tr>
+    <tr><th>가중치</th>
+      <td>GPU마다 1벌</td><td>1벌</td><td>1벌</td><td>1벌<small>공유 구현 필요</small></td><td>2벌<small>Nano 두 벌이 한 GPU에</small></td></tr>
+    <tr><th>자리 배정 장부</th>
+      <td>GPU마다</td><td>루프</td><td>한 벌 + 잠금</td><td>한 곳 지정 필요</td><td>각자</td></tr>
+    <tr><th>SM 분할을 바꾸는 주체</th>
+      <td>해당 없음</td><td>루프 안 정책</td><td>두 스레드 밖의 중재자</td><td>두 프로세스 밖의 합의 필요</td><td>두 프로세스 밖의 합의 필요</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>공유할 때 생기는 간섭</h2>
+  <p>칸의 꼬리표는 근거의 종류다. <span class="ev">측정</span> 프로젝트 서빙 측정(구조 나 한정), <span class="ev">코드</span> 코드에서 확인, <span class="ev">유도</span> 구조에서 추론, <span class="ev">미확인</span>.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>간섭</th><th>가. GPU 전용</th><th>나. 한 루프</th><th>다. 스레드 2개</th><th>라. pool 공유</th><th>마. 각자 pool</th></tr></thead>
+    <tbody>
+    <tr><th>발행 순서 묶임<small>decode step이 prefill 발행을 기다림</small></th>
+      <td><span class="lv no">없음</span></td>
+      <td><span class="lv hi">큼</span><span class="ev">측정</span><small>한 바퀴에 decode 한 번 + prefill span 한 번. 동적 제어가 static을 못 넘은 원인으로 정본에 기록</small></td>
+      <td><span class="lv hi">남음</span><span class="ev">코드</span><small>지금 구현은 루프가 매 바퀴 두 스레드에 일을 하나씩 맡기고 두 결과를 다 기다린다. 풀린 것은 호스트 쪽 발행 대기열뿐</small></td>
+      <td><span class="lv no">없음</span><span class="ev">유도</span></td>
+      <td><span class="lv no">없음</span><span class="ev">유도</span></td></tr>
+    <tr><th>연산 간섭<small>SM을 나눠도 같이 돌면 느려짐</small></th>
+      <td><span class="lv no">없음</span></td>
+      <td><span class="lv md">있음</span><span class="ev">측정</span><small>동거 시 decode step이 단독보다 느림(비용 모델 계수 1.13–1.19). SM은 나뉘어도 메모리 대역폭과 캐시는 공유</small></td>
+      <td><span class="lv md">있음</span><span class="ev">유도</span></td>
+      <td><span class="lv md">있음</span><span class="ev">유도</span></td>
+      <td><span class="lv md">있음</span><span class="ev">유도</span></td></tr>
+    <tr><th>전력 · 클럭<small>한 GPU의 전력 상한을 같이 씀</small></th>
+      <td><span class="lv no">GPU별</span></td>
+      <td><span class="lv md">있음</span><span class="ev">측정</span><small>108 SM 점에서 SW power cap 관측</small></td>
+      <td><span class="lv md">있음</span><span class="ev">유도</span></td><td><span class="lv md">있음</span><span class="ev">유도</span></td><td><span class="lv md">있음</span><span class="ev">유도</span></td></tr>
+    <tr><th>메모리 자리 경쟁<small>decode가 쥔 칸 때문에 prefill 입장이 막힘</small></th>
+      <td><span class="lv md">있음</span><span class="ev">코드</span><small>D가 예약해야 P가 시작</small></td>
+      <td><span class="lv hi">있음</span><span class="ev">측정</span><small>동시 실행 상한에서 대기열이 생김</small></td>
+      <td><span class="lv hi">있음</span><span class="ev">유도</span></td>
+      <td><span class="lv hi">있음</span><span class="ev">유도</span></td>
+      <td><span class="lv md">다른 형태</span><span class="ev">유도</span><small>경쟁은 없지만 한쪽이 남아도 다른 쪽이 못 씀</small></td></tr>
+    <tr><th>넘김 비용</th>
+      <td><span class="lv md">GPU 사이 복사</span><span class="ev">코드</span></td>
+      <td><span class="lv no">없음</span></td><td><span class="lv no">없음</span></td><td><span class="lv no">없음</span></td>
+      <td><span class="lv md">GPU 안 복사</span><span class="ev">유도</span></td></tr>
+    <tr><th>시분할<small>두 프로세스가 번갈아 GPU를 씀</small></th>
+      <td><span class="lv no">없음</span></td><td><span class="lv no">없음</span></td><td><span class="lv no">없음</span></td>
+      <td><span class="lv uk">MPS에 달림</span><span class="ev">미확인</span></td>
+      <td><span class="lv uk">MPS에 달림</span><span class="ev">미확인</span></td></tr>
+    <tr><th>분할 변경 비용</th>
+      <td>해당 없음</td>
+      <td><span class="lv md">있음</span><span class="ev">측정</span><small>진행 중 prefill이 끝나야 바뀜</small></td>
+      <td><span class="lv md">있음</span><span class="ev">코드</span><small>양쪽 작업이 비어야 전환 허용</small></td>
+      <td><span class="lv uk">수단에 달림</span><span class="ev">미확인</span></td>
+      <td><span class="lv uk">수단에 달림</span><span class="ev">미확인</span></td></tr>
+    <tr><th>메모리 낭비</th>
+      <td><span class="lv no">없음</span></td><td><span class="lv no">없음</span></td><td><span class="lv no">없음</span></td><td><span class="lv no">없음</span></td>
+      <td><span class="lv hi">가중치 2벌</span><span class="ev">코드</span></td></tr>
+    </tbody>
+  </table></div>
+  <p style="margin-top:10px" class="meta">구조 다·라·마의 간섭 크기는 측정이 없다. 구조 나에서 본 값이 그대로 옮겨 간다고 볼 근거도 없다.</p>
+</section>
+
+<section class="two">
+  <div class="answer">
+    <h2>어느 단위로 소유해야 하나</h2>
+    <ul>
+      <li><strong>요청은 worker가 갖는다.</strong> prefill worker가 시작하고 끝에 decode worker로 넘긴다. 구조 가·다·라·마가 모두 이렇다.</li>
+      <li><strong>연산은 SM 조각을 worker가 갖는다.</strong> 조각 크기는 고정으로 둔다. 프로젝트 결과가 고정 분할을 가리킨다.</li>
+      <li><strong>메모리는 공유하고, 장부만 한 곳이 갖는다.</strong> decode worker가 예약하고 prefill worker는 받은 칸에 쓴다. 분리 모드의 순서를 그대로 쓴다.</li>
+    </ul>
+    <p style="margin:10px 0 0">즉 "요청만 소유하고 장치는 공유"도, "장치를 통째로 소유"도 아닌 중간이다. 연산은 나눠 갖고 메모리는 같이 쓴다. 다섯 구조 중 다와 라가 여기에 해당한다.</p>
+  </div>
+  <div class="answer" style="border-left-color:var(--bad)">
+    <h2>공유로는 없어지지 않는 간섭</h2>
+    <ul>
+      <li><strong>연산 간섭과 전력 상한.</strong> 같은 GPU에 있는 한 어떤 구조에서도 남는다. 줄이는 방법은 GPU를 나누는 것뿐이다.</li>
+      <li><strong>메모리 자리 경쟁.</strong> pool을 공유하면 decode가 쥔 칸이 prefill 입장을 막는다. hybrid에서는 Mamba 칸이 요청 수만큼 고정으로 묶인다.</li>
+    </ul>
+    <p style="margin:10px 0 0">구조를 바꿔 없앨 수 있는 것은 발행 순서 묶임 하나다. 다·라로 가는 값은 이 간섭이 실제 지연에서 차지하는 몫에 달려 있고, 그 몫을 분리해 잰 측정은 없다.</p>
+  </div>
+</section>
+</main>
