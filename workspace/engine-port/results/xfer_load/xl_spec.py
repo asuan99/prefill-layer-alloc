@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Registered constants, plan, command builders and time model of the KV 전달 시간 (부하) Job (PREREG_XFER_LOAD rev0 -> rev1 DRAFT, NOT SEALED).
+rev1 draft v3 (2026-11-22): sending-side numerator = (decode saw Success) - (prefill transfer-queue entry), denominator = same-boot n=1 prefill median (xl_analyze.s_cell_summary);
+  s_expect_x / join_extra_ms_pred added (model expectation, formula check).  No runtime change: decode.log is already written by the runner.
 rev1 draft (2026-11-22, after probe_2026-11-22/, reference values only): QUIET_S constant replaced by quiet_s() (D1), SHAM_PER_EVENT 3 -> 2, K_EVENTS 8 -> K_EVENTS (D2),
 step model from the probe (decode-log step at b = 8 / 16 and cuda-graph padding).
 
@@ -111,7 +113,7 @@ R_FOLD_BELOW_FRAC = 0.20                           # receiving side, per path, c
 R_KEEP_FROM_FRAC = 0.50                            # ... a31 lower 95% bound >= this AND Nano upper bound < R_FOLD_BELOW_FRAC -> keep; anything else -> hold (INTERMEDIATE)
 R_RESOLVE_MAX_FRAC = 0.10                          # label only if the sham-based minimum detectable lost fraction (one-sided 95%, n events) is <= this (= half the fold line), else UNRESOLVED
 R_WINDOW_INCREASE_REF = 0.10                       # rev0 line, kept as a DESCRIPTIVE reference for the window-mean increase (not a label input)
-S_FOLD_BELOW, S_KEEP_FROM = 0.2, 0.5               # sending side: transfer(incl. wait) / prefill; point estimate (mean over boots of the boot ratio-of-means), rev0 rule kept
+S_FOLD_BELOW, S_KEEP_FROM = 0.2, 0.5               # sending side: X / P1 (v3: X = decode-seen minus transfer-queue entry, P1 = same-boot n=1 prefill median); point estimate (mean over boots), same lines as rev0
 S_CRIT_CELL = (4096, 16)                           # rev1: judging cell (rev0: (32768, 8))
 S_REF_CELLS = ((32768, 8), (32768, 16))            # reference labels only (the 16 x 32k cell exists for Nano only: a31 cannot hold it, s_memory)
 MIN_WINDOW_STEPS = 3                               # a transfer window shorter than this many baseline steps is padded (centered)
@@ -230,6 +232,41 @@ def s_expect(model: str, path: str, L: int, n: int) -> dict:
         i += k
     ml, mf = sum(lat) / len(lat), sum(fw) / len(fw)
     return {"latency_s": ml, "prefill_s": mf, "ratio": ml / mf}
+
+
+def s_expect_x(model: str, path: str, L: int, n: int) -> dict:
+    """rev1 draft v3 expectation of the sending-side ratio X / P1 (model, NOT a measurement).  Same serial prefill / FIFO transfer model as s_expect.  Numerator X = (decode saw Success) -
+    (transfer-queue entry) = model transfer time incl. FIFO wait (the batch's requests enter the queue together when their forward ends) + the decode-side confirmation lateness
+    (decode polls once per decode step: 0 .. 1 step, mean 1/2 step; step = step_s at batch min(n, 16)).  Denominator P1 = one request's solo prefill (XS.prefill_s), the same boot's n=1 median.
+    Returns the transfer-only ratio plus the ratios with +1/2 and +1 decode step on the numerator (the detection limit of X), and the prefill-side confirmation delay bound
+    P_max = one batch forward (the poll of a request that was missed in its own pass is only seen after the NEXT batch's forward ends; prefill.py:435-448)."""
+    bs = max(1, MAX_PREFILL_TOKENS // L)
+    pf, xf = XS.prefill_s(model, L), XS.xfer_s(model, path, L)
+    lat, free, i, t = [], 0.0, 0, 0.0
+    while i < n:
+        k = min(bs, n - i)
+        t += k * pf
+        for _ in range(k):
+            fin = max(t, free) + xf
+            free = fin
+            lat.append(fin - t)
+        i += k
+    x = sum(lat) / len(lat)
+    step = step_s(model, min(n, max(CUDA_GRAPH_BS)))
+    return {"x_s": x, "p1_s": pf, "ratio": x / pf, "ratio_plus_half_step": (x + step / 2) / pf, "ratio_plus_one_step": (x + step) / pf,
+            "decode_step_s": step, "p_max_s": min(bs, n) * pf}
+
+
+# ---- sustained cost after a long request joined the decode batch (formula check, rev1 draft v3; NOT a label) -------------------------------------
+HBM_BYTES_PER_S = 2.039e12                         # A100 SXM 80GB peak, the BW of reports/cost_model/ANALYTIC_COST_FORMULAS.md (a0/b0/c0 table); the memory-bound LOWER bound of a time
+
+
+def join_extra_ms_pred(model: str, L: int) -> float:
+    """Extra HBM traffic per decode step caused by ONE more request of context L in the batch, as time: (2s + k*L) / BW  [ms] (analytic_terms.state_bytes_per_request s: the
+    state is read and written; kv_bytes_per_token k: the L cached tokens are read).  Closed form of the 2026-10-22 formula set; computed here, never by hand.  Context growth
+    during the 128 output tokens (+<=0.4% of 32k) is ignored."""
+    a = XS.arch(model)
+    return (2 * AT.state_bytes_per_request(a) + AT.kv_bytes_per_token(a) * L) / HBM_BYTES_PER_S * 1e3
 
 
 # ---- time model (minutes; first-principles from xt_spec constants, NOT measurements) ------------------------------------------------

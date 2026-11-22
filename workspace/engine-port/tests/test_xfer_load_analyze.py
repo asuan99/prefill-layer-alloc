@@ -23,6 +23,13 @@ def stats_line(room, start, bq_ms, q_ms, f_ms, speed, mb, inp=4096, breakdown=Tr
             f"transfer_speed={speed:.2f}GB/s, transfer_total={mb:.2f}MB, #retries=0")
 
 
+def dec_line(room, start, prealloc_ms, transfer_ms, inp=4096, breakdown=True):
+    """Same text as req_time_stats.convert_to_duration (decode branch)."""
+    br = f"= bootstrap({prealloc_ms - 1:.2f}ms) + alloc_wait(1.00ms); " if breakdown else ""
+    return (f"[2026-11-22 10:00:00] Req Time Stats(rid=d{room}, bootstrap_room={room}, input len={inp}, output len=16, type=decode): "
+            f"prealloc_queue_duration({prealloc_ms:.2f}ms) {br}transfer_duration={transfer_ms:.2f}ms; queue_duration=0.10ms, forward_duration=150.00ms, start={start:.3f}")
+
+
 class LogParseTest(unittest.TestCase):
     def test_parse_both_variants_and_derived_times(self):
         txt = stats_line(11, 1000.000, 12.0, 0.5, 600.0, 10.0, 1024.0) + "\n" + stats_line(12, 1001.0, 2.0, 0.5, 90.0, 2.0, 512.0, breakdown=False) + "\nnoise\n"
@@ -133,26 +140,255 @@ class LabelTest(unittest.TestCase):
         self.assertEqual(d["nano"]["window_rel_increase"]["point"], 0.01)
 
 
+def mk_req(i, lat, pf, p, x_lo=None, x_hi=None):
+    """A joined request by its derived values: engine latency lat, forward-minus-latency pf, confirmation delay p (X = lat - p)."""
+    x = lat - p
+    return {"i": i, "room": i, "rt": {"latency_s": lat, "prefill_s": pf, "forward_s": pf + lat, "forward_entry_s": 100.0 + i * 1e-4},
+            "cf": {"x_point_s": x, "x_lo_s": x if x_lo is None else x_lo, "x_hi_s": x if x_hi is None else x_hi, "p_s": p, "lat_s": lat, "seen_s": 0.0, "entry_s": 0.0},
+            "client_pf_s": None}
+
+
 class SCellSummaryTest(unittest.TestCase):
     @staticmethod
-    def rep(lat, pf, n=4):
-        return {"rep": 0, "n": n, "agg_mean_ms": None, "log_mean_ms": None,
-                "reqs": [{"i": i, "room": i, "rt": {"latency_s": lat, "prefill_s": pf}, "client_pf_s": None} for i in range(n)]}
+    def rep(lat, pf, p, n=4, agg=None, count=None):
+        return {"rep": 0, "n": n, "agg_mean_ms": agg, "log_mean_ms": None, "agg_count": count, "reqs": [mk_req(i, lat, pf, p) for i in range(n)]}
 
-    def test_ratio_is_mean_latency_over_mean_prefill_and_solo_ratio_is_descriptive(self):
-        per_boot = {"b0": [self.rep(0.4, 1.8), self.rep(0.2, 1.0)], "b1": [self.rep(0.6, 2.0)]}
+    def test_label_input_is_mean_x_over_solo_prefill_and_engine_metric_is_next_to_it(self):
+        per_boot = {"b0": [self.rep(0.4, 1.8, 0.3), self.rep(0.2, 1.0, 0.1)], "b1": [self.rep(0.6, 2.0, 0.2)]}
         s = A.s_cell_summary(per_boot, {"b0": 0.16, "b1": 0.16}, {"b0": 0.45, "b1": 0.45})
-        self.assertAlmostEqual(s["boots"]["b0"]["ratio_mean"], 0.3 / 1.4)                    # ratio of means over all requests of the boot
-        self.assertAlmostEqual(s["boots"]["b1"]["ratio_mean"], 0.3)
-        self.assertAlmostEqual(s["ratio_mean_over_boots"], (0.3 / 1.4 + 0.3) / 2)
-        self.assertAlmostEqual(s["ratio_solo_prefill_mean_over_boots"], (0.3 / 0.45 + 0.6 / 0.45) / 2)
-        self.assertEqual(len(s["boots"]["b0"]["rep_ratios"]), 2)
+        # X: b0 reps 0.1 and 0.1 -> 0.1 ; b1 0.4.  ratio = mean_X / P1
+        self.assertAlmostEqual(s["boots"]["b0"]["ratio"], 0.1 / 0.45)
+        self.assertAlmostEqual(s["boots"]["b1"]["ratio"], 0.4 / 0.45)
+        self.assertAlmostEqual(s["ratio_mean_over_boots"], (0.1 / 0.45 + 0.4 / 0.45) / 2)
+        # engine metric as it stands (old definition): mean latency / mean per-request prefill, NOT a label input
+        self.assertAlmostEqual(s["boots"]["b0"]["engine_metric_as_is"]["ratio_mean"], 0.3 / 1.4)
+        self.assertAlmostEqual(s["engine_metric_as_is_ratio_mean_over_boots"], (0.3 / 1.4 + 0.3) / 2)
+        self.assertAlmostEqual(s["engine_metric_over_p1_mean_over_boots"], (0.3 / 0.45 + 0.6 / 0.45) / 2)
         self.assertEqual(s["rep_ratio_ci"]["n_events"], 3)
         self.assertEqual(s["boots"]["b0"]["n_requests"], 8)
+        self.assertEqual(s["boots"]["b0"]["n_joined"], 8)
 
-    def test_old_two_argument_call_still_works(self):
-        s = A.s_cell_summary({"b0": [self.rep(0.4, 1.8)]}, {})
-        self.assertIsNone(s["ratio_solo_prefill_mean_over_boots"])
+    def test_confirmation_delay_is_reported_and_batches_are_listed(self):
+        s = A.s_cell_summary({"b0": [self.rep(0.4, 1.8, 0.3)]}, {}, {"b0": 0.45})
+        b = s["boots"]["b0"]
+        self.assertAlmostEqual(b["confirm_delay_s"]["median"], 0.3)
+        self.assertEqual(b["confirm_delay_negative"], 0)
+        self.assertEqual(len(b["batch_sizes_by_rep"]), 1)
+
+    def test_missing_p1_or_decode_gives_no_label_input(self):
+        s = A.s_cell_summary({"b0": [self.rep(0.4, 1.8, 0.3)]}, {})                  # no P1
+        self.assertIsNone(s["ratio_mean_over_boots"])
+        self.assertIsNotNone(s["engine_metric_as_is_ratio_mean_over_boots"])
+        rep = self.rep(0.4, 1.8, 0.3)
+        for q in rep["reqs"]:
+            q["cf"] = None                                                           # decode lines missing
+        s2 = A.s_cell_summary({"b0": [rep]}, {}, {"b0": 0.45})
+        self.assertIsNone(s2["ratio_mean_over_boots"])
+        self.assertEqual(A.s_label({"nano": s2["ratio_mean_over_boots"], "a31": 1.0}), "NOT_ADJUDICATED_missing_cell")
+
+    def test_metric_sum_source_is_exact_and_log_rounded_carries_the_interval(self):
+        rep = self.rep(0.4, 1.8, 0.3, n=4, agg=395.0, count=4)                       # metric mean 395 ms differs from the printed-speed latency 400 ms (rounding)
+        x = A.rep_x(rep)
+        self.assertEqual(x["source"], "metric_sum")
+        self.assertAlmostEqual(x["x_mean_s"], 0.395 - 0.3)                            # metric mean - mean P, no speed rounding
+        self.assertEqual(x["x_lo_s"], x["x_hi_s"])
+        rep2 = self.rep(0.4, 1.8, 0.3, n=4, agg=395.0, count=3)                      # metric counted 3 of 4 -> falls back to the log
+        x2 = A.rep_x(rep2)
+        self.assertEqual(x2["source"], "log_rounded")
+        self.assertAlmostEqual(x2["x_mean_s"], 0.1)
+        rep3 = {"rep": 0, "n": 2, "agg_mean_ms": None, "agg_count": None, "log_mean_ms": None,
+                "reqs": [mk_req(0, 0.4, 1.0, 0.3, x_lo=0.08, x_hi=0.12), mk_req(1, 0.4, 1.0, 0.3, x_lo=0.06, x_hi=0.14)]}
+        x3 = A.rep_x(rep3)
+        self.assertAlmostEqual(x3["x_lo_s"], 0.07)
+        self.assertAlmostEqual(x3["x_hi_s"], 0.13)
+
+    def test_label_mutation_engine_metric_poison_does_not_move_the_label(self):
+        """Mutation: a label that read the engine metric (old definition) would see 0.9 here; X / P1 is 0.05."""
+        rep = self.rep(0.9, 1.0, 0.85, n=4)                                           # engine latency 0.9 s, but decode saw Success 0.05 s after the queue entry
+        s = A.s_cell_summary({"b0": [rep]}, {}, {"b0": 1.0})
+        self.assertAlmostEqual(s["ratio_mean_over_boots"], 0.05, places=9)
+        self.assertGreater(s["engine_metric_over_p1_mean_over_boots"], 0.85)
+        self.assertEqual(A.s_label({"nano": s["ratio_mean_over_boots"], "a31": 0.05}), "FOLD")
+
+
+class RoundingIntervalTest(unittest.TestCase):
+    def test_crosses_line(self):
+        self.assertFalse(A.crosses_line(0.05, 0.05, 0.05))             # exact source
+        self.assertFalse(A.crosses_line(0.05, 0.01, 0.15))
+        self.assertTrue(A.crosses_line(0.15, 0.10, 0.25))              # covers the 0.2 fold line
+        self.assertTrue(A.crosses_line(0.4, 0.3, 0.6))                 # covers the 0.5 keep line
+        self.assertTrue(A.crosses_line(0.4, None, None))               # no bound available
+        self.assertIsNone(A.crosses_line(None, None, None))
+
+    def test_nano_burst_without_the_metric_sum_has_a_useless_interval(self):
+        """Probe nv1 4k x 16: with the printed-speed restoration the X mean is -55 ms with an interval of tens of ms, so the exact metric-sum source is what the judging cell needs."""
+        d = Path(ENG) / "tests" / "fixtures" / "xfer_load_probe" / "nv1"
+        lb = A.load_boot(d, {"model": "nano", "path": "nvlink", "boot_id": "nv1"})
+        rep = A.s_section({"nv1": lb})[("nano", "nvlink", 4096, 16)]["nv1"][0]
+        rep["agg_count"] = None
+        r = A.rep_x(rep)
+        self.assertGreater(r["x_hi_s"] - r["x_lo_s"], 0.015)
+
+
+class ConfirmDefinitionTest(unittest.TestCase):
+    def test_decode_line_seen_time(self):
+        d = A.parse_decode_stats(dec_line(5, 2000.000, 8.5, 190.25) + "\n" + dec_line(6, 2001.0, 2.0, -0.5, breakdown=False) + "\nnoise\n")
+        self.assertEqual(sorted(d), [5, 6])
+        self.assertAlmostEqual(d[5]["seen_s"], 2000.0 + 0.0085 + 0.19025, places=6)       # start + prealloc + transfer (decode.py:1030)
+        self.assertAlmostEqual(d[6]["transfer_s"], -0.0005, places=6)
+
+    def test_confirm_row_identity_and_interval(self):
+        rt = A.parse_req_time_stats(stats_line(7, 1000.0, 2.0, 1.0, 3000.0, 0.03, 64.0))[7]       # 64 MB at a printed 0.03 GB/s -> restored latency 2.0833 s
+        # printed speed 0.03 (true latency L_true in [64/1024/0.035, 64/1024/0.025] = [1.786, 2.5])
+        dt = A.parse_decode_stats(dec_line(7, 1000.001, 2.0, 999.0))[7]
+        c = A.confirm_row(rt, dt)
+        self.assertAlmostEqual(c["x_point_s"], c["lat_s"] - c["p_s"], places=9)               # X = engine latency - P
+        self.assertAlmostEqual(c["p_s"], rt["poll_s"] - dt["seen_s"], places=9)
+        self.assertAlmostEqual(c["entry_s"], rt["poll_s"] - rt["latency_s"], places=9)
+        self.assertLessEqual(c["x_lo_s"], c["x_point_s"])
+        self.assertGreaterEqual(c["x_hi_s"], c["x_point_s"])
+        self.assertLessEqual(c["x_hi_s"], dt["seen_s"] - rt["forward_entry_s"] + 1e-9)       # entry cannot precede the forward entry
+        self.assertIsNone(A.confirm_row(rt, None))
+        self.assertIsNone(A.confirm_row(A.parse_req_time_stats(stats_line(8, 1.0, 1.0, 1.0, 1.0, 0.0, 10.0))[8], dt))
+
+    def test_rounding_interval_contains_the_true_value(self):
+        for true_lat in (0.3, 0.9, 1.7, 2.2):                                                   # build the line from a true latency, print the speed with 2 decimals
+            mb = 64.0
+            speed = round(mb / 1024.0 / true_lat, 2)
+            if speed <= A.SPEED_HALF_ULP:
+                continue
+            rt = A.parse_req_time_stats(stats_line(9, 1000.0, 2.0, 1.0, 3000.0, speed, mb))[9]
+            self.assertLessEqual(rt["lat_lo_s"], true_lat + 1e-9)
+            self.assertGreaterEqual(rt["lat_hi_s"], true_lat - 1e-9)
+
+    def test_batch_sizes_group_by_forward_entry(self):
+        def r(t):
+            return {"forward_entry_s": t}
+        rts = [r(10.0), r(10.5), r(10.5), r(10.5), r(10.5), r(11.0), r(11.0)]
+        self.assertEqual(A.batch_sizes(rts), [1, 4, 2])
+        self.assertEqual(A.batch_sizes([]), [])
+
+    def test_boot_log_facts(self):
+        f = A.boot_log_facts("x max_prefill_tokens=16384, max_running_requests=136\n[t] Prefill batch, #new-seq: 4, #new-token: 16384, #cached-token: 0\n"
+                             "[t] Prefill batch, #new-seq: 4, #new-token: 16384, #cached-token: 0\n")
+        self.assertEqual(f["max_prefill_tokens"], 16384)
+        self.assertEqual(f["prefill_batch_lines"], {"seq4_tok16384": 2})
+
+
+class ProbeFixtureTest(unittest.TestCase):
+    """The new analysis reads REAL log lines: excerpts of the 2026-11-22 probe (tests/fixtures/xfer_load_probe, reference data): the 4k x 16 burst and the 4k n=1 reps."""
+
+    def summaries(self, name, model, path):
+        d = Path(ENG) / "tests" / "fixtures" / "xfer_load_probe" / name
+        lb = A.load_boot(d, {"model": model, "path": path, "boot_id": name})
+        return lb, A.s_summaries({name: lb})
+
+    def test_nano_nvlink_burst(self):
+        lb, s = self.summaries("nv1", "nano", "nvlink")
+        self.assertEqual(lb["facts"]["max_prefill_tokens"], 16384)
+        c = s["nano|nvlink|L4096|n16"]["boots"]["nv1"]
+        self.assertEqual(c["n_joined"], 16)
+        self.assertEqual(c["batch_sizes_by_rep"], [[1, 1, 4, 4, 4, 2]])
+        self.assertEqual(c["x_rep_sources"], {"metric_sum": 1})
+        self.assertAlmostEqual(c["x_boot_mean_s"], 0.0073, delta=0.0006)                    # decode saw Success ~7 ms after the queue entry (mean over 16)
+        self.assertAlmostEqual(c["p1_s"], 0.449, delta=0.01)
+        self.assertLess(c["ratio"], 0.03)
+        e = c["engine_metric_as_is"]
+        self.assertGreater(e["latency_s"]["median"], 0.2)                                    # the engine metric says 0.2 s (poll lateness), X says ~7 ms
+        self.assertGreater(c["confirm_delay_s"]["max"], 1.0)
+        # independent check of the two sources: the exact burst mean (metric sum) lies inside the rounding interval of the per-request log restoration
+        ev = [json.loads(x) for x in (Path(ENG) / "tests" / "fixtures" / "xfer_load_probe" / "nv1" / "events.jsonl").read_text().splitlines()]
+        rep = A.s_section({"nv1": {"meta": {"model": "nano", "path": "nvlink"}, "events": ev, "rts": lb["rts"], "dts": lb["dts"]}})[("nano", "nvlink", 4096, 16)]["nv1"][0]
+        exact = A.rep_x(rep)
+        self.assertEqual(exact["source"], "metric_sum")
+        rep["agg_count"] = None                                                              # force the log fallback
+        rough = A.rep_x(rep)
+        self.assertEqual(rough["source"], "log_rounded")
+        self.assertLessEqual(rough["x_lo_s"] - 1e-6, exact["x_mean_s"])
+        self.assertGreaterEqual(rough["x_hi_s"] + 1e-6, exact["x_mean_s"])
+
+    def test_a31_tcp_burst(self):
+        lb, s = self.summaries("a31tcp_rev1", "a31", "tcp")
+        c = s["a31|tcp|L4096|n16"]["boots"]["a31tcp_rev1"]
+        self.assertEqual(c["n_joined"], 16)
+        self.assertEqual(c["x_rep_sources"], {"metric_sum": 1})
+        self.assertAlmostEqual(c["ratio"], 11.1, delta=0.3)
+        self.assertEqual(c["batch_sizes_by_rep"], [[1, 4, 4, 4, 3]])
+        self.assertEqual(c["confirm_delay_negative"], 0)
+
+    def test_label_from_the_fixture_boots(self):
+        _, sn = self.summaries("nv1", "nano", "nvlink")
+        _, sa = self.summaries("a31tcp_rev1", "a31", "tcp")
+        self.assertLess(sn["nano|nvlink|L4096|n16"]["ratio_mean_over_boots"], 0.2)
+        self.assertGreater(sa["a31|tcp|L4096|n16"]["ratio_mean_over_boots"], 0.5)
+        self.assertEqual(A.s_label({"nano": sn["nano|nvlink|L4096|n16"]["ratio_mean_over_boots"], "a31": sa["a31|tcp|L4096|n16"]["ratio_mean_over_boots"]}), "KEEP")
+
+
+def r_rec(loss_ms, transfer_ms, plc, join=None, join_ms=None):
+    return {"transfer": 0.0, "join": join, "join_extra_ms": join_ms, "transfer_loss_ms": loss_ms, "transfer_ms_window": transfer_ms, "placebo_loss_ms": list(plc),
+            "placebo_transfer": [0.0] * len(plc), "placebo_join": [], "xfer_ms": transfer_ms, "window_source": "server_log", "arrival_token_loss_ms": None, "arrival_max_gap_ms": None}
+
+
+class UnresolvedRuleTest(unittest.TestCase):
+    """rev1 draft v3 sec 'unconfirmed cells': a31 NVLink and a31 b=16 were not probed.  Whatever the cell turns out to be, too few sham windows or a sham-based minimum
+    detectable fraction above R_RESOLVE_MAX_FRAC makes the label UNRESOLVED, never a fold; and a missing cell is NOT_ADJUDICATED."""
+
+    @staticmethod
+    def a31_cell(n_plc_per_event, plc_scale, k=10, transfer_ms=42.0):
+        recs = [r_rec(0.3, transfer_ms, [plc_scale * (-1) ** j * (1 + 0.1 * j) for j in range(n_plc_per_event)]) for _ in range(k)]
+        return A.r_cell_summary({"b0": recs}, {})
+
+    def test_sham_count_below_five_is_unresolved(self):
+        nano = self.a31_cell(2, 0.05)                              # 20 sham windows: resolved
+        few = self.a31_cell(1, 0.05, k=4)                          # 4 sham windows in total: no sd -> no MDE
+        self.assertIsNone(few["placebo_loss_ms_sd"])
+        self.assertTrue(A.r_label({"nano": nano, "a31": few}).startswith("UNRESOLVED"))
+        enough = self.a31_cell(1, 0.05, k=5)                       # exactly 5: sd exists
+        self.assertIsNotNone(enough["placebo_loss_ms_sd"])
+        self.assertEqual(A.r_label({"nano": nano, "a31": enough}), "FOLD")
+
+    def test_sham_sd_too_large_for_the_transfer_length_is_unresolved(self):
+        # a31 NVLink: 42 ms transfer; a sham sd of about 5 ms gives MDE(n=10) = t95 * sd / sqrt(10) = 3 ms = 7% (resolved); about 14 ms gives 19% -> unresolved
+        ok = self.a31_cell(2, 5.0)
+        bad = self.a31_cell(2, 14.0)
+        nano = self.a31_cell(2, 0.05)
+        self.assertLessEqual(ok["mde_loss_fraction"], L.R_RESOLVE_MAX_FRAC)
+        self.assertGreater(bad["mde_loss_fraction"], L.R_RESOLVE_MAX_FRAC)
+        self.assertTrue(A.r_label({"nano": nano, "a31": bad}).startswith("UNRESOLVED"))
+        self.assertNotEqual(A.r_label({"nano": nano, "a31": ok}), "UNRESOLVED")
+
+    def test_missing_a31_cell_in_the_analysis_is_not_adjudicated(self):
+        with tempfile.TemporaryDirectory() as t:
+            make_raw(Path(t))                                      # synthetic raw directory holds only the Nano NVLink boot
+            r = A.analyze(Path(t))
+            self.assertEqual(r["labels"]["R|nvlink"], "NOT_ADJUDICATED_missing_cell")
+            self.assertEqual(r["labels"]["S|nvlink"], "NOT_ADJUDICATED_missing_cell")
+
+
+class JoinCheckTest(unittest.TestCase):
+    def recs(self, extra_ms, rel, k=6, boots=("b0",)):
+        return {b: [r_rec(0.0, 10.0, [], join=rel + 0.001 * i, join_ms=extra_ms + 0.01 * i) for i in range(k)] for b in boots}
+
+    def test_prediction_matches_the_registered_numbers(self):
+        self.assertAlmostEqual(L.join_extra_ms_pred("nano", 32768), 0.404, places=3)
+        self.assertAlmostEqual(L.join_extra_ms_pred("a31", 32768), 2.041, places=3)
+        self.assertAlmostEqual(L.join_extra_ms_pred("nano", 32768) - L.join_extra_ms_pred("nano", 4096), 16384 * 28672 / L.HBM_BYTES_PER_S * 1e3, places=9)   # 2s cancels
+
+    def test_difference_residual_and_pairing(self):
+        d = A.join_diff_check("nano", 8, self.recs(1.0, 0.06), self.recs(0.7, 0.04))
+        self.assertAlmostEqual(d["measured_diff_ms"]["point"], 0.3, places=6)
+        self.assertAlmostEqual(d["measured_diff_rel"]["point"], 0.02, places=6)
+        self.assertAlmostEqual(d["predicted"]["diff_ms"], 0.2304, places=3)
+        self.assertAlmostEqual(d["residual_ms"], 0.3 - d["predicted"]["diff_ms"], places=9)
+        # a boot with only the 32k arm does not enter the difference (same boot, same b)
+        big = self.recs(1.0, 0.06, boots=("b0", "b1"))
+        d2 = A.join_diff_check("nano", 8, big, self.recs(0.7, 0.04))
+        self.assertEqual(d2["measured_diff_ms"]["n_boots"], 1)
+
+    def test_analyze_emits_join_check_only_with_both_lengths(self):
+        with tempfile.TemporaryDirectory() as t:
+            make_raw(Path(t))                                      # only 32k events at b=8
+            self.assertEqual(A.analyze(Path(t))["JOIN_CHECK"], {})
 
 
 # ------------------------------------------------------------------ synthetic raw directory ----------------------------------------------
@@ -199,13 +435,18 @@ def make_raw(root: Path, stall_s=0.03, add_warm=False, add_shape_warm=False, arr
         events.append({"kind": "WARM", "phase": "len_warm", "L": 32768, "error": None, "kv_xfer_ms": 5000.0, "kv_xfer_count": 1.0})
     if add_shape_warm:
         events.append({"kind": "S_rep", "phase": "shape_warm", "L": 4096, "n": 4, "rep": 0, "kv_xfer_ms": 99999.0, "kv_xfer_count": 4.0, "requests": [], "xfer_buckets": {}})
-    for i in range(2):                                                      # S: n=1 L=4096, two reps, latency 0.1 s, prefill 0.4 s
-        room = 7000 + i
+    dlog = []
+    for i in range(2):                                                      # S: n=1 L=4096, two reps, engine latency 0.1 s, prefill (entry - forward entry) 0.4 s;
+        room = 7000 + i                                                     # decode saw Success 0.02 s after the queue entry -> X = 0.02 s, confirmation delay P = 0.08 s
         log.append(stats_line(room, T0 + 100 + i, 2.0, 1.0, 500.0, 10.0, 1024.0))
+        entry = T0 + 100 + i + 0.003 + 0.5 - 0.1
+        dstart = T0 + 100 + i + 0.001
+        dlog.append(dec_line(room, dstart, 2.0, ((entry + 0.02) - dstart - 0.002) * 1e3))
         events.append({"kind": "S_rep", "phase": "meas", "L": 4096, "n": 1, "rep": i, "kv_xfer_ms": 100.0, "kv_xfer_count": 1.0, "xfer_buckets": {},
                        "requests": [{"i": 0, "room": room, "prefill_resp_s": 0.5}]})
     (bd / "events.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n")
     (bd / "prefill.log").write_text("\n".join(log) + "\n")
+    (bd / "decode.log").write_text("\n".join(dlog) + "\n")
     with gzip.open(bd / "bg" / "bg_b8_e1.jsonl.gz", "wt") as fh:
         for i in range(8):
             fh.write(json.dumps({"i": i, "epoch": 1, "room": i, "rec": {}, "chunks": bg_chunks(stalls, drift=drift)}) + "\n")
@@ -275,11 +516,18 @@ class EndToEndTest(unittest.TestCase):
         _, r = self.run_an()
         s = r["S"]["nano|nvlink|L4096|n1"]
         b = next(iter(s["boots"].values()))
-        self.assertAlmostEqual(b["latency_s"]["median"], 0.1, places=6)
-        self.assertAlmostEqual(b["prefill_s"]["median"], 0.4, places=6)
-        self.assertAlmostEqual(b["ratio_mean"], 0.25, places=6)
-        self.assertIsNotNone(b["log_vs_metric_max_rel_diff"])
-        self.assertLess(b["log_vs_metric_max_rel_diff"], 1e-6)
+        e = b["engine_metric_as_is"]
+        self.assertAlmostEqual(e["latency_s"]["median"], 0.1, places=6)
+        self.assertAlmostEqual(e["prefill_s"]["median"], 0.4, places=6)
+        self.assertAlmostEqual(e["ratio_mean"], 0.25, places=6)                 # engine metric as it stands
+        self.assertIsNotNone(e["log_vs_metric_max_rel_diff"])
+        self.assertLess(e["log_vs_metric_max_rel_diff"], 1e-6)
+        self.assertAlmostEqual(b["x_boot_mean_s"], 0.02, places=6)              # decode saw Success 20 ms after the queue entry
+        self.assertAlmostEqual(b["p1_s"], 0.4, places=6)
+        self.assertAlmostEqual(b["ratio"], 0.05, places=6)
+        self.assertAlmostEqual(b["confirm_delay_s"]["median"], 0.08, places=6)
+        self.assertEqual(r["decode_log_lines"][next(iter(r["decode_log_lines"]))], 2)
+        self.assertEqual(r["max_prefill_tokens_mismatch"], [next(iter(r["decode_log_lines"]))])   # synthetic log has no max_prefill_tokens line: flagged, not silent
 
     def test_mutation_warmup_and_shape_warm_records_do_not_enter(self):
         _, base = self.run_an()

@@ -3,7 +3,10 @@
 
 Descriptive + the registered labels only (no new rules after the data).  Pure functions are unit-tested on synthetic input.
 Sections
-  S  per (model, path, L, n): per-request transfer time incl. queue wait (prefill log line), prefill time, ratio, inferred wait; label at (L=32768, n=8).
+  S  per (model, path, L, n): sending-side ratio X / P1 (rev1 draft v3, see s_cell_summary): X_i = (decode saw Success) - (prefill transfer-queue entry), joined per
+     bootstrap_room from the prefill AND decode request-time-stats lines; P1 = the same boot's n=1 prefill median; label at (L=4096, n=16).  The engine metric as it is
+     (sglang:kv_transfer_latency_ms = prefill-side poll completion - queue entry) is kept next to it as `engine_metric_as_is` (not a label input), plus the
+     confirmation delay P_i = poll completion - decode-seen (descriptive).
   R  per (model, path, b, L): (i) transfer time vs the same boot's b=0, (ii) background token spacing in the transfer window vs quiet-interval windows,
      (iii) spacing after the long request joined the decode batch; sham (placebo) spread -> minimum detectable increase; label at (L=32768, b=16).
 Window / token-curve rules: see PREREG sec 7.  Background token curve = piecewise-linear interpolation of (chunk time, cumulative tokens).
@@ -44,6 +47,16 @@ _RTS = re.compile(
     r"transfer_speed=(?P<sp>[\d.]+)GB/s, transfer_total=(?P<mb>[\d.]+)MB, #retries=(?P<r>\d+)")
 
 
+SPEED_HALF_ULP = 0.005          # GB/s: half of the last printed decimal of transfer_speed
+
+_RTS_DEC = re.compile(
+    r"Req Time Stats\(rid=(?P<rid>[^,]+), bootstrap_room=(?P<room>\d+), input len=(?P<inp>\d+), output len=(?P<out>\d+), type=decode\): "
+    r"prealloc_queue_duration\((?P<pq>[\d.]+)ms\) (?:= bootstrap\((?P<bs>[\d.]+)ms\) \+ alloc_wait\((?P<aw>[\d.]+)ms\); )?"
+    r"transfer_duration=(?P<td>-?[\d.]+)ms; queue_duration=(?P<q>[\d.]+)ms, forward_duration=(?P<f>[\d.]+)ms, start=(?P<start>[\d.]+)")
+_MAXPF = re.compile(r"max_prefill_tokens=(\d+)")
+_PBATCH = re.compile(r"Prefill batch, #new-seq: (\d+), #new-token: (\d+)")
+
+
 def parse_req_time_stats(text: str) -> dict:
     """{bootstrap_room: dict} from the prefill server's per-request lines.  latency_s = transfer_total / 1024 / speed (queue entry -> completion);
     completion_s = start + bootstrap_queue + queue + forward (server perf_counter = CLOCK_MONOTONIC)."""
@@ -54,11 +67,77 @@ def parse_req_time_stats(text: str) -> dict:
         bq, q, f = float(g["bq"]) / 1e3, float(g["q"]) / 1e3, float(g["f"]) / 1e3
         lat = (mb / 1024.0) / sp if sp > 0 else None
         comp = float(g["start"]) + bq + q + f
-        out[int(g["room"])] = {"input_len": int(g["inp"]), "bootstrap_queue_s": bq, "queue_s": q, "forward_s": f, "start_s": float(g["start"]),
+        # speed is printed with 2 decimals (req_time_stats.py:970-975): the restored latency lies in [total/(speed+0.005), total/(speed-0.005)]
+        lat_lo = (mb / 1024.0) / (sp + SPEED_HALF_ULP) if sp > 0 else None
+        lat_hi = (mb / 1024.0) / (sp - SPEED_HALF_ULP) if sp > SPEED_HALF_ULP else None
+        out[int(g["room"])] = {"bootstrap_entry_s": float(g["start"]), "wait_entry_s": float(g["start"]) + bq, "forward_entry_s": float(g["start"]) + bq + q,
+                               "poll_s": comp, "lat_lo_s": lat_lo, "lat_hi_s": lat_hi,
+                               "input_len": int(g["inp"]), "bootstrap_queue_s": bq, "queue_s": q, "forward_s": f, "start_s": float(g["start"]),
                                "speed_gb_s": sp, "total_mb": mb, "retries": int(g["r"]), "latency_s": lat, "completion_s": comp,
                                "prefill_s": (f - lat) if lat is not None else None,
                                "queue_entry_s": (comp - lat) if lat is not None else None}
     return out
+
+
+def parse_decode_stats(text: str) -> dict:
+    """{bootstrap_room: dict} from the decode server's per-request lines (disaggregation/decode.py:1030 sets wait_queue_entry_time when the receiver polls Success).
+    seen_s = start + prealloc_queue_duration + transfer_duration = the instant the decode scheduler saw Success (req_time_stats.py:975-1013; same node, same
+    CLOCK_MONOTONIC as the prefill server's `start`)."""
+    out = {}
+    for m in _RTS_DEC.finditer(text):
+        g = m.groupdict()
+        pq, td = float(g["pq"]) / 1e3, float(g["td"]) / 1e3
+        out[int(g["room"])] = {"input_len": int(g["inp"]), "start_s": float(g["start"]), "prealloc_s": pq, "transfer_s": td, "seen_s": float(g["start"]) + pq + td}
+    return out
+
+
+def confirm_row(rt: dict | None, dt: dict | None) -> dict | None:
+    """One request, both sides joined.  Returns
+      x_point_s  X_i = decode-seen - transfer-queue entry, entry restored as poll_s - total/1024/speed  (= engine latency - P_i)
+      x_lo_s/x_hi_s  the same over the rounding interval of the printed speed, clipped to [0, seen - forward_entry]
+      p_s        P_i = prefill poll completion - decode-seen (the confirmation delay, exact: both are log sums)
+      lat_s      the engine metric as it stands (poll completion - entry)
+    None when a side is missing or the speed is 0."""
+    if not rt or not dt or rt.get("latency_s") is None:
+        return None
+    seen = dt["seen_s"]
+    p = rt["poll_s"] - seen
+    x = rt["latency_s"] - p
+    cap = seen - rt["forward_entry_s"]
+    lo = rt["lat_lo_s"] - p if rt.get("lat_lo_s") is not None else None
+    hi = rt["lat_hi_s"] - p if rt.get("lat_hi_s") is not None else None
+    lo = max(0.0, lo) if lo is not None else None
+    hi = min(cap, hi) if hi is not None else cap
+    return {"x_point_s": x, "x_lo_s": lo, "x_hi_s": hi, "p_s": p, "lat_s": rt["latency_s"], "seen_s": seen, "entry_s": seen - x}
+
+
+def batch_sizes(rts: list) -> list:
+    """Sizes of the prefill batches the given requests ran in, in forward order: requests of one batch share forward_entry_s (set once per batch)."""
+    fe = sorted(r["forward_entry_s"] for r in rts)
+    out, cur, last = [], 0, None
+    for t in fe:
+        if last is None or t - last <= BATCH_TOL_S:
+            cur += 1
+        else:
+            out.append(cur)
+            cur = 1
+        last = t
+    if cur:
+        out.append(cur)
+    return out
+
+
+BATCH_TOL_S = 0.001
+
+
+def boot_log_facts(prefill_text: str) -> dict:
+    m = _MAXPF.search(prefill_text)
+    hist = {}
+    for g in _PBATCH.finditer(prefill_text):
+        k = (int(g.group(1)), int(g.group(2)))
+        hist[k] = hist.get(k, 0) + 1
+    return {"max_prefill_tokens": int(m.group(1)) if m else None,
+            "prefill_batch_lines": {f"seq{k[0]}_tok{k[1]}": v for k, v in sorted(hist.items())}}
 
 
 # ------------------------------------------------------------------ token curve / windows --------------------------------------------------
@@ -162,17 +241,20 @@ def read_bg(p: Path) -> dict:
 
 # ------------------------------------------------------------------ section S ----------------------------------------------------------
 def s_section(boots: dict) -> dict:
-    """boots: {boot_id: {"meta": {model, path, block}, "events": [...], "rts": {room: ...}}} -> {(model,path,L,n): per-boot lists}."""
+    """boots: {boot_id: {"meta": {model, path, block}, "events": [...], "rts": {room: ...}, "dts": {room: ...}}} -> {(model,path,L,n): per-boot lists}.
+    Only kind=S_rep, phase=meas records enter (warm-up and shape-warm bursts are not read)."""
     cells = {}
     for bid, b in boots.items():
         m = b["meta"]
+        dts = b.get("dts") or {}
         for ev in b["events"]:
             if ev.get("kind") != "S_rep" or ev.get("phase") != "meas":
                 continue
             reqs = []
             for r in ev["requests"]:
-                rt = b["rts"].get(r.get("room"))
-                reqs.append({"i": r["i"], "room": r.get("room"), "rt": rt, "client_pf_s": r.get("prefill_resp_s")})
+                room = r.get("room")
+                rt = b["rts"].get(room)
+                reqs.append({"i": r["i"], "room": room, "rt": rt, "dt": dts.get(room), "cf": confirm_row(rt, dts.get(room)), "client_pf_s": r.get("prefill_resp_s")})
             n_log = sum(1 for r in reqs if r["rt"] and r["rt"]["latency_s"] is not None)
             agg_mean_ms = (ev["kv_xfer_ms"] / ev["kv_xfer_count"]) if ev.get("kv_xfer_count") else None
             log_mean_ms = (1e3 * sum(r["rt"]["latency_s"] for r in reqs if r["rt"] and r["rt"]["latency_s"] is not None) / n_log) if n_log else None
@@ -184,24 +266,64 @@ def s_section(boots: dict) -> dict:
     return cells
 
 
-def s_cell_summary(per_boot: dict, n1_by_boot: dict, n1pf_by_boot: dict | None = None) -> dict:
-    """per_boot {boot: [rep dicts]}; n1_by_boot {boot: median latency_s of the n=1 cell of the same (model, path, L) in that boot}; n1pf_by_boot: the same for prefill_s.
-    Label input (rev0 rule kept): ratio_mean = mean(latency incl. queue wait) / mean(prefill_s) over ALL requests of the boot's cell (ratio of means), then the mean over boots.
-    prefill_s of a request = ITS OWN log line's forward_duration minus its transfer time (xl_analyze.parse_req_time_stats): the forward time of the prefill batch it ran in,
-    so requests batched together share it (k x single-request prefill for k batched requests).  Descriptive next to it: ratio_solo_prefill (same numerator, denominator =
-    the same boot's n=1 prefill median) and rep_ratio_ci (95% cluster bootstrap of the per-rep ratios, resampling reps within boots)."""
+def rep_x(rep: dict) -> dict | None:
+    """Mean X over one burst (rev1 draft v3).  X_i = (decode saw Success) - (prefill transfer-queue entry).
+    Source 1 `metric_sum` (all n requests joined and the metric counted n): mean X = (metric sum / n) - mean P_i.  The metric sum is the engine's own histogram sum (exact,
+      not rounded) = sum of (poll completion - entry); P_i = poll completion - decode-seen is a difference of two log sums (exact to 0.01 ms), so the mean X has no speed rounding.
+    Source 2 `log_rounded` (anything missing): mean of the per-request X_i with the entry restored from the printed (2-decimal) speed; the rounding interval is returned.
+    The per-request X_i never has an exact source (the queue-entry instant is not printed), only the burst mean does."""
+    cfs = [q["cf"] for q in rep["reqs"] if q.get("cf")]
+    if not cfs:
+        return None
+    n = rep["n"]
+    pm = sum(c["p_s"] for c in cfs) / len(cfs)
+    if rep.get("agg_mean_ms") and len(cfs) == n and rep.get("agg_count") == n:
+        x = rep["agg_mean_ms"] / 1e3 - pm
+        return {"x_mean_s": x, "x_lo_s": x, "x_hi_s": x, "source": "metric_sum", "p_mean_s": pm, "n_joined": len(cfs)}
+    los = [c["x_lo_s"] for c in cfs]
+    his = [c["x_hi_s"] for c in cfs]
+    return {"x_mean_s": sum(c["x_point_s"] for c in cfs) / len(cfs), "x_lo_s": (sum(los) / len(los)) if None not in los else None,
+            "x_hi_s": (sum(his) / len(his)) if None not in his else None, "source": "log_rounded", "p_mean_s": pm, "n_joined": len(cfs)}
+
+
+def solo_prefill_s(reps: list) -> float | None:
+    """Denominator P1 of one boot: median over its n=1 (same length) bursts of (transfer-queue entry - forward entry) = forward_duration - engine latency.  A one-request burst
+    has an exact engine latency (metric sum / count 1), so the median has no speed rounding; the printed-speed latency is the fallback."""
+    v = []
+    for r in reps:
+        if r["n"] != 1 or not r["reqs"] or not r["reqs"][0]["rt"]:
+            continue
+        rt = r["reqs"][0]["rt"]
+        lat = (r["agg_mean_ms"] / 1e3) if (r.get("agg_mean_ms") and r.get("agg_count") == 1) else rt.get("latency_s")
+        if lat is not None:
+            v.append(rt["forward_s"] - lat)
+    return st.median(v) if v else None
+
+
+def s_cell_summary(per_boot: dict, n1_by_boot: dict, p1_by_boot: dict | None = None) -> dict:
+    """per_boot {boot: [rep dicts]}; n1_by_boot {boot: median engine latency_s of the n=1 cell of the same (model, path, L)} (descriptive inferred wait);
+    p1_by_boot {boot: P1 = solo_prefill_s}.
+
+    LABEL INPUT (rev1 draft v3): ratio_mean_over_boots = mean over boots of [ mean_X of the boot's cell / P1 of the boot ], where mean_X = mean over the cell's requests of
+    X_i = (decode saw Success) - (prefill transfer-queue entry) (rep_x), P1 = the same boot's n=1 prefill median at the same length.  `ratio_lo/hi_mean_over_boots` = the same over
+    the speed-rounding interval of the printed speed (equal to the point when every rep has the exact metric_sum source).  A boot without P1 or without any X contributes
+    nothing; no boot at all -> None (the label becomes NOT_ADJUDICATED).
+
+    NOT A LABEL INPUT: `engine_metric_as_is` = the old definition kept under its own name: mean(engine latency = prefill poll completion - entry) / mean(per-request
+    forward_duration - latency) (ratio of means over all requests of the boot, then the mean over boots), the engine latency's quantiles, and the same numerator over P1
+    (`ratio_over_p1`).  `confirm_delay_s` = P_i = poll completion - decode-seen per request (descriptive).  `batch_sizes_by_rep` = prefill batch sizes the burst ran in."""
     out = {"boots": {}}
-    all_ratio, all_solo, rep_groups = [], [], []
+    ratios, ratios_lo, ratios_hi, as_is, as_is_p1, rep_groups = [], [], [], [], [], []
     for bid, reps in per_boot.items():
-        lat, pf, wait, mism = [], [], [], []
-        rep_ratios = []
+        lat, pf, wait, mism, cfs, bsz = [], [], [], [], [], []
+        rx = [(r, rep_x(r)) for r in reps]
         for r in reps:
-            rl = [q["rt"]["latency_s"] for q in r["reqs"] if q["rt"] and q["rt"]["latency_s"] is not None]
-            rp = [q["rt"]["prefill_s"] for q in r["reqs"] if q["rt"] and q["rt"]["prefill_s"] is not None]
-            if rl and rp:
-                rep_ratios.append((sum(rl) / len(rl)) / (sum(rp) / len(rp)))
+            rt_ok = [q["rt"] for q in r["reqs"] if q["rt"] and q["rt"]["latency_s"] is not None]
+            bsz.append(batch_sizes([q["rt"] for q in r["reqs"] if q["rt"]]))
             for q in r["reqs"]:
                 rt = q["rt"]
+                if q.get("cf"):
+                    cfs.append(q["cf"])
                 if rt and rt["latency_s"] is not None:
                     lat.append(rt["latency_s"])
                     if rt["prefill_s"] is not None:
@@ -210,37 +332,66 @@ def s_cell_summary(per_boot: dict, n1_by_boot: dict, n1pf_by_boot: dict | None =
                         wait.append(rt["latency_s"] - n1_by_boot[bid])
             if r["agg_mean_ms"] and r["log_mean_ms"]:
                 mism.append(abs(r["log_mean_ms"] / r["agg_mean_ms"] - 1))
-        have = len(lat)
-        want = sum(r["n"] for r in reps)
-        ratio = (sum(lat) / len(lat)) / (sum(pf) / len(pf)) if lat and pf else None
-        out["boots"][bid] = {"n_requests": want, "n_with_log": have, "latency_s": _q(lat), "prefill_s": _q(pf), "ratio_mean": ratio,
-                             "inferred_wait_s": _q(wait), "log_vs_metric_max_rel_diff": max(mism) if mism else None}
+        p1 = (p1_by_boot or {}).get(bid)
+        ok = [(r, x) for r, x in rx if x]
+        wsum = sum(x["n_joined"] for _, x in ok)
+        xm = sum(x["x_mean_s"] * x["n_joined"] for _, x in ok) / wsum if wsum else None
+        xlo = sum(x["x_lo_s"] * x["n_joined"] for _, x in ok) / wsum if wsum and all(x["x_lo_s"] is not None for _, x in ok) else None
+        xhi = sum(x["x_hi_s"] * x["n_joined"] for _, x in ok) / wsum if wsum and all(x["x_hi_s"] is not None for _, x in ok) else None
+        src = {}
+        for _, x in ok:
+            src[x["source"]] = src.get(x["source"], 0) + 1
+        ratio = (xm / p1) if (xm is not None and p1) else None
+        have, want = len(lat), sum(r["n"] for r in reps)
+        eng_ratio = (sum(lat) / len(lat)) / (sum(pf) / len(pf)) if lat and pf else None
+        eng_p1 = (sum(lat) / len(lat)) / p1 if lat and p1 else None
+        out["boots"][bid] = {"n_requests": want, "n_with_log": have, "n_joined": sum(1 for r in reps for q in r["reqs"] if q.get("cf")),
+                             "x_boot_mean_s": xm, "x_rep_sources": src, "p1_s": p1, "ratio": ratio,
+                             "ratio_lo": (xlo / p1) if (xlo is not None and p1) else None, "ratio_hi": (xhi / p1) if (xhi is not None and p1) else None,
+                             "x_point_s": _q([c["x_point_s"] for c in cfs]), "confirm_delay_s": _q([c["p_s"] for c in cfs]),
+                             "confirm_delay_negative": sum(1 for c in cfs if c["p_s"] < -NEG_CONFIRM_TOL_S), "batch_sizes_by_rep": bsz,
+                             "engine_metric_as_is": {"latency_s": _q(lat), "prefill_s": _q(pf), "ratio_mean": eng_ratio, "ratio_over_p1": eng_p1,
+                                                     "inferred_wait_s": _q(wait), "log_vs_metric_max_rel_diff": max(mism) if mism else None}}
         if ratio is not None:
-            all_ratio.append(ratio)
-            solo = (n1pf_by_boot or {}).get(bid)
-            out["boots"][bid]["ratio_solo_prefill"] = (sum(lat) / len(lat)) / solo if solo else None
-            if solo:
-                all_solo.append(out["boots"][bid]["ratio_solo_prefill"])
-        out["boots"][bid]["rep_ratios"] = rep_ratios
-        rep_groups.append(rep_ratios)
-    meds = [v["latency_s"]["median"] for v in out["boots"].values() if v["latency_s"]]
-    out["boot_disagree"] = (max(meds) / min(meds) - 1) > L.BOOT_DISAGREE_FRAC if len(meds) >= 2 and min(meds) > 0 else None
-    out["ratio_mean_over_boots"] = sum(all_ratio) / len(all_ratio) if all_ratio else None
-    out["ratio_solo_prefill_mean_over_boots"] = sum(all_solo) / len(all_solo) if all_solo else None
+            ratios.append(ratio)
+            if out["boots"][bid]["ratio_lo"] is not None:
+                ratios_lo.append(out["boots"][bid]["ratio_lo"])
+            if out["boots"][bid]["ratio_hi"] is not None:
+                ratios_hi.append(out["boots"][bid]["ratio_hi"])
+            rep_groups.append([x["x_mean_s"] / p1 for _, x in ok])
+        if eng_ratio is not None:
+            as_is.append(eng_ratio)
+        if eng_p1 is not None:
+            as_is_p1.append(eng_p1)
+    meds = [v["engine_metric_as_is"]["latency_s"]["median"] for v in out["boots"].values() if v["engine_metric_as_is"]["latency_s"]]
+    xs = [v["x_boot_mean_s"] for v in out["boots"].values() if v["x_boot_mean_s"] is not None]
+    out["boot_disagree"] = (max(xs) / min(xs) - 1) > L.BOOT_DISAGREE_FRAC if len(xs) >= 2 and min(xs) > 0 else None
+    out["engine_metric_boot_disagree"] = (max(meds) / min(meds) - 1) > L.BOOT_DISAGREE_FRAC if len(meds) >= 2 and min(meds) > 0 else None
+    out["ratio_mean_over_boots"] = sum(ratios) / len(ratios) if ratios else None
+    out["ratio_lo_mean_over_boots"] = sum(ratios_lo) / len(ratios_lo) if len(ratios_lo) == len(ratios) and ratios else None
+    out["ratio_hi_mean_over_boots"] = sum(ratios_hi) / len(ratios_hi) if len(ratios_hi) == len(ratios) and ratios else None
+    out["engine_metric_as_is_ratio_mean_over_boots"] = sum(as_is) / len(as_is) if as_is else None
+    out["engine_metric_over_p1_mean_over_boots"] = sum(as_is_p1) / len(as_is_p1) if as_is_p1 else None
     out["rep_ratio_ci"] = boot_ci(rep_groups)
     return out
 
 
-def _q(v: list):
-    if not v:
+def crosses_line(point, lo, hi, lines=(None, None)) -> bool | None:
+    """Descriptive (not a label input): does the speed-rounding interval [lo, hi] of a boot-mean ratio cover a label line?  None = interval unknown (no printed-speed bound).
+    With the exact metric_sum source lo == hi == point and the answer is False unless the point sits on a line."""
+    if point is None:
         return None
-    s = sorted(v)
-    pick = lambda p: s[min(len(s) - 1, int(p * len(s)))]  # noqa: E731
-    return {"n": len(s), "median": st.median(s), "mean": sum(s) / len(s), "p90": pick(0.9), "max": s[-1], "min": s[0]}
+    if lo is None or hi is None:
+        return True
+    a, b = min(lo, point), max(hi, point)
+    return any(a < x <= b for x in (lines[0] if lines[0] is not None else L.S_FOLD_BELOW, lines[1] if lines[1] is not None else L.S_KEEP_FROM))
+
+
+NEG_CONFIRM_TOL_S = 0.040                # P_i is NEGATIVE by up to one decode step when decode polls late (probe: -17 ms Nano, -10 ms a31); below -40 ms (> 2 steps) the two logs disagree on clock or order: counted and shown
 
 
 def s_label(ratio_by_model: dict) -> str:
-    """Registered label at (L=32768, n=8).  ratio_by_model {"nano": r, "a31": r} (mean transfer incl. wait / mean prefill)."""
+    """Registered label at the judging cell (L=4096, n=16).  ratio_by_model {"nano": r, "a31": r} (rev1 draft v3: mean X / P1, see s_cell_summary)."""
     n, a = ratio_by_model.get("nano"), ratio_by_model.get("a31")
     if n is None or a is None:
         return "NOT_ADJUDICATED_missing_cell"
@@ -249,6 +400,14 @@ def s_label(ratio_by_model: dict) -> str:
     if a >= L.S_KEEP_FROM and n < L.S_FOLD_BELOW:
         return "KEEP"
     return "INTERMEDIATE_neither_rule"
+
+
+def _q(v: list):
+    if not v:
+        return None
+    s = sorted(v)
+    pick = lambda p: s[min(len(s) - 1, int(p * len(s)))]  # noqa: E731
+    return {"n": len(s), "median": st.median(s), "mean": sum(s) / len(s), "p90": pick(0.9), "max": s[-1], "min": s[0]}
 
 
 # ------------------------------------------------------------------ section R ----------------------------------------------------------
@@ -274,7 +433,7 @@ def r_event_windows(ev: dict, rt: dict | None) -> dict:
 def r_event_contrasts(w: dict, curves: list, q_lo: float, base_step, seed: int) -> dict:
     """Event and placebo contrasts of one long request, relative to the epoch's quiet baseline.  base_step: a float (constant baseline step) or a callable
     base(lo, hi) -> predicted step over that window (rev1: drift-corrected, see quiet_fit)."""
-    out = {"transfer": None, "join": None, "placebo_transfer": [], "placebo_join": [], "arrival_token_loss_ms": None, "arrival_max_gap_ms": None}
+    out = {"transfer": None, "join": None, "join_extra_ms": None, "placebo_transfer": [], "placebo_join": [], "arrival_token_loss_ms": None, "arrival_max_gap_ms": None}
     bf = base_step if callable(base_step) else (lambda lo, hi: base_step)
     if w["t_q"] is None or base_step is None:
         return out
@@ -305,6 +464,7 @@ def r_event_contrasts(w: dict, curves: list, q_lo: float, base_step, seed: int) 
     if w["t_dec_first"] and w["t_dec_end"]:
         js = window_step(curves, w["t_dec_first"], w["t_dec_end"])
         out["join"] = (js / bf(w["t_dec_first"], w["t_dec_end"]) - 1) if js else None
+        out["join_extra_ms"] = ((js - bf(w["t_dec_first"], w["t_dec_end"])) * 1e3) if js else None     # extra decode step (ms) the background streams pay while the long request is in the batch
         wj = w["t_dec_end"] - w["t_dec_first"]
         out["w_join"] = wj
         for (a, b_) in sham_windows(q_lo, q_hi, wj, L.SHAM_PER_EVENT):
@@ -435,11 +595,48 @@ def r_cell_summary(per_boot_recs: dict, b0_xfer_by_boot: dict) -> dict:
     mde_ms = mde(sdms, loss["n_events"])
     arr = [r["arrival_token_loss_ms"] for recs in per_boot_recs.values() for r in recs if r.get("arrival_token_loss_ms") is not None]
     arg = [r["arrival_max_gap_ms"] for recs in per_boot_recs.values() for r in recs if r.get("arrival_max_gap_ms") is not None]
-    return {"transfer_loss_ms": loss, "transfer_loss_fraction": lossf, "placebo_loss_ms_sd": sdms, "mde_loss_ms": mde_ms,
+    jx = boot_ci([[r["join_extra_ms"] for r in recs if r.get("join_extra_ms") is not None] for recs in per_boot_recs.values()])
+    return {"join_extra_ms": jx, "transfer_loss_ms": loss, "transfer_loss_fraction": lossf, "placebo_loss_ms_sd": sdms, "mde_loss_ms": mde_ms,
             "mde_loss_fraction": (mde_ms / st.median(tms)) if (mde_ms is not None and tms) else None,
             "arrival_token_loss_ms_median": st.median(arr) if arr else None, "arrival_max_gap_ms_median": st.median(arg) if arg else None, "arrival_n": len(arr), "transfer_window_rel_increase": tr, "join_window_rel_increase": jn, "placebo_n": len(plc), "placebo_sd": sd, "mde_transfer": mde(sd, n_tr),
             "placebo_join_n": len(plj), "placebo_join_sd": sdj, "mde_join": mde(sdj, jn["n_events"]), "xfer": xf,
             "window_sources": sorted({r["window_source"] for recs in per_boot_recs.values() for r in recs})}
+
+
+def boot_ci_diff(big: dict, small: dict, seed=1, B=2000) -> dict:
+    """big/small = {boot: [event values]} of the 32k and the 4k arm.  Statistic = mean over boots (that have both arms) of [boot mean(big) - boot mean(small)];
+    cluster bootstrap resamples events within each arm of each boot.  Returns point, lo, hi (95% percentile), n_boots, n_events_big/small."""
+    ids = [b for b in big if big[b] and small.get(b)]
+    if not ids:
+        return {"point": None, "lo": None, "hi": None, "n_boots": 0, "n_events_big": 0, "n_events_small": 0}
+    mean = lambda g: sum(g) / len(g)   # noqa: E731
+    pt = sum(mean(big[b]) - mean(small[b]) for b in ids) / len(ids)
+    rng = random.Random(seed)
+    stats = sorted(sum(mean([rng.choice(big[b]) for _ in big[b]]) - mean([rng.choice(small[b]) for _ in small[b]]) for b in ids) / len(ids) for _ in range(B))
+    return {"point": pt, "lo": stats[int(0.025 * B)], "hi": stats[min(B - 1, int(0.975 * B))], "n_boots": len(ids),
+            "n_events_big": sum(len(big[b]) for b in ids), "n_events_small": sum(len(small[b]) for b in ids)}
+
+
+def join_diff_check(model: str, b: int, recs_big: dict, recs_small: dict, L_big: int = 32768, L_small: int = 4096) -> dict:
+    """Formula check of the cost that persists after a long request has joined the decode batch (rev1 draft v3, NOT a label).  recs_* = {boot: [r_boot records of one (path, b, L)]}.
+    Measured: (extra step ms at L_big) - (extra step ms at L_small), same boot and same b (the cuda-graph padding for b+1 and the 2s state term cancel), and the same in relative terms.
+    Predicted: analytic_terms memory-bound extra traffic per step of one joined request, (2s + k*c)/BW (xl_spec.join_extra_ms_pred), difference = k*(L_big - L_small)/BW.
+    Residual = measured - predicted (point and 95% interval of the measured difference)."""
+    g = lambda recs, key: {bid: [r[key] for r in rs if r.get(key) is not None] for bid, rs in recs.items()}   # noqa: E731
+    ms = boot_ci_diff(g(recs_big, "join_extra_ms"), g(recs_small, "join_extra_ms"))
+    rel = boot_ci_diff(g(recs_big, "join"), g(recs_small, "join"))
+    pred = {"extra_ms_big": L.join_extra_ms_pred(model, L_big), "extra_ms_small": L.join_extra_ms_pred(model, L_small),
+            "diff_ms": L.join_extra_ms_pred(model, L_big) - L.join_extra_ms_pred(model, L_small)}
+    pred["step_ms_model"] = L.step_s(model, b) * 1e3
+    pred["diff_rel_model_step"] = pred["diff_ms"] / pred["step_ms_model"]
+    per_len = {}
+    for tag, recs in (("big", recs_big), ("small", recs_small)):
+        per_len[tag] = {"extra_ms": boot_ci(list(g(recs, "join_extra_ms").values())), "rel": boot_ci(list(g(recs, "join").values()))}
+    res = {"measured_diff_ms": ms, "measured_diff_rel": rel, "predicted": pred, "per_length": per_len,
+           "residual_ms": (ms["point"] - pred["diff_ms"]) if ms["point"] is not None else None,
+           "residual_ms_lo": (ms["lo"] - pred["diff_ms"]) if ms["lo"] is not None else None,
+           "residual_ms_hi": (ms["hi"] - pred["diff_ms"]) if ms["hi"] is not None else None}
+    return res
 
 
 def r_label(sum_by_model: dict) -> str:
@@ -477,6 +674,30 @@ def r_label_detail(sum_by_model: dict) -> dict:
 
 
 # ------------------------------------------------------------------ driver -------------------------------------------------------------
+def load_boot(p: Path, meta: dict) -> dict:
+    """One boot attempt directory (events.jsonl, prefill.log, decode.log, bg/) -> the structures the analysis reads."""
+    ptxt = (p / "prefill.log").read_text(errors="replace") if (p / "prefill.log").exists() else ""
+    dtxt = (p / "decode.log").read_text(errors="replace") if (p / "decode.log").exists() else ""
+    rts, dts = parse_req_time_stats(ptxt), parse_decode_stats(dtxt)
+    return {"meta": meta, "events": read_events(p), "rts": rts, "dts": dts, "n_log_lines": len(rts), "n_decode_lines": len(dts), "facts": boot_log_facts(ptxt), "dir": p}
+
+
+def s_summaries(boots: dict) -> dict:
+    """{ "model|path|L<L>|n<n>": s_cell_summary } for the S bursts of the given loaded boots."""
+    cells = s_section(boots)
+    n1, p1 = {}, {}
+    for (m, pth, L_, n), per_boot in cells.items():
+        if n == 1:
+            n1[(m, pth, L_)] = {bid: st.median([q["rt"]["latency_s"] for r in reps for q in r["reqs"] if q["rt"] and q["rt"]["latency_s"] is not None] or [float("nan")])
+                                for bid, reps in per_boot.items()}
+            p1[(m, pth, L_)] = {bid: solo_prefill_s(reps) for bid, reps in per_boot.items()}
+    out = {}
+    for (m, pth, L_, n), per_boot in sorted(cells.items()):
+        out[f"{m}|{pth}|L{L_}|n{n}"] = s_cell_summary(per_boot, {k: v for k, v in n1.get((m, pth, L_), {}).items() if v == v},
+                                                      {k: v for k, v in p1.get((m, pth, L_), {}).items() if v is not None})
+    return out
+
+
 def analyze(raw: Path) -> dict:
     raw = Path(raw)
     plan = json.loads((raw / "plan.json").read_text())["plan"]
@@ -491,24 +712,15 @@ def analyze(raw: Path) -> dict:
         if b["model"] == "nano" and b["path"] in invalid:
             skipped.append({"boot_id": b["boot_id"], "reason": f"gate INVALID path {b['path']}"})
             continue
-        log = (p / "prefill.log").read_text(errors="replace") if (p / "prefill.log").exists() else ""
-        rts = parse_req_time_stats(log)
-        ev = read_events(p)
-        boots[b["boot_id"]] = {"meta": b, "events": ev, "rts": rts, "n_log_lines": len(rts)}
-        rboot[b["boot_id"]] = r_boot(ev, read_bg(p), rts)
+        lb = load_boot(p, b)
+        boots[b["boot_id"]] = lb
+        rboot[b["boot_id"]] = r_boot(lb["events"], read_bg(p), lb["rts"])
     res = {"plan_sha": L.sha(plan), "skipped_boots": skipped, "per_request_log_lines": {k: v["n_log_lines"] for k, v in boots.items()},
-           "S": {}, "R": {}, "labels": {}}
-    cells = s_section(boots)
-    n1, n1pf = {}, {}
-    for (m, pth, L_, n), per_boot in cells.items():
-        if n == 1:
-            n1[(m, pth, L_)] = {bid: st.median([q["rt"]["latency_s"] for r in reps for q in r["reqs"] if q["rt"] and q["rt"]["latency_s"] is not None] or [float("nan")])
-                                for bid, reps in per_boot.items()}
-            n1pf[(m, pth, L_)] = {bid: st.median([q["rt"]["prefill_s"] for r in reps for q in r["reqs"] if q["rt"] and q["rt"]["prefill_s"] is not None] or [float("nan")])
-                                  for bid, reps in per_boot.items()}
-    for (m, pth, L_, n), per_boot in sorted(cells.items()):
-        res["S"][f"{m}|{pth}|L{L_}|n{n}"] = s_cell_summary(per_boot, {k: v for k, v in n1.get((m, pth, L_), {}).items() if v == v},
-                                                          {k: v for k, v in n1pf.get((m, pth, L_), {}).items() if v == v})
+           "decode_log_lines": {k: v["n_decode_lines"] for k, v in boots.items()},
+           "boot_facts": {k: v["facts"] for k, v in boots.items()},
+           "max_prefill_tokens_mismatch": sorted(k for k, v in boots.items() if v["facts"]["max_prefill_tokens"] != L.MAX_PREFILL_TOKENS),
+           "S": {}, "R": {}, "JOIN_CHECK": {}, "labels": {}}
+    res["S"] = s_summaries(boots)
     rc = {}
     for bid, recs in rboot.items():
         m = boots[bid]["meta"]
@@ -517,6 +729,9 @@ def analyze(raw: Path) -> dict:
     for (m, pth, b, L_), per_boot in sorted(rc.items()):
         b0 = {bid: st.median([r["xfer_ms"] for r in rc.get((m, pth, 0, L_), {}).get(bid, []) if r.get("xfer_ms") is not None] or [float("nan")]) for bid in per_boot}
         res["R"][f"{m}|{pth}|b{b}|L{L_}"] = r_cell_summary(per_boot, {k: v for k, v in b0.items() if v == v})
+    for (m, pth, b, L_), per_boot in sorted(rc.items()):
+        if b > 0 and L_ == max(L.R_LENGTHS) and (m, pth, b, min(L.R_LENGTHS)) in rc:
+            res["JOIN_CHECK"][f"{m}|{pth}|b{b}"] = join_diff_check(m, b, per_boot, rc[(m, pth, b, min(L.R_LENGTHS))], max(L.R_LENGTHS), min(L.R_LENGTHS))
     res["label_detail"] = {}
     for pth in L.PATHS:
         if pth in invalid:
@@ -533,7 +748,11 @@ def analyze(raw: Path) -> dict:
             return out
         res["labels"][f"S|{pth}"] = s_label(ratios_at(L.S_CRIT_CELL))
         res["label_detail"][f"S|{pth}"] = {m: {k: (res["S"].get(f"{m}|{pth}|L{L.S_CRIT_CELL[0]}|n{L.S_CRIT_CELL[1]}") or {}).get(k)
-                                              for k in ("ratio_mean_over_boots", "ratio_solo_prefill_mean_over_boots", "rep_ratio_ci")} for m in L.MODELS}
+                                              for k in ("ratio_mean_over_boots", "ratio_lo_mean_over_boots", "ratio_hi_mean_over_boots", "rep_ratio_ci",
+                                                        "engine_metric_as_is_ratio_mean_over_boots", "engine_metric_over_p1_mean_over_boots")} for m in L.MODELS}
+        for m in L.MODELS:
+            c = res["S"].get(f"{m}|{pth}|L{L.S_CRIT_CELL[0]}|n{L.S_CRIT_CELL[1]}") or {}
+            res["label_detail"][f"S|{pth}"][m]["rounding_interval_crosses_line"] = crosses_line(c.get("ratio_mean_over_boots"), c.get("ratio_lo_mean_over_boots"), c.get("ratio_hi_mean_over_boots"))
         for (L_, n_) in L.S_REF_CELLS:                                   # reference labels (not the registered cell)
             res["labels"][f"S_ref{L_}x{n_}|{pth}"] = s_label(ratios_at((L_, n_)))
         cell = {m: res["R"].get(f"{m}|{pth}|b16|L32768") for m in L.MODELS}

@@ -188,6 +188,32 @@ class QuietIntervalTest(unittest.TestCase):
         self.assertLess(L.time_model()["runner_total_min"], 111.9)           # rev0 runner estimate (PREREG rev0 sec 13)
         self.assertEqual(L.K_EVENTS, 5)
 
+    def test_v3_expected_ratio_with_x_over_solo_prefill(self):
+        """Model (not a measurement) of the draft-v3 ratio: X = model transfer incl. FIFO wait, P1 = solo prefill, plus the decode-side confirmation lateness (0..1 step)."""
+        e = L.s_expect_x("nano", "tcp", 4096, 16)
+        self.assertAlmostEqual(e["ratio"], 0.405 / 0.454, delta=0.01)
+        self.assertAlmostEqual(e["p1_s"], L.XS.prefill_s("nano", 4096))
+        self.assertGreater(e["ratio_plus_one_step"], e["ratio_plus_half_step"])
+        self.assertGreater(e["ratio_plus_half_step"], e["ratio"])
+        self.assertAlmostEqual(e["p_max_s"], 4 * e["p1_s"])                        # one batch forward = 4 x 4k
+        old = L.s_expect("nano", "tcp", 4096, 16)
+        self.assertLess(old["ratio"], e["ratio"])                                  # the old denominator (k x solo) is 4x larger
+        # NVLink: the transfer itself is far below the fold line; the detection limit (one decode step) moves a31 NVLink toward it
+        self.assertLess(L.s_expect_x("nano", "nvlink", 4096, 16)["ratio_plus_one_step"], L.S_FOLD_BELOW)
+        self.assertGreater(L.s_expect_x("a31", "nvlink", 4096, 16)["ratio_plus_one_step"], 0.15)
+        self.assertGreater(L.s_expect_x("a31", "tcp", 4096, 16)["ratio"], L.S_KEEP_FROM)
+
+    def test_v3_join_prediction_uses_the_fixed_formula_set(self):
+        for m, v32, v4 in (("nano", 0.404, 0.174), ("a31", 2.041, 0.255)):
+            self.assertAlmostEqual(L.join_extra_ms_pred(m, 32768), v32, places=3)
+            self.assertAlmostEqual(L.join_extra_ms_pred(m, 4096), v4, places=3)
+        self.assertEqual(L.HBM_BYTES_PER_S, 2.039e12)                               # ANALYTIC_COST_FORMULAS.md BW
+
+    def test_v3_time_budget_unchanged_by_the_new_definition(self):
+        """The new definition reads logs the Job already writes (decode.log) -> no new request, no longer run."""
+        self.assertEqual(L.time_model()["runner_total_min"], 102.4)
+        self.assertEqual(L.HARD_CAP_MIN, 134)
+
 
 if __name__ == "__main__":
     unittest.main()
