@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MLQ 필요성·선행 연구·적용성 검토</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:1100px;margin:2em auto;line-height:1.6;padding:0 16px;color:#222;background:#fff}
+table{border-collapse:collapse;width:100%;font-size:.9em}td,th{border:1px solid #aaa;padding:4px 8px;vertical-align:top;text-align:left}
+th{background:#eee}.warn{background:#fff3cd;border:1px solid #e0c060;padding:8px 12px}.scroll{overflow-x:auto}
+code{background:#f3f3f3;padding:0 3px}
+</style></head><body>
+<h1>Multi-Level Queue: 필요성·선행 연구·적용성 검토 (2026-11-22)</h1>
+<div class="warn">조사 메모. venue-strategist의 조사 결과를 메인 세션이 옮겨 적었다. 정본 미반영. 새 측정 0.
+근거 등급: [측정] 감사된 측정 · [프로브] Workspace 참고값(인용 불가) · [모형] 식·모형 계산(미감사·인용 불가) · [코드] 코드 확인.
+선행 연구의 "확인" 열은 조사자가 1차 출처에서 본 범위이고, 메인 세션이 다시 확인하지는 않았다. "초록"은 초록만 본 것이다.</div>
+
+<h2>1. 판정 요약</h2>
+<ul>
+<li>우리 구조에서 실제로 남는 문제는 하나다. 겸용 GPU(PD-mux)는 이미 돌고 있는 긴 prefill을 끊을 수 없어(chunked prefill 비양립, prefill 선점 없음 [코드]) 짧은 요청이 그 뒤에 막힌다. 큐 순서를 바꿔서는 없어지지 않고, 긴 요청을 다른 자원으로 보내야 없어진다.</li>
+<li>그 해법은 "길이 등급별 자원으로 보내기"이지 OS적 의미의 MLQ/MLFQ(등급 간 우선순위·강등·승급·선점)가 아니다. prefill 시간은 입력 길이로 거의 정확히 알 수 있어(9 ms + 0.111 ms/토큰) 강등이 필요 없고, 엔진에 prefill 선점이 없다. MLQ라는 이름을 붙이면 대부분 이름만 붙이는 것이 된다.</li>
+<li>가장 가까운 선행은 MLFQ(FastServe)가 아니라 NVIDIA Dynamo의 conditional disaggregation(길이 문턱 + prefill 큐 문턱 폴백)이고, CascadeInfer·LAPS·TaiChi도 길이·역할 등급 배치를 이미 했다.</li>
+<li>hybrid가 달라지는 곳은 정책의 구조가 아니라 매개변수다: 긴 요청이 decode 배치에 합류할 때의 step 증가, 요청당 상태 크기, pool에 들어가는 동시 수.</li>
+<li>시험 가능한 차별점 후보: "hybrid에서는 받는 쪽 decode 상태를 보지 않는 고정 길이 규칙으로 충분하고, 같은 골격의 attention형에서는 상태를 보는 입장 제어가 필요하다." 측정 0.</li>
+<li>권고: MLQ를 기여 이름으로 쓰지 않는다. 정책은 "2등급 길이 배치(비선점) ± 받는 쪽 상태를 보는 입장"으로 서술한다.</li>
+</ul>
+
+<h2>2. 필요성 — 문제별</h2>
+<table>
+<tr><th>문제</th><th>우리 자료로 실재하는가</th><th>더 단순한 것으로 풀리는가</th><th>판정</th></tr>
+<tr><td>긴 prefill이 짧은 요청을 막음</td>
+<td>[모형] GPU 1장 선착순: 막힘 비율 부하율 0.3에서 0.089, 0.5에서 0.260, 0.7에서 0.473. 무작위 배치는 GPU를 늘려도 그대로(0.5: 2장 0.311, 4장 0.333). 민감도: trace timestamp 묶음(3 s 해상도)을 펼치지 않으면 0.612.</td>
+<td>남은 작업이 가장 적은 GPU로 보내기만 해도 0.5에서 2장 0.139, 4장 0.062, 8장 0.017. 긴 요청 전용 GPU는 막힘 0이지만 긴 요청(≥16k)이 작업량의 62.5%라 2장 구성과 4장·부하율 0.3에서만 과부하가 아니다.</td>
+<td>문제는 있다. 큐 등급이 아니라 길이 기반 자원 분리 + 최소 작업 배치로 푸는 문제.</td></tr>
+<tr><td>decode 토큰 간격을 지키며 prefill을 받는 입장 제어</td>
+<td>[측정, 정본] 단일 GPU 동적 제어는 best static을 못 넘었다(entanglement). [프로브] 32k 요청 합류 시 step 증가: hybrid 약 +2–3%, attention형 약 +20%. [프로브] 요청 접수 본문 검증이 약 1.25 ms/1k 토큰 동안 모든 스트림을 멈춤(조성 무관, 큐 정책으로 못 품).</td>
+<td>겸용 GPU당 "동시 decode 수 상한 + 합류 문맥 합 상한" 같은 단순 문턱.</td>
+<td>실재. hybrid에서는 이 제어가 거의 발화하지 않을 것으로 예측 — 이 비대칭이 차별점 후보.</td></tr>
+<tr><td>GPU 사이 배치</td>
+<td>[모형] Mooncake trace의 prefill 작업량 GPU 4.57장 분량, decode 약 1장. 전부 겸용 8.77장 대 전부 전용 6.54장(+decode). [측정] 노드 안 NVLink 전달은 prefill의 1% 미만(a31 32k 이상·Nano 8k 이상).</td>
+<td>문턱 1개 + pool 비율 + 과부하 폴백.</td>
+<td>실재. 구조는 Dynamo가 이미 갖고 있다.</td></tr>
+</table>
+
+<h2>3. 선행 연구</h2>
+<div class="scroll"><table>
+<tr><th>연구</th><th>큐·등급 기준</th><th>이동 규칙</th><th>선점·상태 처리</th><th>범위</th><th>확인</th></tr>
+<tr><td>FastServe (Wu 외, arXiv 2305.05920, NSDI'26 prepub)</td><td>MLFQ. 진입 큐를 첫 iteration(prefill) 시간으로 정함(skip-join)</td><td>quantum 소진 시 강등, 굶김 시 승급</td><td>출력 토큰 단위 선점(prefill은 중단 안 함), KV를 host로 내림. KV 크기 식에 고정 상태 항 없음</td><td>한 모델 인스턴스(1·4·16 GPU)</td><td>본문</td></tr>
+<tr><td>Llumnix (Sun 외, arXiv 2406.03243, OSDI'24)</td><td>우선순위 2등급</td><td>인스턴스 간 live migration</td><td>decode 중 KV 다단계 복사, 멈춤 20–30 ms로 길이와 거의 무관</td><td>다중 인스턴스</td><td>본문</td></tr>
+<tr><td>NVIDIA Dynamo conditional disaggregation (공식 문서 v0.8.1)</td><td>prefill 길이 &gt; 문턱 그리고 prefill 큐의 원격 요청 수 &lt; 문턱이면 원격 prefill</td><td>큐 문턱으로 로컬 폴백(decode 엔진에서 chunked prefill)</td><td>—</td><td>다중 워커</td><td>문서</td></tr>
+<tr><td>Kairos (Arun 외, arXiv 2607.02043)</td><td>요청별로 prefill 노드와 각 decode 노드의 TTFT를 추정</td><td>decode 노드로 넘김(현장 chunked prefill)</td><td>선점 미논의</td><td>2P2D</td><td>본문 — "Static policies are not ideal for deflection decisions": 길이 규칙(2048)이 받는 쪽 decode 상태와 무관하게 과잉으로 보내 TBT 위반</td></tr>
+<tr><td>TaiChi (Wang 외, arXiv 2508.01989)</td><td>P-heavy / D-heavy 인스턴스, 고정 길이 문턱 없음</td><td>TTFT 추정 배치, HBM 95% 초과 시 긴 출력 요청 이동</td><td>이동 비용 모형 없음</td><td>8× A100</td><td>본문</td></tr>
+<tr><td>PrfaaS (Qin 외, arXiv 2604.15039)</td><td>증분 길이 &gt; 문턱(19.4K)이면 원격 prefill 클러스터</td><td>문턱은 처리량 모형 격자 탐색</td><td>—</td><td>클러스터 간, hybrid 모델</td><td>본문</td></tr>
+<tr><td>CascadeInfer (Yuan 외, arXiv 2512.19179)</td><td>인스턴스를 길이 범위 그룹으로 분할</td><td>그룹 간 흐름·재균형</td><td>미확인</td><td>다중 인스턴스</td><td>초록</td></tr>
+<tr><td>LAPS (She 외, arXiv 2601.11589)</td><td>긴 / 짧은 prefill 이중 큐, SGLang 위</td><td>시간 분리 또는 인스턴스 간 공간 분리</td><td>—</td><td>단일·다중</td><td>초록</td></tr>
+<tr><td>FlowPrefill (Hsieh 외, arXiv 2602.16603)</td><td>우선순위</td><td>이벤트 구동</td><td>operator 단위 prefill 선점</td><td>미기술</td><td>초록</td></tr>
+<tr><td>PecSched (Zhang·Shen, arXiv 2409.15104)</td><td>긴 입력 대 짧은 입력</td><td>짧은 요청을 위해 긴 요청 선점</td><td>초록 수준</td><td>클러스터</td><td>초록</td></tr>
+<tr><td>Andes (arXiv 2404.16283) · VTC (2401.00588, OSDI'24) · QLM (2407.00047, SoCC'24)</td><td>QoE 이득 / 클라이언트별 토큰 카운터 / 대기시간 추정 단일 큐</td><td>—</td><td>—</td><td>단일 / 단일 / 다중</td><td>초록</td></tr>
+<tr><td>SSJF (2404.08509) · Learning to Rank (2408.15792, NeurIPS'24) · TRAIL (2410.01035)</td><td>출력 길이·잔여 길이 예측으로 SJF/SRPT 근사</td><td>—</td><td>TRAIL: 초기에만 선점 허용</td><td>단일</td><td>초록</td></tr>
+<tr><td>SLOs-Serve (2504.08784) · Niyama (2503.22562) · JITServe (2504.20068) · ProServe (2512.12928)</td><td>SLO·QoS 등급</td><td>과부하 시 강등 등</td><td>—</td><td>일부 다중</td><td>초록</td></tr>
+<tr><td>semi-PD (2504.19867) · DynaServe (2504.09285) · Arrow (2505.11916) · TetriInfer (2401.11181) · Vesta (2610.14686)</td><td>SM 분할 / 요청 분할점 / 역할 전환 / 2단 스케줄링 / 세션 KV 보유자 분리</td><td>—</td><td>—</td><td>다중</td><td>초록</td></tr>
+</table></div>
+<p>hybrid·SSM 모델의 스케줄링·선점 연구는 이번 검색에서 찾지 못했다(prefix caching 계열만 있음: Marconi 등). "없다"가 아니라 "이번 검색에서 미발견"이다.</p>
+
+<h2>4. 적용안</h2>
+<table>
+<tr><th></th><th>안 A: 2등급 길이 배치 + 과부하 폴백</th><th>안 B: 안 A + 받는 쪽 상태를 보는 입장</th><th>안 C: decode 단계 강등·이동</th></tr>
+<tr><td>내용</td><td>입력 길이 ≥ 문턱이면 prefill 전용 GPU, 아니면 겸용 GPU의 prefill 몫. 수준 안은 선착순(또는 길이순 + 대기 상한). 등급 간 우선순위·선점 없음. 전용 쪽 대기 작업량이 넘치면 겸용으로 폴백.</td><td>겸용 GPU에 넣기 전에 "예측 decode step(a₀ + b₀·b + c₀·Σc) ≤ 토큰 간격 예산"과 "pool 여유 ≥ s + k·L"을 확인. 안 되면 다른 겸용 GPU나 대기.</td><td>경과 토큰 기준 강등, 과부하 GPU에서 다른 GPU로 이동.</td></tr>
+<tr><td>엔진에 있는 것 / 구현할 것</td><td>있음: 선착순 정렬, 토큰 예산, 분리 모드 전달. 구현: 길이 문턱 + 폴백 라우터, 겸용 서버가 자기 prefill과 넘어온 decode를 함께 받는 경로(공개 분리 모드는 decode 전용 서버 가정 — 확인 필요).</td><td>추가 구현: 라우터의 step 예측, 겸용 GPU의 상태 보고(배치 크기, 문맥 합, pool 여유).</td><td>실행 중 요청 이동이 엔진에 없음. 구현 규모 최대.</td></tr>
+<tr><td>hybrid 비용 항이 정하는 것</td><td>문턱은 1차로 pool 간 작업량 균형. 겸용 GPU의 긴 요청 동시 수 상한 = pool ÷ (s + k·L): attention형에서는 겸용 GPU 수를 정할 수 있고 hybrid에서는 거의 안 묶임.</td><td>c₀ 항이 hybrid에서 작아 검사가 거의 발화하지 않을 것으로 예측. A와 B가 hybrid에서는 같고 attention형에서는 다르면 그것이 차별점의 시험.</td><td>이동량 s + k·c. 1,298 토큰 미만에서는 hybrid가 더 큼.</td></tr>
+<tr><td>선행과의 겹침</td><td>Dynamo와 구조가 사실상 같음. LAPS·CascadeInfer와도 겹침.</td><td>Kairos·TaiChi와 겹침. 구분점: SM 분할 겸용 기판, 닫힌 식 기반, 두 모델 대조.</td><td>FastServe·Llumnix.</td></tr>
+<tr><td>평가</td><td>기준선으로는 타당, 제안 정책으로는 기여가 안 됨.</td><td>차별점 가설을 시험하는 최소 형태.</td><td>권고하지 않음.</td></tr>
+</table>
+
+<h2>5. 필요한 서빙 실험(주장하려면)</h2>
+<ul>
+<li>선결: 접수 본문 검증 정지의 처리 또는 공시 · 겸용 서버가 분리 decode를 받는 경로 확인 · 상태 전달 토큰 일치 검사.</li>
+<li>기판: A100 한 노드 2장과 4장. 모델은 Nano와 a31 둘 다.</li>
+<li>arm(같은 Job 안): 무작위, 최소 작업 배치, 안 A, 안 A + 큐 폴백(Dynamo식), 안 B, 가능하면 Kairos/TaiChi식 하나.</li>
+<li>변화 trace, arm당 반복 4회 이상, 기준선 분산 먼저, 3% 미만은 헤드라인 아님. 짧은/긴 요청별 TTFT 분리.</li>
+<li>가장 큰 위험: hybrid에서도 B가 A를 이기거나, 두 모델 모두 최소 작업 배치와 3% 미만 차이 — 그러면 차별점과 정책 기여가 모두 사라지고 특성화만 남는다.</li>
+</ul>
+
+<h2>6. 출처</h2>
+<p>FastServe https://arxiv.org/abs/2305.05920 · Kairos https://arxiv.org/abs/2607.02043 · PrfaaS https://arxiv.org/abs/2604.15039 · Llumnix https://arxiv.org/abs/2406.03243 · TaiChi https://arxiv.org/abs/2508.01989 · Dynamo https://docs.nvidia.com/dynamo/v-0-8-1/design-docs/disaggregated-serving · CascadeInfer https://arxiv.org/abs/2512.19179 · LAPS https://arxiv.org/abs/2601.11589 · FlowPrefill https://arxiv.org/abs/2602.16603 · PecSched https://arxiv.org/abs/2409.15104 · Andes https://arxiv.org/abs/2404.16283 · VTC https://arxiv.org/abs/2401.00588 · QLM https://arxiv.org/abs/2407.00047 · SSJF https://arxiv.org/abs/2404.08509 · Learning to Rank https://arxiv.org/abs/2408.15792 · TRAIL https://arxiv.org/abs/2410.01035 · SLOs-Serve https://arxiv.org/abs/2504.08784 · Niyama https://arxiv.org/abs/2503.22562 · JITServe https://arxiv.org/abs/2504.20068 · ProServe https://arxiv.org/abs/2512.12928 · semi-PD https://arxiv.org/abs/2504.19867 · DynaServe https://arxiv.org/abs/2504.09285 · Arrow https://arxiv.org/abs/2505.11916 · TetriInfer https://arxiv.org/abs/2401.11181 · Vesta https://arxiv.org/abs/2610.14686 · Marconi https://arxiv.org/abs/2411.19379</p>
+<p>우리 자료: <code>workspace/engine-port/results/motivation/reanalysis_2026-11-16/mooncake_blocking/NOTE.txt</code> · <code>workspace/engine-port/results/motivation/reanalysis_2026-11-22/multigpu_sizing/NOTE.txt</code> · <code>COSTMODEL.md</code> CM-4 · <code>reports/cost_model/ANALYTIC_COST_FORMULAS.md</code></p>
+</body></html>
