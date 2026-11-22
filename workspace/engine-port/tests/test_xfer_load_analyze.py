@@ -505,10 +505,19 @@ def bg_chunks(stalls, step=0.010, n=4000, drift=0.0, level=0.0, level_period=2.5
     return out
 
 
+def tok_fields(ids, default_ids, legacy_sha):
+    """Record fields of one long request: legacy (only `out_sha`) when a sha is forced, else the new runner's out_ids / out_sha16 / out_sha."""
+    if legacy_sha is not None:
+        return {"out_sha": legacy_sha}
+    ids = list(default_ids if ids is None else ids)
+    return {"out_ids": ids, "out_sha16": L.XS.ids_sha(ids[:L.PREFIX_N]), "out_sha": L.XS.ids_sha(ids)}
+
+
 def make_raw(root: Path, stall_s=0.03, add_warm=False, add_shape_warm=False, arrival_s=0.0, drift=0.0, path="nvlink", block=0, sha_s="s_ok", sha_r="r_ok",
              sha_r_by_k=None, sha_s_by_rep=None, bad_idx=None, bad_stall=0.0, bad_kind="error", level=0.0, n_events=6, level_period=2.5,
-             xfer_s=0.1, stall_offset=0.0):
-    """bad_idx: event index that is an error / background-death event (bad_kind "error" | "bgdead" | "bgdead_before") carrying `bad_stall` extra seconds inside its window; an
+             xfer_s=0.1, stall_offset=0.0, ids_r_by_k=None, ids_s_by_rep=None, legacy=False):
+    """ids_*_by_* : {k|rep: id list} overrides of the recorded output ids (new runner format: out_ids + out_sha16 + out_sha); sha_* (legacy format: out_sha only) are used when given.
+    bad_idx: event index that is an error / background-death event (bad_kind "error" | "bgdead" | "bgdead_before") carrying `bad_stall` extra seconds inside its window; an
     errored event has no decode end stamp (a failed stream)."""
     plan = L.make_plan()
     (root).mkdir(parents=True, exist_ok=True)
@@ -531,7 +540,7 @@ def make_raw(root: Path, stall_s=0.03, add_warm=False, add_shape_warm=False, arr
         log.append(stats_line(room, start, 2.0, 1.0, f_ms, 10.0, 1024.0 * xfer_s / 0.1))
         events.append({"kind": "R_event", "b": 8, "L": 32768, "k": i, "seq": 10 + i, "room": room, "epoch": 1, "kv_xfer_ms": lat * 1e3, "kv_xfer_count": 1.0,
                        "t_send_ns": int(ts * 1e9), "t_pf_resp_ns": int(t_c * 1e9), "t_dec_first_ns": int((t_c + 0.05) * 1e9), "t_dec_end_ns": int((t_c + 1.0) * 1e9),
-                       "error": None, "bg_alive_before": True, "bg_alive_after": True, "out_sha": (sha_r_by_k or {}).get(i, sha_r)})
+                       "error": None, "bg_alive_before": True, "bg_alive_after": True, **tok_fields((ids_r_by_k or {}).get(i), list(range(128)), (sha_r_by_k or {}).get(i, sha_r) if (legacy or sha_r_by_k or sha_r != "r_ok") else None)})
         if i == bad_idx:
             e = events[-1]
             if bad_kind == "error":
@@ -553,7 +562,7 @@ def make_raw(root: Path, stall_s=0.03, add_warm=False, add_shape_warm=False, arr
         dstart = T0 + 100 + i + 0.001
         dlog.append(dec_line(room, dstart, 2.0, ((entry + 0.02) - dstart - 0.002) * 1e3))
         events.append({"kind": "S_rep", "phase": "meas", "L": 4096, "n": 1, "rep": i, "kv_xfer_ms": 100.0, "kv_xfer_count": 1.0, "xfer_buckets": {},
-                       "requests": [{"i": 0, "room": room, "prefill_resp_s": 0.5, "out_sha": (sha_s_by_rep or {}).get(i, sha_s)}]})
+                       "requests": [{"i": 0, "room": room, "prefill_resp_s": 0.5, **tok_fields((ids_s_by_rep or {}).get(i), list(range(16)), (sha_s_by_rep or {}).get(i, sha_s) if (legacy or sha_s_by_rep or sha_s != "s_ok") else None)}]})
     (bd / "events.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n")
     (bd / "prefill.log").write_text("\n".join(log) + "\n")
     (bd / "decode.log").write_text("\n".join(dlog) + "\n")
@@ -671,6 +680,20 @@ def two_boots(root: Path, **kw_by_path):
     return ids
 
 
+def first16_bad():
+    """128 ids that differ from the default (0..127) at token 7 (inside the first 16)."""
+    ids = list(range(128))
+    ids[7] = 999
+    return ids
+
+
+def late_only_bad(at=40):
+    """128 ids identical to the default over the first 16 tokens and different from token `at` on."""
+    ids = list(range(128))
+    ids[at] = 999
+    return ids
+
+
 class TokenCrossCheckTest(unittest.TestCase):
     """audit B1: Nano output hashes of the same prompt must agree across the Nano boots; a disagreeing request leaves the analysis input and a judging-cell mismatch makes the
     label UNRESOLVED.  S = all 16 tokens; R = the whole 128-token output (the runner records no first-16 hash); background requests are not compared."""
@@ -688,9 +711,10 @@ class TokenCrossCheckTest(unittest.TestCase):
         self.assertEqual(tk["checked_groups"], {"S": 2, "R": 6})
         self.assertEqual(r["R"]["nano|nvlink|b8|L32768"]["token_mismatch_events"], 0)
         self.assertIn("first-16", tk["hash_scope"]["R"])
+        self.assertEqual(tk["legacy_records_without_ids"], 0)
 
     def test_S_mismatch_drops_the_request_in_every_boot_and_is_counted_per_path(self):
-        ids, r = self.run_two(tcp={"sha_s_by_rep": {1: "s_other"}})
+        ids, r = self.run_two(tcp={"ids_s_by_rep": {1: [0, 1, 2, 99] + list(range(4, 16))}})
         tk = r["token_check"]
         self.assertEqual(len(tk["mismatch_groups"]), 1)
         self.assertEqual(tk["mismatch_groups"][0]["key"], [4096, 1, 1, 0])
@@ -700,12 +724,95 @@ class TokenCrossCheckTest(unittest.TestCase):
             self.assertEqual(b["n_joined"], 1)                                    # the mismatching rep is gone from the input (2 reps -> 1)
 
     def test_R_mismatch_marks_the_event_and_removes_its_contrast(self):
-        _, r = self.run_two(nvlink={"sha_r_by_k": {2: "r_other"}})
+        _, r = self.run_two(nvlink={"ids_r_by_k": {2: first16_bad()}})
         for path in ("nvlink", "tcp"):
             c = r["R"][f"nano|{path}|b8|L32768"]
             self.assertEqual(c["token_mismatch_events"], 1)
             self.assertEqual(c["transfer_window_rel_increase"]["n_events"], 5)
         self.assertEqual(r["token_check"]["R_by_path_b_L"], {"nvlink|b8|L32768": 1, "tcp|b8|L32768": 1})
+
+    def test_R_late_only_difference_is_not_excluded_and_reports_the_first_differing_index(self):
+        """rev1 v7 rule: agreement over the first 16 tokens + a difference at token 40 -> the event stays in the input; the pair report shows the count and the index."""
+        ids, r = self.run_two(nvlink={"ids_r_by_k": {2: late_only_bad(40), 4: late_only_bad(100)}})
+        tk = r["token_check"]
+        self.assertEqual(tk["mismatch_groups"], [])
+        self.assertEqual(tk["n_excluded_requests"], 0)
+        for path in ("nvlink", "tcp"):
+            self.assertEqual(r["R"][f"nano|{path}|b8|L32768"]["token_mismatch_events"], 0)
+            self.assertEqual(r["R"][f"nano|{path}|b8|L32768"]["transfer_window_rel_increase"]["n_events"], 6)
+        pair = tk["full_output_by_boot_pair_and_cell"][f"{min(ids.values())}|{max(ids.values())}"]["R|b8|L32768"]
+        self.assertEqual((pair["compared"], pair["prefix16_mismatch"], pair["late_only_mismatch"]), (6, 0, 2))
+        self.assertEqual(pair["first_diff_index"], [40, 100])
+        self.assertEqual(tk["late_only_mismatch_pairs_by_cell"]["R|b8|L32768"], 2)
+        self.assertEqual(r["labels"]["R|nvlink"].startswith("UNRESOLVED_token_mismatch"), False)
+
+    def test_R_first16_difference_is_excluded_and_reports_its_index(self):
+        ids, r = self.run_two(nvlink={"ids_r_by_k": {2: first16_bad()}})
+        tk = r["token_check"]
+        self.assertEqual(len(tk["mismatch_groups"]), 1)
+        self.assertEqual(list(tk["mismatch_groups"][0]["first_diff_index"].values()), [7])
+        pair = next(iter(tk["full_output_by_boot_pair_and_cell"].values()))["R|b8|L32768"]
+        self.assertEqual((pair["prefix16_mismatch"], pair["late_only_mismatch"], pair["first_diff_index"]), (1, 0, [7]))
+
+    def test_first_diff_index(self):
+        self.assertEqual(A.first_diff_index([1, 2, 3], [1, 2, 3]), None)
+        self.assertEqual(A.first_diff_index([1, 2, 3], [1, 9, 3]), 1)
+        self.assertEqual(A.first_diff_index([5, 2], [1, 2]), 0)
+        self.assertEqual(A.first_diff_index([1, 2], [1, 2, 3]), 2)
+
+    def test_token_15_vs_16_boundary(self):
+        """token index 15 is the last blocking one; index 16 is descriptive only."""
+        a = list(range(128))
+        b15, b16 = list(a), list(a)
+        b15[15], b16[16] = 999, 999
+        self.assertNotEqual(A.tok_view({"out_ids": a})["p16"], A.tok_view({"out_ids": b15})["p16"])
+        self.assertEqual(A.tok_view({"out_ids": a})["p16"], A.tok_view({"out_ids": b16})["p16"])
+        self.assertNotEqual(A.tok_view({"out_ids": a})["full"], A.tok_view({"out_ids": b16})["full"])
+
+    def test_legacy_records_use_the_whole_hash_and_are_counted(self):
+        _, r = self.run_two(nvlink={"sha_r_by_k": {2: "r_other"}}, tcp={"legacy": True})                # no out_ids: out_sha is the strict (whole-output) comparison, flagged
+        self.assertEqual(r["token_check"]["R_by_path_b_L"], {"nvlink|b8|L32768": 1, "tcp|b8|L32768": 1})
+        self.assertGreater(r["token_check"]["legacy_records_without_ids"], 0)
+
+    def test_mutation_a_whole_hash_rule_would_exclude_the_late_only_event(self):
+        """Reverted rule (p16 := whole-output hash) must fail the late-only test above: with that mutation the late-only event IS excluded."""
+        real = A.tok_view
+
+        def whole(rec):
+            v = real(rec)
+            return dict(v, p16=v["full"]) if v else v
+        with mock.patch.object(A, "tok_view", whole):
+            _, r = self.run_two(nvlink={"ids_r_by_k": {2: late_only_bad(40)}})
+        self.assertEqual(len(r["token_check"]["mismatch_groups"]), 1)             # excluded under the reverted rule, not under the registered one
+
+    def test_mutation_a_prefix_rule_that_ignores_first16_would_not_flag_it(self):
+        """Reverted rule (p16 := a constant, i.e. nothing blocks) must fail the first-16 test: the early divergence would go undetected."""
+        real = A.tok_view
+        with mock.patch.object(A, "tok_view", lambda rec: dict(real(rec), p16="x")):
+            _, r = self.run_two(nvlink={"ids_r_by_k": {2: first16_bad()}})
+        self.assertEqual(r["token_check"]["mismatch_groups"], [])
+
+    def test_judging_cell_R_label_input_counts_first16_differences_only(self):
+        """The judging cell's token_mismatch input (analyze -> r_label) is 1 for a first-16 difference and 0 for a late-only one; the registered cell is moved to the fixture's b=8."""
+        def run(ids_by_k):
+            got = []
+            real = A.r_label
+
+            def spy(cell, tokmm=0):
+                got.append(tokmm)
+                return real(cell, tokmm)
+            with tempfile.TemporaryDirectory() as t:
+                two_boots(Path(t), nvlink={"ids_r_by_k": ids_by_k})
+                with mock.patch.object(L, "B_LIST", (8,)), mock.patch.object(L, "MODELS", ("nano",)), mock.patch.object(A, "r_label", spy), mock.patch.object(A, "r_label_detail", lambda c: {}), \
+                        mock.patch.object(A, "r_cell_summary", lambda *a, **k: {"transfer_loss_fraction": {"point": 0.05, "lo": 0.04, "hi": 0.06}, "mde_loss_fraction": 0.01}):
+                    r = A.analyze(Path(t))
+            return got, r["labels"]
+        got, lab = run({2: first16_bad()})
+        self.assertEqual(got, [1, 1])
+        self.assertTrue(lab["R|nvlink"].startswith("UNRESOLVED_token_mismatch"), lab)
+        got, lab = run({2: late_only_bad()})
+        self.assertEqual(got, [0, 0])
+        self.assertFalse(lab["R|nvlink"].startswith("UNRESOLVED_token_mismatch"), lab)
 
     def test_errored_requests_are_not_compared(self):
         with tempfile.TemporaryDirectory() as t:
@@ -749,7 +856,7 @@ class TokenCrossCheckTest(unittest.TestCase):
                 p = Path(t) / "boots" / f"{ids[path]}.attempt0" / "events.jsonl"
                 with p.open("a") as fh:
                     fh.write(json.dumps({"kind": "S_rep", "phase": "meas", "L": 4096, "n": 16, "rep": 0, "kv_xfer_ms": 0.0, "kv_xfer_count": 0.0, "xfer_buckets": {},
-                                         "requests": [{"i": i, "room": 5000 + i, "out_sha": ("s_bad" if (path == "tcp" and i == 5) else "s_ok")} for i in range(16)]}) + "\n")
+                                         "requests": [{"i": i, "room": 5000 + i, **tok_fields(([0, 1, 2, 99] + list(range(4, 16))) if (path == "tcp" and i == 5) else None, list(range(16)), None)} for i in range(16)]}) + "\n")
             with mock.patch.object(A, "s_summaries", fake):
                 r = A.analyze(Path(t))
                 self.assertTrue(r["labels"]["S|tcp"].startswith("UNRESOLVED_token_mismatch"), r["labels"]["S|tcp"])

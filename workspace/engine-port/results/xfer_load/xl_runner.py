@@ -165,7 +165,9 @@ def dual_send(ctx, ids, out_tokens, room, keep_last=True, sink=None) -> dict:
     last = d["last"]
     if last is not None:
         ids_out = last.get("output_ids", [])
-        res.update({"out_tokens": len(ids_out), "out_sha": XS.ids_sha(ids_out)})
+        # rev1 v7: the ids of the long requests are kept (S 16, R 128; `last` is the stream's final chunk, parsed once AFTER the stream ended -- stream_ts), plus the
+        # hash of the first PREFIX_N tokens (the label-blocking comparison, xl_analyze.token_cross_check); `out_sha` (whole output) stays.  Background streams (keep_last False) keep none.
+        res.update({"out_tokens": len(ids_out), "out_sha": XS.ids_sha(ids_out), "out_sha16": XS.ids_sha(ids_out[:L.PREFIX_N]), "out_ids": list(ids_out)})
     return res
 
 

@@ -68,6 +68,7 @@ ABORT_TIMEOUT_S = 25.0                             # after POST /abort_request, 
 
 # ---- S: sending-side load -------------------------------------------------------------------------------------------
 OUT_S = XS.OUT_TOKENS                              # 16
+PREFIX_N = 16                                      # rev1 v7: tokens of the label-blocking output comparison (S: all 16; R: the first 16 of its OUT_LONG)
 S_CELLS = ((4096, 1), (4096, 4), (4096, 16), (32768, 1), (32768, 4), (32768, 8))
 S_EXTRA_NANO = ((32768, 16),)                      # a31 cannot hold 16 x 32k (memory, see s_memory)
 S_REPS = {1: 5, 4: 3, 8: 2, 16: 2}

@@ -169,6 +169,34 @@ class ClientTest(Base):
         self.assertLessEqual(r["t_send_ns"], r["t_pf_resp_ns"])
         self.assertLess(r["t_dec_first_ns"], r["t_dec_end_ns"])
 
+    def test_dual_send_records_the_ids_and_the_first_16_hash(self):
+        r = R.dual_send(self.ctx, [1] * 10, 20, 13)
+        self.assertEqual(r["out_tokens"], 20)
+        self.assertEqual(len(r["out_ids"]), 20)
+        self.assertEqual(r["out_sha"], XS.ids_sha(r["out_ids"]))
+        self.assertEqual(r["out_sha16"], XS.ids_sha(r["out_ids"][:16]))
+        r2 = R.dual_send(self.ctx, [1] * 10, 12, 14)                          # shorter than 16: the prefix hash is the whole output
+        self.assertEqual(r2["out_sha16"], r2["out_sha"])
+        r3 = R.dual_send(self.ctx, [1] * 10, 5, 15, keep_last=False)          # background streams keep nothing
+        self.assertNotIn("out_ids", r3)
+
+    def test_the_final_chunk_is_parsed_once_and_after_the_stream_ended(self):
+        """Arrival stamps are taken in the read loop before any parsing; the only JSON parse of a stream payload happens once, after end_ns is stamped (so adding out_ids to the
+        record cannot move any chunk stamp: it is a list reference + one 16-token hash after the stream)."""
+        calls = []
+        real = json.loads
+
+        def spy(x, *a, **k):
+            if isinstance(x, (bytes, bytearray)) and b"output_ids" in x:
+                calls.append(time.perf_counter_ns())
+            return real(x, *a, **k)
+        with mock.patch.object(R.json, "loads", spy):
+            d = self.ctx.client.stream_ts(self.fake.dp, R.body_for([1, 2, 3], 9, 21))
+        self.assertEqual(len(calls), 1)                                        # 9 chunks, one parse
+        self.assertGreaterEqual(calls[0], d["end_ns"])
+        self.assertGreaterEqual(calls[0], d["chunks"][-1][0])
+        self.assertEqual(len(d["last"]["output_ids"]), 9)
+
     def test_hist_buckets_and_delta(self):
         m0 = R.scrape(self.ctx)
         R.dual_send(self.ctx, [1] * 10, 2, 12)

@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import bisect
 import gzip
+import itertools
 import json
 import math
 import os
@@ -241,58 +242,112 @@ def read_bg(p: Path) -> dict:
     return out
 
 
-# ------------------------------------------------------------------ token cross-check (audit B1) ---------------------------------------------
+# ------------------------------------------------------------------ token cross-check (audit B1; rev1 v7 rule) -----------------------------------
 TOKEN_CHECK_MODEL = "nano"       # the same-weights model: greedy outputs of one prompt must agree across boots and paths (a31 is a dummy-weight variant)
 
 
+def tok_view(rec: dict) -> dict | None:
+    """What a record offers for the comparison: ids (new runner: S 16 / R 128 ids), p16 = the hash that blocks labels, full = whole-output hash.
+    Legacy records (no out_ids / out_sha16; the 2026-11-22 probe raw) have only `out_sha`: it is used as p16 (strict for R: 128 tokens) and flagged `legacy`."""
+    ids = rec.get("out_ids")
+    if ids is not None:
+        ids = list(ids)
+        return {"ids": ids, "p16": L.XS.ids_sha(ids[:L.PREFIX_N]), "full": L.XS.ids_sha(ids), "legacy": False}
+    if rec.get("out_sha16"):
+        return {"ids": None, "p16": rec["out_sha16"], "full": rec.get("out_sha"), "legacy": False}
+    if rec.get("out_sha"):
+        return {"ids": None, "p16": rec["out_sha"], "full": rec["out_sha"], "legacy": True}
+    return None
+
+
+def first_diff_index(a, b):
+    """Index of the first token at which two id lists differ (a length difference counts at the shorter length); None when identical."""
+    for i, (x, y) in enumerate(zip(a, b)):
+        if x != y:
+            return i
+    return None if len(a) == len(b) else min(len(a), len(b))
+
+
 def token_cross_check(boots: dict, model: str = TOKEN_CHECK_MODEL) -> dict:
-    """Compare `out_sha` of the SAME prompt over the given model's boots (2 paths x 2 blocks).  Same prompt = same key:
+    """Compare the output of the SAME prompt over the given model's boots (2 paths x 2 blocks).  Same prompt = same key:
       S : (L, n, rep, i)  -- the 16 output tokens of every request of a measured burst (S_rep, phase meas, no error)
-      R : (b, L, k)       -- the long request of an R_event (no error).  ★ The runner stores only the hash of the WHOLE output (OUT_LONG = 128 tokens, xl_runner.dual_send
-                             `out_sha` over output_ids), not of the first 16: the stream parser keeps token counts only.  So the R comparison is stricter than the
-                             first-16-token comparison (it also sees a divergence late in the 128 tokens, e.g. a batch-composition effect of the decode step).
-    Background requests (128-token input, 4000-token output) have no hash in the records and are not compared.
-    A key whose boots disagree is a TOKEN_MISMATCH group: every request of the group (in every boot that has it) is excluded from the analysis input (it cannot be said
-    which boot is right) and counted.  A key seen in one boot only is not checkable (counted as `singletons`).
-    Returns {groups, excluded: {(boot, room)}, counts: {S: {(path, L, n): k}, R: {(path, b, L): k}}, checked, singletons}."""
+      R : (b, L, k)       -- the long request of an R_event (no error)
+    Rule (rev1 v7): the comparison that BLOCKS is the first PREFIX_N (16) tokens (S: all 16; R: the first 16 of 128).  A missing or stale state shows in the first decode tokens
+    (the previous Job's gate and the audit's repair proposal were first-16 too).  A key whose boots disagree in the first 16 is a TOKEN_MISMATCH group: every request of the group
+    (in every boot that has it) is excluded from the analysis input (it cannot be said which boot is right) and counted.  A key that agrees over the first 16 but not over the whole
+    output (R only) is NOT excluded: it is reported (per boot pair and cell: count and the index of the first differing token).  Background requests have no hash and are not compared.
+    A key seen in one boot only is not checkable (counted as `singletons`).
+    Returns {groups, excluded: {(boot, room)}, counts: {S: {(path, L, n): k}, R: {(path, b, L): k}}, checked, singletons, pairs, legacy_records}.
+    pairs = {(boot_a, boot_b): {"R|b|L" or "S|L|n": {compared, prefix16_mismatch, late_only_mismatch, first_diff_index: [..], first_diff_unknown}}}."""
     seen = {}
+    legacy = 0
     for bid, b in boots.items():
         if b["meta"]["model"] != model:
             continue
         for ev in b["events"]:
             if ev.get("kind") == "S_rep" and ev.get("phase") == "meas":
                 for r in ev.get("requests", []):
-                    if not r.get("error") and r.get("out_sha"):
-                        seen.setdefault(("S", (ev["L"], ev["n"], ev["rep"], r["i"])), {})[bid] = (r.get("room"), r["out_sha"])
-            elif ev.get("kind") == "R_event" and not ev.get("error") and ev.get("out_sha"):
-                seen.setdefault(("R", (ev["b"], ev["L"], ev["k"])), {})[bid] = (ev.get("room"), ev["out_sha"])
+                    v = None if r.get("error") else tok_view(r)
+                    if v:
+                        legacy += v["legacy"]
+                        seen.setdefault(("S", (ev["L"], ev["n"], ev["rep"], r["i"])), {})[bid] = (r.get("room"), v)
+            elif ev.get("kind") == "R_event" and not ev.get("error"):
+                v = tok_view(ev)
+                if v:
+                    legacy += v["legacy"]
+                    seen.setdefault(("R", (ev["b"], ev["L"], ev["k"])), {})[bid] = (ev.get("room"), v)
     groups, excluded = [], set()
     counts = {"S": {}, "R": {}}
     checked = {"S": 0, "R": 0}
     single = {"S": 0, "R": 0}
+    pairs = {}
     for (kind, key), per in sorted(seen.items()):
         if len(per) < 2:
             single[kind] += 1
             continue
         checked[kind] += 1
-        if len({sha for _, sha in per.values()}) == 1:
+        cellk = f"R|b{key[0]}|L{key[1]}" if kind == "R" else f"S|L{key[0]}|n{key[1]}"
+        for ba, bb in itertools.combinations(sorted(per), 2):
+            va, vb = per[ba][1], per[bb][1]
+            c = pairs.setdefault((ba, bb), {}).setdefault(cellk, {"compared": 0, "prefix16_mismatch": 0, "late_only_mismatch": 0, "first_diff_index": [], "first_diff_unknown": 0})
+            c["compared"] += 1
+            p16_bad = va["p16"] != vb["p16"]
+            full_bad = p16_bad or (va["full"] is not None and vb["full"] is not None and va["full"] != vb["full"])
+            c["prefix16_mismatch"] += p16_bad
+            c["late_only_mismatch"] += (full_bad and not p16_bad)
+            if full_bad:
+                if va["ids"] is not None and vb["ids"] is not None:
+                    c["first_diff_index"].append(first_diff_index(va["ids"], vb["ids"]))
+                else:
+                    c["first_diff_unknown"] += 1
+        if len({v["p16"] for _, v in per.values()}) == 1:
             continue
-        groups.append({"kind": kind, "key": list(key), "boots": {bid: sha[:12] for bid, (_, sha) in sorted(per.items())}})
+        groups.append({"kind": kind, "key": list(key), "boots": {bid: v["p16"][:12] for bid, (_, v) in sorted(per.items())},
+                       "first_diff_index": {f"{ba}|{bb}": first_diff_index(per[ba][1]["ids"], per[bb][1]["ids"]) for ba, bb in itertools.combinations(sorted(per), 2)
+                                            if per[ba][1]["ids"] is not None and per[bb][1]["ids"] is not None}})
         for bid, (room, _) in per.items():
             excluded.add((bid, room))
             path = boots[bid]["meta"]["path"]
             ck = (path, key[0], key[1])                       # S: (path, L, n)   R: (path, b, L)
             counts[kind][ck] = counts[kind].get(ck, 0) + 1
-    return {"groups": groups, "excluded": excluded, "counts": counts, "checked": checked, "singletons": single}
+    return {"groups": groups, "excluded": excluded, "counts": counts, "checked": checked, "singletons": single, "pairs": pairs, "legacy_records": legacy}
 
 
 def token_mismatch_report(tc: dict) -> dict:
     """JSON-able form of token_cross_check (excluded set -> count; counts keyed by string)."""
+    pairs = {f"{a}|{b}": {k: dict(v, first_diff_index=sorted(v["first_diff_index"])) for k, v in sorted(cells.items())} for (a, b), cells in sorted(tc.get("pairs", {}).items())}
+    late = {}
+    for cells in tc.get("pairs", {}).values():
+        for k, v in cells.items():
+            late[k] = late.get(k, 0) + v["late_only_mismatch"]
     return {"model": TOKEN_CHECK_MODEL, "checked_groups": tc["checked"], "single_boot_keys_unchecked": tc["singletons"],
             "mismatch_groups": tc["groups"], "n_excluded_requests": len(tc["excluded"]),
             "S_by_path_L_n": {f"{p}|L{L_}|n{n}": v for (p, L_, n), v in sorted(tc["counts"]["S"].items())},
             "R_by_path_b_L": {f"{p}|b{b}|L{L_}": v for (p, b, L_), v in sorted(tc["counts"]["R"].items())},
-            "hash_scope": {"S": "all 16 output tokens", "R": "whole 128-token output of the long request (first-16 hash is not recorded)", "background": "not compared"}}
+            "full_output_by_boot_pair_and_cell": pairs, "late_only_mismatch_pairs_by_cell": dict(sorted(late.items())),
+            "legacy_records_without_ids": tc.get("legacy_records", 0),
+            "hash_scope": {"S": "all 16 output tokens (label-blocking)", "R": "first-16 output tokens of the long request (label-blocking); the whole 128 tokens is descriptive (late-only differences are not excluded)",
+                           "background": "not compared"}}
 
 
 # ------------------------------------------------------------------ section S ----------------------------------------------------------
@@ -775,8 +830,7 @@ def r_label(sum_by_model: dict, token_mismatch: int = 0) -> str:
       KEEP         a31 lower bound >= R_KEEP_FROM_FRAC (0.50) and Nano upper bound < R_FOLD_BELOW_FRAC
       INTERMEDIATE anything else
     A model without placebo windows, or whose sham-based minimum detectable fraction (mde_loss_fraction) exceeds R_RESOLVE_MAX_FRAC (0.10), makes the label UNRESOLVED.
-    audit B1: `token_mismatch` = number of Nano long requests of the judging cell (this path) whose output hash disagreed across boots (token_cross_check; hash of the whole
-    128-token output): >= 1 -> UNRESOLVED.  audit M1/m4: the end-at-t_c variant and the per-boot values are in label_detail, not label inputs.
+    audit B1: `token_mismatch` = number of Nano long requests of the judging cell (this path) whose output hash disagreed across boots in the FIRST 16 tokens (token_cross_check, rev1 v7; a difference only after token 16 is not counted): >= 1 -> UNRESOLVED.  audit M1/m4: the end-at-t_c variant and the per-boot values are in label_detail, not label inputs.
     Lost decode ms and the window-mean increase are in the cell summaries and in label_detail; they are not label inputs."""
     if token_mismatch:
         return f"UNRESOLVED_token_mismatch_(nano_events={token_mismatch})"
@@ -908,7 +962,7 @@ def analyze(raw: Path) -> dict:
             res["label_detail"][f"S|{pth}"][m]["ratio_by_boot"] = {bid: v.get("ratio") for bid, v in (c.get("boots") or {}).items()}
         for (L_, n_) in L.S_REF_CELLS:                                   # reference labels (not the registered cell)
             res["labels"][f"S_ref{L_}x{n_}|{pth}"] = s_label(ratios_at((L_, n_)), blocked_at((L_, n_)), [TOKEN_CHECK_MODEL] if tokmm_S((L_, n_)) else [])
-        cell = {m: res["R"].get(f"{m}|{pth}|b16|L32768") for m in L.MODELS}
+        cell = {m: res["R"].get(f"{m}|{pth}|b{max(L.B_LIST)}|L{max(L.R_LENGTHS)}") for m in L.MODELS}
         r_tokmm = tc["counts"]["R"].get((pth, max(L.B_LIST), max(L.R_LENGTHS)), 0)
         res["labels"][f"R|{pth}"] = r_label(cell, r_tokmm) if all(cell.values()) else "NOT_ADJUDICATED_missing_cell"
         if all(cell.values()):
