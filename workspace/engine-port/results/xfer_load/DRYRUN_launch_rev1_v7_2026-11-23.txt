@@ -1,0 +1,11 @@
+# dry-run v7 2026-11-23 (제출 없음, 이미지 빌드·push 없음). worktree ~/Experiments/KISTI/prefill-layer-alloc-xferload, branch xfer-load-r1, 하네스 커밋 f1acf26e (PREREG rev1 전문 v7: Nano 출력 대조 앞 16토큰, 러너 out_ids).
+# 명령: PDMUX_VESSL_ENV=workspace/engine-port/scripts/vessl/vessl.xfer.env bash workspace/engine-port/scripts/vessl/launch.sh --campaign xfer_load --target workspace/engine-port/results/xfer_load/xl_job.sh --env PDMUX_XLOAD_SEALED=1
+# 이미지 digest는 xfer_time과 같다(새 빌드 없음).
+# ★이 출력은 제출용이 아니다: PREREG rev1 v7은 미봉인(HARNESS_DIGEST 없음, §16 검증 프로브 사용자 승인 대기). 위 명령은 PDMUX_XLOAD_SEALED=1을 주므로 봉인 없이 제출하면 xl_job.sh가 ABORT_HARNESS_DIGEST rc 13(지문 파일 부재)으로 끝난다.
+job name : pdmux-xfer-load-f1acf26-20261122155651
+commit   : f1acf26e6c2c75a3580f30c61f6bad50a6ea50f6
+rate     : $2.96/h (resourcespec-a100x2) -- billed while running
+command  : vesslctl job create -n pdmux-xfer-load-f1acf26-20261122155651 -r resourcespec-a100x2 -i ghcr.io/asuan99/sglang-py312-xfer-runtime@sha256:9ef3e14e5349546419f80d395b6ef911295a005bbebea45eb8619128e8d80b00 --image-pull-policy IfNotPresent --cluster-volume clustervol-havdzigstmv7:/data --object-volume objvol-9vgmwmerzwd3:/io -e PDMUX_COMMIT=f1acf26e6c2c75a3580f30c61f6bad50a6ea50f6 -e PDMUX_JOB_NAME=pdmux-xfer-load-f1acf26-20261122155651 -e PDMUX_CAMPAIGN=xfer_load -e PDMUX_TARGET=workspace/engine-port/results/xfer_load/xl_job.sh -e PDMUX_IMAGE=ghcr.io/asuan99/sglang-py312-xfer-runtime@sha256:9ef3e14e5349546419f80d395b6ef911295a005bbebea45eb8619128e8d80b00 -e PDMUX_SPEC=resourcespec-a100x2 -e PDMUX_XLOAD_SEALED=1 --tag xfer-load --cmd bash\ /io/code/f1acf26e6c2c75a3580f30c61f6bad50a6ea50f6/job_entry.sh
+(dry-run: nothing uploaded or created; add --submit after approval)
+# 자체 집행 상한: xl_job.sh cap_min=144분 (xl_spec.HARD_CAP_MIN, 러너 추정 110.3분 x 1.3) — v6와 같음(시간 예산 불변, xl_runner.py plan 재확인). 기대: 3.68 GPU-시간(2장) + 러너 밖 약 15-30분 [미측정]; 캡 기준 4.80 GPU-시간.
+# job name의 날짜 조각(20261122)은 launch.sh가 호스트 시계로 찍은 값이다.
