@@ -9,9 +9,21 @@ th{background:#f0f0f0} td:first-child,th:first-child{text-align:left} code,pre{b
 td.l{text-align:left} .note{color:#555;font-size:.92em}
 .prop{background:#e8f1ff;border-left:4px solid #3b78d8;padding:.5em .9em;margin:1em 0}</style></head><body>
 <h1>사전등록 rev1 전문 v8 — 공개 분리 모드의 KV 전달 시간: 보내는 쪽 부하와 받는 쪽 부하</h1>
-<div class="warn"><b>봉인하지 않았다(2026-11-23, rev1 v8 전문).</b> 하네스 지문(<code>HARNESS_DIGEST.txt</code>)이 없으므로 <code>xl_job.sh</code>는 <code>PDMUX_XLOAD_SEALED=1</code> 없이는 시작하지 않는다(rc 16). 제출·이미지 빌드·push·Workspace 조작·GPU 사용은 하지 않았다. 기술 측정이며 정책 결론이 없다.
+<div class="warn"><b>(v8.1: 이 문서 확정 뒤 하네스 지문을 만든다 — 봉인 기록은 <code>SEAL_NOTE_2026-11-23.txt</code>. 아래는 v8 작성 시점의 문장이다.)</b> <b>봉인하지 않았다(2026-11-23, rev1 v8 전문).</b> 하네스 지문(<code>HARNESS_DIGEST.txt</code>)이 없으므로 <code>xl_job.sh</code>는 <code>PDMUX_XLOAD_SEALED=1</code> 없이는 시작하지 않는다(rc 16). 제출·이미지 빌드·push·Workspace 조작·GPU 사용은 하지 않았다. 기술 측정이며 정책 결론이 없다.
 <br><b>이 문서는 봉인용 전문이다</b>: rev0(<code>PREREG_XFER_LOAD_rev0_2026-11-22.html</code>)과 rev1 차분 초안 v6(<code>PREREG_XFER_LOAD_rev1_DRAFT_2026-11-22.html</code>)에 v7(Nano 출력 대조를 앞 16토큰으로, 러너가 출력 토큰 id를 남김)을 더해 하나로 합쳤다. 두 초안 파일은 그대로 남겼다. 구성: 변경 기록(v7 → v2) → rev1 절 §0–§16(현재 정의) → 부록 A(rev0 원문과 절별 상태). <b>충돌하면 rev1 절이 우선</b>이고, rev1 절 안에서는 v8(보내는 쪽 기술값 강등)이 아래 v7 이하 서술보다 우선한다. 사용자 결정 기록은 §15, 하네스 감사 처리는 §13, 봉인 전 검증 프로브 계획은 §16.
 <br>근거는 Workspace 프로브 <code>probe_2026-11-22/</code>(참고값·측정 아님, 부팅 1–2회, 인용 금지)이며 이 문서의 숫자도 설계 입력이다. <b>프로브 원자료를 본 뒤 고친 항목(v2 이후, v5, v7)은 변경 기록에 그렇게 표시했다.</b> 하네스 코드(<code>xl_spec.py · xl_runner.py · xl_analyze.py · xl_job.sh</code>)는 이 문서와 맞게 고쳤고(branch xfer-load-r1) 봉인 시 <code>xl_digest.py make</code>가 지문을 만든다. <code>HARNESS_DIGEST</code>는 이 html을 덮지 않으므로 본문은 git 커밋으로만 고정된다(§13 m8; 봉인 때 커밋 해시를 기록).</div>
+
+<h2>변경 기록 v8 → v8.1 (2026-11-23 — 2차(마지막) 하네스 감사 수리; 판정 = 수리 후 봉인, BLOCKER 0 · MAJOR 0 · MINOR 6)</h2>
+<div class="warn">감사 2회를 모두 썼고 추가 감사는 없다. 새 측정 자료를 본 변경이 아니다. 셀·러너·시간 예산·분석 규칙은 바뀌지 않았고 시험 1개와 문서 문장만 바뀌었다.</div>
+<table>
+<tr><th>#</th><th class="l">감사 지적</th><th class="l">처리</th></tr>
+<tr><td>MINOR-1</td><td class="l">S 판정 셀의 불일치가 R 라벨 입력에 섞이는 오염을 잡는 시험이 없음.</td><td class="l">수리: <code>test_S_judging_cell_mismatch_does_not_reach_the_R_label_input</code> 추가(R 라벨 입력이 <code>[0, 0]</code>이고 R 라벨이 UNRESOLVED_token_mismatch로 시작하지 않음). 변이 검증: <code>r_tokmm</code> 계산에 S 판정 셀 불일치 건수를 더하면 이 시험이 <code>[2, 2]</code>로 실패, 되돌리면 통과. CPU 시험 4개 파일 합계 <b>142개</b> 통과.</td></tr>
+<tr><td>MINOR-2</td><td class="l">§13 m7, §4 M2 문단, §14 C3·C4에 S 판정 어휘(접음·보류 등)가 남음.</td><td class="l">수리: C3′·C4′로 값 서술로 고쳐 쓰고, m7·M2 문단·§13 M2 칸은 “값” 또는 v8 표지(판정 철회)를 붙임.</td></tr>
+<tr><td>MINOR-3</td><td class="l">R 쪽 caveat 두 가지 누락.</td><td class="l">공시: C2에 앞 16토큰 규칙이 프로브 1을 본 뒤 정해졌고 프로브 3의 R 갈림이 index 16이었다는 문장, C5에 Nano 출력 일치가 상태 전달의 정확함을 뜻하지 않는다는 문장을 합침. 결과당 인용 금지 문장은 R = C1, C2+, C5+ / S = C3′, C4′ 로 5개 이내.</td></tr>
+<tr><td>MINOR-4</td><td class="l"><code>structural_hold</code> 필드와 뒤쪽 불일치 건수의 보고 방식.</td><td class="l">공시: <code>structural_hold</code> 필드는 결과 보고서에서 “Nano 동시 1건 비 ≥ 0.2 여부”로만 옮긴다. 뒤쪽(17번째 이후)만 갈린 R 건수는 <code>token_check.full_output_by_boot_pair_and_cell</code>·<code>late_only_mismatch_pairs_by_cell</code>에 있으며 분석 보고서가 R 라벨 옆에 옮겨 적는다.</td></tr>
+<tr><td>MINOR-5</td><td class="l">S 불일치 요청을 S 값에서 빼지 않는 이유가 문서에 없음.</td><td class="l">공시: 빼면 묶음 n건 결합이 깨져 <code>metric_sum</code> 출처가 <code>log_rounded</code>로 넘어가고, 그 대체는 4k·16 셀에서 쓸 수 없다(§4).</td></tr>
+<tr><td>MINOR-6</td><td class="l">봉인 기록 부족.</td><td class="l">봉인 노트 <code>SEAL_NOTE_2026-11-23.txt</code>에 커밋 해시·파일 sha256·시험 통과 수·지문 값·회수 뒤 로컬 분석 전 <code>xl_digest.py check</code> 절차를 적는다.</td></tr>
+</table>
 
 <h2>변경 기록 v7 → v8 (2026-11-23 — 사용자 결정 U8; <b>프로브 3 데이터를 본 뒤 내린 변경</b>)</h2>
 <div class="warn"><b>이 강등은 프로브 3(§16.1) 데이터를 본 뒤 내렸고 사용자 결정(2026-11-23, “권고대로 진행”)이다.</b> 보내는 쪽(S)은 접음/유지/보류 판정 라벨을 내지 않고 <b>라벨 없는 기술값</b>으로 보고한다. 받는 쪽(R)의 판정과 “얹고 있는 비용”의 식 대조(Q7)는 바뀌지 않는다.
@@ -171,7 +183,7 @@ td.l{text-align:left} .note{color:#555;font-size:.92em}
 <li>오류 난 요청과 한 부팅에만 있는 키는 대조하지 않는다(단일 부팅 키 수를 보고). a31은 dummy 가중치 변형이라 대조하지 않는다. 배경 요청(입력 128, 출력 4000)은 대조 대상이 아니다. <code>out_ids</code>가 없는 기록(프로브 원자료 등 옛 형식)은 <code>out_sha</code>를 그대로 대조에 쓰고(R이면 128토큰 전체라 더 엄격하다) 그 건수를 <code>legacy_records_without_ids</code>로 보고한다. 본 Job의 러너는 항상 <code>out_ids</code>를 남기므로 이 경로는 쓰이지 않는다.</li>
 </ul>
 <b>왜 앞 16토큰인가</b>(규칙을 바꾼 이유는 아래 “v7 보강” 상자): 이 방어의 논리는 상태가 누락되었거나 오래된 값이면 첫 decode 토큰들에서 갈린다는 것이다. 직전 Job(xfer_time)의 게이트·대조가 16토큰이었고 하네스 감사 B1의 수리안도 “R은 앞 16토큰”이었다.</li>
-<li><b>보내는 쪽 TCP 라벨은 구조적 보류이며 판정이 아니다(M2).</b> Nano 4k는 동시 1건에서도 비가 약 0.36(프로브 1 tcp1 4k·1건 0.355)으로 문턱 0.2 위라서, 동시 접수를 16건으로 올려도 Nano 비가 0.2 아래로 내려갈 수 없다. 따라서 <code>S|tcp</code> 라벨은 INTERMEDIATE만 나올 수 있고 이 라벨은 측정이 정한 값이 아니라 Nano 동시 1건 하한이 정한 값이다. <b>Nano &lt; 0.2로 나오면 측정 이상으로 본다</b>(<code>measurement_anomaly</code>). 분석기가 <code>label_detail["S|경로"]["structural_hold"]</code>(<code>structural_hold</code>·<code>nano_n1_ratio_floor</code>·<code>measurement_anomaly</code>)로 표시한다. 라벨 문자열과 규칙은 불변.</li>
+<li><b>(v8 표지: S 판정 철회, 아래는 값에 대한 서술이다.) 보내는 쪽 TCP 값은 구조적 하한이 정하며 판정이 아니다(M2).</b> Nano 4k는 동시 1건에서도 비가 약 0.36(프로브 1 tcp1 4k·1건 0.355)으로 문턱 0.2 위라서, 동시 접수를 16건으로 올려도 Nano 비가 0.2 아래로 내려갈 수 없다. 따라서 TCP 보내는 쪽 Nano 비는 측정이 정한 값이 아니라 Nano 동시 1건 하한이 정한 값이다(v8: 라벨 없음). <b>Nano &lt; 0.2로 나오면 측정 이상으로 본다</b>(<code>measurement_anomaly</code>). 분석기가 <code>label_detail["S|경로"]["structural_hold"]</code>(<code>structural_hold</code>·<code>nano_n1_ratio_floor</code>·<code>measurement_anomaly</code>)로 표시한다. 라벨 문자열과 규칙은 불변.</li>
 <li><b>받는 쪽 라벨 값은 전달 창과 합류 첫 step을 가르지 못한다(M1).</b> 라벨의 창은 전달 [t_q, t_c]를 3 step으로 대칭 패딩한 창이라(전달이 3 step보다 짧은 NVLink) 창 끝이 t_c 뒤로 넘어가 합류한 긴 요청의 첫 decode step과 겹친다. 라벨 입력은 그대로 두고, 창 끝을 t_c에 고정한 변형([t_c − w, t_c], 같은 폭 w)의 잃은 시간·비율(점·95%)과 창이 t_c를 넘는 길이를 병기 기술값(<code>loss_fraction_end_at_tc</code>·<code>loss_ms_end_at_tc</code>·<code>window_past_tc_ms_median</code>)으로 낸다. <b>라벨 값은 전달 창과 합류 첫 step을 분리하지 못한다.</b> ★<b>방향은 한쪽이 아니다</b>(감사의 요약 “위로만 부풀 수 있다”는 프로브 재계산에서 절반만 맞았다): 합류 첫 step이 패딩에 들어오면 값이 위로 부풀고(a31 32k·b=16 점 0.107 / 0.112 → 고정 0.096 / 0.098; 감사 재계산 a31 0.109 → 0.097), 패딩이 정상 구간을 많이 담으면 아래로 희석된다(Nano nv1 32k·b=16 0.005 → 고정 0.038, 감사 재계산과 같음; <code>probe_2026-11-22/raw</code> 재적용, 참고값·인용 불가). 접음 쪽으로 보수적이라고 일반화하지 않는다. 변형의 sham은 같은 폭의 같은 창이라 sham sd·MDE는 라벨과 같은 수다.</li>
 <li><b>기록·공시(m1·m3·m4·m5).</b> (m3) 판정 셀의 확인 지연 &lt; −40 ms 건수(두 로그의 시계·순서 불일치)가 0보다 크면 라벨 옆에 <code>confirm_delay_negative_below_-40ms</code>로 표시한다. (m4) 부팅별 값을 <code>label_detail</code>에 병기한다: S = <code>ratio_by_boot</code>, R = <code>loss_fraction_by_boot</code>(·<code>…end_at_tc_by_boot</code>). (m5) <b>“MDE”(sham 기반 최소 검출)는 라벨의 검출 한계로 인용하지 않는다</b>: 같은 부팅·같은 프롬프트의 기준선 흔들림이고 부팅 간·프롬프트 간 분산은 아니다. (m1) <code>start=</code> 1 ms 단위로 P·창 위치는 요청마다 ±1 ms(위 정의 문단).</li>
 </ol></div>
@@ -375,7 +387,7 @@ rev0 §12의 미해결 중 <b>해소됨</b>: (a) 로그 옵션이 prefill·decod
 <tr><th>#</th><th class="l">발견</th><th>등급</th><th class="l">처리</th></tr>
 <tr><td>B1</td><td class="l">Nano 출력 해시 일치 검사가 이 Job에서 빠짐(<code>xt_analyze.py:167-170</code>에는 있음; <code>xl_runner.py:168</code>은 <code>out_sha</code>를 기록만).</td><td>BLOCKER</td><td class="l"><b>수리</b>: <code>token_cross_check</code>(§4 v6 보강 1; <b>v7에서 R 대조를 앞 16토큰으로 바꿨다</b>: 변경 기록 v7-1·v7-2). 불일치 요청 제외 + 건수 보고 + 판정 셀 불일치 시 해당 라벨 UNRESOLVED. S는 16토큰 전부, R은 러너가 남기는 토큰 id의 앞 16개(v6은 128토큰 전체 해시였다). 배경 요청은 대조 대상 아님. 시험 7개(v6) + 8개(v7)(되돌린 변이: R 제외 삭제 → 실패; 앞 16 대신 전체 해시로 되돌리면 뒤쪽만 갈린 요청 시험 3개 실패, §7).</td></tr>
 <tr><td>M1</td><td class="l">받는 쪽 전달 창이 3 step 패딩으로 t_c 뒤로 넘어가 합류 첫 step과 겹침(<code>:189-194, 470</code>).</td><td>MAJOR</td><td class="l"><b>수리(감사 권고 (a))</b>: 라벨 입력 그대로, 끝을 t_c에 고정한 변형의 손실 비율·구간과 <code>window_past_tc_ms</code> 병기(sham은 같은 창). “라벨 값은 전달 창과 합류 첫 step을 가르지 못한다”를 §4·§14 C1에 적었다. 프로브 재계산: a31 0.109 → 0.097(감사), 본 재적용 0.107 / 0.112 → 0.096 / 0.098; Nano 0.005 → 0.038. ★<b>“위로만 부풀 수 있다”는 Nano에서 반대 방향이다</b>(고정 값이 더 큼: 패딩이 정상 구간을 담아 희석) — 방향 일반화 문장은 쓰지 않았다. 시험 4개.</td></tr>
-<tr><td>M2</td><td class="l">보내는 쪽 TCP 라벨은 구조적으로 “보류”만 나옴(Nano 4k 동시 1건 비 약 0.36 &gt; 0.2).</td><td>MAJOR</td><td class="l"><b>수리(표시)</b>: §4 v6 보강 2 + <code>label_detail[…]["structural_hold"]</code>(<code>s_structural_hold</code>), 측정 이상 표시. §14 C4. 라벨 규칙 불변. 시험 4개.</td></tr>
+<tr><td>M2</td><td class="l">(v8 표지: S 판정 철회) 보내는 쪽 TCP 값은 구조적 하한이 정함(Nano 4k 동시 1건 비 약 0.36 &gt; 0.2).</td><td>MAJOR</td><td class="l"><b>수리(표시)</b>: §4 v6 보강 2 + <code>label_detail[…]["structural_hold"]</code>(<code>s_structural_hold</code>), 측정 이상 표시. §14 C4. 라벨 규칙 불변. 시험 4개.</td></tr>
 <tr><td>M3</td><td class="l">사후 선택의 출처가 변경 기록에 없음(문턱 0.20/0.50이 프로브 1 손실 비율을 본 뒤, 분자 교체가 프로브 1 뒤).</td><td>MAJOR</td><td class="l"><b>공시</b>: 변경 기록 v6 아래 “사후 선택의 출처”와 §14 C2·C3.</td></tr>
 <tr><td>M4</td><td class="l">§14 “말할 수 있는 문장 / 금지 문장”이 옛 정의(엔진 지표 ÷ prefill)·옛 문턱 기준.</td><td>MAJOR</td><td class="l"><b>재작성</b>: §14(아래). 통계량 정의 정정, 금지 문장 4개 추가, C1–C5 수록.</td></tr>
 <tr><td>M5</td><td class="l">변이 시험 부족: (i) 오류·배경 사망 이벤트 필터(<code>:590</code>), (ii) leave-one-quiet-out(<code>:587</code>); 오류 난 이벤트 뒤 구간이 조용한 구간에 섞임.</td><td>MAJOR</td><td class="l"><b>수리</b>: 시험 2종(3개) 추가, <code>event_baseline</code> 분리(시험이 끌 수 있게), 실패 이벤트 뒤 조용한 구간 제외(코드). 되돌린 변이에서 실패 확인(§7).</td></tr>
@@ -385,7 +397,7 @@ rev0 §12의 미해결 중 <b>해소됨</b>: (a) 로그 옵션이 prefill·decod
 <tr><td>m4</td><td class="l">부팅별 값이 라벨 옆에 없음.</td><td>MINOR</td><td class="l"><b>수리(표시)</b>: S <code>ratio_by_boot</code>, R <code>loss_fraction_by_boot</code>·<code>loss_fraction_end_at_tc_by_boot</code>.</td></tr>
 <tr><td>m5</td><td class="l">“MDE”를 라벨 검출 한계로 인용할 위험.</td><td>MINOR</td><td class="l"><b>공시</b>: §4 v6 보강 4. 같은 부팅·같은 프롬프트의 기준선 흔들림이며 부팅 간·프롬프트 간 분산이 아니다. 인용 금지.</td></tr>
 <tr><td>m6</td><td class="l">§8 “전달 창은 4k ≥ 0.45 s”가 a31에서 틀림(P1 0.22 s).</td><td>MINOR</td><td class="l"><b>정정</b>: §8. a31 4k 도착 기술값에 전달 손실이 섞일 수 있음을 공시.</td></tr>
-<tr><td>m7</td><td class="l">전달 큐 투입 시각이 <code>send_kv_chunk</code> 호출 <b>뒤</b>에 찍힘(그 호출이 동기 작업을 포함하는지 미확인).</td><td>MINOR</td><td class="l"><b>공시(한계)</b>: 그 호출에 동기 작업이 있으면 X(= decode 확인 − 큐 투입)는 그만큼 작게 잡히고 비는 아래로 편향된다. 미확인이며 이 Job은 확인하지 않는다. 보내는 쪽 “접음”은 이 편향을 포함한 값이다.</td></tr>
+<tr><td>m7</td><td class="l">전달 큐 투입 시각이 <code>send_kv_chunk</code> 호출 <b>뒤</b>에 찍힘(그 호출이 동기 작업을 포함하는지 미확인).</td><td>MINOR</td><td class="l"><b>공시(한계)</b>: 그 호출에 동기 작업이 있으면 X(= decode 확인 − 큐 투입)는 그만큼 작게 잡히고 비는 아래로 편향된다. 미확인이며 이 Job은 확인하지 않는다. 보내는 쪽 값(v8: 판정 아님)은 이 편향을 포함한 값이다.</td></tr>
 <tr><td>m8</td><td class="l">하드 캡 144분의 여유와 봉인 범위.</td><td>MINOR</td><td class="l"><b>공시</b>: (i) 하드 캡 144분은 <b>DEAD 재부팅 1회 여유뿐</b>이다(러너 110.3분 × 1.3). 그 이상이면 남은 셀은 비고 라벨은 NOT_ADJUDICATED/UNRESOLVED. (ii) <code>HARNESS_DIGEST</code>는 이 PREREG html을 덮지 않는다 — 사전등록 본문은 <b>git 커밋으로만</b> 고정된다(봉인 때 커밋 해시를 기록). (iii) 부팅 하나가 빠지면 남은 부팅 <b>하나로만</b> 평균을 낸다(부팅 간 구간·<code>boot_disagree</code>가 없고, 부팅 간 분산은 보이지 않는다).</td></tr>
 </table>
 
@@ -408,10 +420,10 @@ rev0 §12의 미해결 중 <b>해소됨</b>: (a) 로그 옵션이 prefill·decod
 <p><b>결과 문서가 그대로 승계하는 인용 금지 문장(C1–C5; 감사 2026-11-23).</b></p>
 <ul>
 <li><b>C1</b> “NVLink 받는 쪽 손실 비율은 전달 창과 긴 요청의 합류 첫 step을 가르지 못한 값이다. ‘전달 자체가 decode를 X% 멈췄다’로 인용하지 않는다.”</li>
-<li><b>C2</b> “받는 쪽 접음은 문턱 0.20에서의 판정이고 이 문턱은 프로브 1 손실 비율을 본 뒤 정해졌다. 0.10이었다면 a31 NVLink는 보류로 예보됐다.”</li>
-<li><b>C3</b> “보내는 쪽 NVLink 접음은 decode 확인 기준 분자(프로브 뒤 채택)에서의 판정이다. 엔진 지표 그대로면 접히지 않는다. prefill 쪽 KV 점유 시간에 대한 문장이 아니다.”</li>
-<li><b>C4</b> “TCP 보내는 쪽 ‘보류’는 측정이 정한 값이 아니라 Nano 동시 1건 하한이 정하는 구조적 값이다. a31÷Nano 비는 사후 병기값이라 차별점의 근거가 아니다.”</li>
-<li><b>C5</b> “같은 노드·단일 decode 세션(큐 1개)·22-CPU cgroup·eager prefill 분모·부팅 2회(구간에 부팅 간 분산 없음)·NVLink 끝점 = Success 통지 범위의 값이다. 접음은 ‘간섭·비용 없음’이 아니며 노드 간·선점 이전·hybrid 일반·정책 효과로 확장하지 않는다.”</li>
+<li><b>C2</b> “받는 쪽 접음은 문턱 0.20에서의 판정이고 이 문턱은 프로브 1 손실 비율을 본 뒤 정해졌다. 0.10이었다면 a31 NVLink는 보류로 예보됐다. R 출력 대조를 앞 16토큰으로 한 규칙(v7)은 프로브 1의 128토큰 불일치 3/24를 본 뒤 정했다. 기존 자료에서는 판정 셀 결과가 128토큰 규칙과 같지만(0건), 프로브 3에서 관측된 R 갈림은 index 16, 곧 경계 바로 다음 토큰이었다.”</li>
+<li><b>C3′</b> “보내는 쪽 비 X̄ ÷ P1은 decode 확인 기준 분자(프로브 뒤 채택)의 값이다. 엔진 지표 그대로면 값이 다르다(a31 NVLink 4k·16: 0.07 대 0.34, 프로브 참고). 판정이 아니며 prefill 쪽 KV 점유 시간에 대한 문장이 아니다.”</li>
+<li><b>C4′</b> “TCP 보내는 쪽 Nano 비는 동시 1건 하한(≈0.36)이 정하는 구조적 값이다. a31÷Nano 비는 사후 병기값이라 차별점의 근거가 아니다.”</li>
+<li><b>C5</b> “같은 노드·단일 decode 세션(큐 1개)·22-CPU cgroup·eager prefill 분모·부팅 2회(구간에 부팅 간 분산 없음)·NVLink 끝점 = Success 통지 범위의 값이다. 접음은 ‘간섭·비용 없음’이 아니며 노드 간·선점 이전·hybrid 일반·정책 효과로 확장하지 않는다. Nano 출력 일치는 부팅 사이 greedy argmax의 일치이지 상태 전달이 정확하다는 증거가 아니다. 무작위 토큰 프롬프트·ignore_eos에서 출력은 상당 부분 프롬프트와 무관한 열로 빠진다(프로브 3: S 33/35, R 4k 10/10, R 32k 0/10). R 판정을 ‘상태 전달이 정확함이 확인된 상태에서’로 서술하지 않는다.”</li>
 </ul></div>
 <p><b>말할 수 있는 문장</b>(결과가 허락하는 범위에서만, 숫자는 분석 보고서에서; 위 금지·C1–C5와 함께):</p>
 <ul>

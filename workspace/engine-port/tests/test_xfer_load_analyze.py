@@ -894,6 +894,25 @@ class SendingSideDescriptiveOnlyTest(unittest.TestCase):
         self.assertEqual(json.dumps(base["JOIN_CHECK"], sort_keys=True, default=str), json.dumps(mism["JOIN_CHECK"], sort_keys=True, default=str))
         self.assertEqual({k: v for k, v in base.get("label_detail", {}).items()}, {k: v for k, v in mism.get("label_detail", {}).items()})
 
+    def test_S_judging_cell_mismatch_does_not_reach_the_R_label_input(self):
+        """Audit MINOR-1: a first-16 difference in the S judging cell must not enter the R label's token_mismatch input (spy sees [0, 0])."""
+        got = []
+        real = A.r_label
+
+        def spy(cell, tokmm=0):
+            got.append(tokmm)
+            return real(cell, tokmm)
+        with tempfile.TemporaryDirectory() as t:
+            ids = two_boots(Path(t))
+            add_s_burst(t, ids, self.BAD)
+            with mock.patch.object(L, "B_LIST", (8,)), mock.patch.object(L, "MODELS", ("nano",)), mock.patch.object(A, "r_label", spy), mock.patch.object(A, "r_label_detail", lambda c: {}), \
+                    mock.patch.object(A, "r_cell_summary", lambda *a, **k: {"transfer_loss_fraction": {"point": 0.05, "lo": 0.04, "hi": 0.06}, "mde_loss_fraction": 0.01}):
+                r = A.analyze(Path(t))
+        self.assertGreater(len(r["token_check"]["S_by_path_L_n"]), 0)
+        self.assertEqual(got, [0, 0])
+        for pth in L.PATHS:
+            self.assertFalse(r["labels"][f"R|{pth}"].startswith("UNRESOLVED_token_mismatch"), r["labels"])
+
     def test_S_mismatch_counts_and_first_diff_are_in_the_output(self):
         r = self.run_an(self.BAD)
         d = r["S_token_descriptive"]["nano"]
