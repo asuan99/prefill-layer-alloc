@@ -82,7 +82,7 @@ def parse_req_time_stats(text: str) -> dict:
 def parse_decode_stats(text: str) -> dict:
     """{bootstrap_room: dict} from the decode server's per-request lines (disaggregation/decode.py:1030 sets wait_queue_entry_time when the receiver polls Success).
     seen_s = start + prealloc_queue_duration + transfer_duration = the instant the decode scheduler saw Success (req_time_stats.py:975-1013; same node, same
-    CLOCK_MONOTONIC as the prefill server's `start`)."""
+    CLOCK_MONOTONIC as the prefill server's `start`).  `start=` is printed with 1 ms resolution (audit m1): seen_s and every time built from it is good to about +-1 ms per request."""
     out = {}
     for m in _RTS_DEC.finditer(text):
         g = m.groupdict()
@@ -95,7 +95,9 @@ def confirm_row(rt: dict | None, dt: dict | None) -> dict | None:
     """One request, both sides joined.  Returns
       x_point_s  X_i = decode-seen - transfer-queue entry, entry restored as poll_s - total/1024/speed  (= engine latency - P_i)
       x_lo_s/x_hi_s  the same over the rounding interval of the printed speed, clipped to [0, seen - forward_entry]
-      p_s        P_i = prefill poll completion - decode-seen (the confirmation delay, exact: both are log sums)
+      p_s        P_i = prefill poll completion - decode-seen (the confirmation delay).  Each is a sum of the printed `start=` (1 ms resolution, audit m1) and
+                 durations printed to 0.01 ms, so the per-request value carries a rounding error of about +-1 ms (start of the two servers rounded separately);
+                 positions of P_i and of the windows built from them are not better than that
       lat_s      the engine metric as it stands (poll completion - entry)
     None when a side is missing or the speed is 0."""
     if not rt or not dt or rt.get("latency_s") is None:
@@ -239,10 +241,64 @@ def read_bg(p: Path) -> dict:
     return out
 
 
+# ------------------------------------------------------------------ token cross-check (audit B1) ---------------------------------------------
+TOKEN_CHECK_MODEL = "nano"       # the same-weights model: greedy outputs of one prompt must agree across boots and paths (a31 is a dummy-weight variant)
+
+
+def token_cross_check(boots: dict, model: str = TOKEN_CHECK_MODEL) -> dict:
+    """Compare `out_sha` of the SAME prompt over the given model's boots (2 paths x 2 blocks).  Same prompt = same key:
+      S : (L, n, rep, i)  -- the 16 output tokens of every request of a measured burst (S_rep, phase meas, no error)
+      R : (b, L, k)       -- the long request of an R_event (no error).  ★ The runner stores only the hash of the WHOLE output (OUT_LONG = 128 tokens, xl_runner.dual_send
+                             `out_sha` over output_ids), not of the first 16: the stream parser keeps token counts only.  So the R comparison is stricter than the
+                             first-16-token comparison (it also sees a divergence late in the 128 tokens, e.g. a batch-composition effect of the decode step).
+    Background requests (128-token input, 4000-token output) have no hash in the records and are not compared.
+    A key whose boots disagree is a TOKEN_MISMATCH group: every request of the group (in every boot that has it) is excluded from the analysis input (it cannot be said
+    which boot is right) and counted.  A key seen in one boot only is not checkable (counted as `singletons`).
+    Returns {groups, excluded: {(boot, room)}, counts: {S: {(path, L, n): k}, R: {(path, b, L): k}}, checked, singletons}."""
+    seen = {}
+    for bid, b in boots.items():
+        if b["meta"]["model"] != model:
+            continue
+        for ev in b["events"]:
+            if ev.get("kind") == "S_rep" and ev.get("phase") == "meas":
+                for r in ev.get("requests", []):
+                    if not r.get("error") and r.get("out_sha"):
+                        seen.setdefault(("S", (ev["L"], ev["n"], ev["rep"], r["i"])), {})[bid] = (r.get("room"), r["out_sha"])
+            elif ev.get("kind") == "R_event" and not ev.get("error") and ev.get("out_sha"):
+                seen.setdefault(("R", (ev["b"], ev["L"], ev["k"])), {})[bid] = (ev.get("room"), ev["out_sha"])
+    groups, excluded = [], set()
+    counts = {"S": {}, "R": {}}
+    checked = {"S": 0, "R": 0}
+    single = {"S": 0, "R": 0}
+    for (kind, key), per in sorted(seen.items()):
+        if len(per) < 2:
+            single[kind] += 1
+            continue
+        checked[kind] += 1
+        if len({sha for _, sha in per.values()}) == 1:
+            continue
+        groups.append({"kind": kind, "key": list(key), "boots": {bid: sha[:12] for bid, (_, sha) in sorted(per.items())}})
+        for bid, (room, _) in per.items():
+            excluded.add((bid, room))
+            path = boots[bid]["meta"]["path"]
+            ck = (path, key[0], key[1])                       # S: (path, L, n)   R: (path, b, L)
+            counts[kind][ck] = counts[kind].get(ck, 0) + 1
+    return {"groups": groups, "excluded": excluded, "counts": counts, "checked": checked, "singletons": single}
+
+
+def token_mismatch_report(tc: dict) -> dict:
+    """JSON-able form of token_cross_check (excluded set -> count; counts keyed by string)."""
+    return {"model": TOKEN_CHECK_MODEL, "checked_groups": tc["checked"], "single_boot_keys_unchecked": tc["singletons"],
+            "mismatch_groups": tc["groups"], "n_excluded_requests": len(tc["excluded"]),
+            "S_by_path_L_n": {f"{p}|L{L_}|n{n}": v for (p, L_, n), v in sorted(tc["counts"]["S"].items())},
+            "R_by_path_b_L": {f"{p}|b{b}|L{L_}": v for (p, b, L_), v in sorted(tc["counts"]["R"].items())},
+            "hash_scope": {"S": "all 16 output tokens", "R": "whole 128-token output of the long request (first-16 hash is not recorded)", "background": "not compared"}}
+
+
 # ------------------------------------------------------------------ section S ----------------------------------------------------------
-def s_section(boots: dict) -> dict:
+def s_section(boots: dict, excluded=frozenset()) -> dict:
     """boots: {boot_id: {"meta": {model, path, block}, "events": [...], "rts": {room: ...}, "dts": {room: ...}}} -> {(model,path,L,n): per-boot lists}.
-    Only kind=S_rep, phase=meas records enter (warm-up and shape-warm bursts are not read)."""
+    Only kind=S_rep, phase=meas records enter (warm-up and shape-warm bursts are not read).  `excluded` = {(boot_id, room)} of TOKEN_MISMATCH requests (audit B1): dropped."""
     cells = {}
     for bid, b in boots.items():
         m = b["meta"]
@@ -253,6 +309,8 @@ def s_section(boots: dict) -> dict:
             reqs = []
             for r in ev["requests"]:
                 room = r.get("room")
+                if (bid, room) in excluded:
+                    continue
                 rt = b["rts"].get(room)
                 reqs.append({"i": r["i"], "room": room, "rt": rt, "dt": dts.get(room), "cf": confirm_row(rt, dts.get(room)), "client_pf_s": r.get("prefill_resp_s")})
             n_log = sum(1 for r in reqs if r["rt"] and r["rt"]["latency_s"] is not None)
@@ -269,7 +327,8 @@ def s_section(boots: dict) -> dict:
 def rep_x(rep: dict) -> dict | None:
     """Mean X over one burst (rev1 draft v3).  X_i = (decode saw Success) - (prefill transfer-queue entry).
     Source 1 `metric_sum` (all n requests joined and the metric counted n): mean X = (metric sum / n) - mean P_i.  The metric sum is the engine's own histogram sum (exact,
-      not rounded) = sum of (poll completion - entry); P_i = poll completion - decode-seen is a difference of two log sums (exact to 0.01 ms), so the mean X has no speed rounding.
+      not rounded) = sum of (poll completion - entry); P_i = poll completion - decode-seen is a difference of two log sums whose `start=` terms are printed to 1 ms (audit m1:
+      per-request error about +-1 ms, random in sign; durations are 0.01 ms), so the mean X has no SPEED rounding but carries the 1 ms `start=` resolution (averaged over the burst).
     Source 2 `log_rounded` (anything missing): mean of the per-request X_i with the entry restored from the printed (2-decimal) speed; the rounding interval is returned.
     The per-request X_i never has an exact source (the queue-entry instant is not printed), only the burst mean does."""
     cfs = [q["cf"] for q in rep["reqs"] if q.get("cf")]
@@ -396,13 +455,16 @@ def crosses_line(point, lo, hi, lines=(None, None)) -> bool | None:
 NEG_CONFIRM_TOL_S = 0.040                # P_i is NEGATIVE by up to one decode step when decode polls late (probe: -17 ms Nano, -10 ms a31); below -40 ms (> 2 steps) the two logs disagree on clock or order: counted and shown
 
 
-def s_label(ratio_by_model: dict, blocked=()) -> str:
+def s_label(ratio_by_model: dict, blocked=(), token_mismatch=()) -> str:
     """Registered label at the judging cell (L=4096, n=16).  ratio_by_model {"nano": r, "a31": r} (rev1 draft v3: mean X / P1, see s_cell_summary).
     v4: `blocked` = models whose numerator is a printed-speed (log_rounded) restoration whose rounding interval covers 0.2 or 0.5 (s_cell_summary `rounding_blocks_label`); any such
-    model makes the label UNRESOLVED (no point label).  A missing cell is still NOT_ADJUDICATED (checked first)."""
+    model makes the label UNRESOLVED (no point label).  A missing cell is still NOT_ADJUDICATED (checked first).
+    audit B1: `token_mismatch` = models with >= 1 TOKEN_MISMATCH request in this cell on this path (token_cross_check) -> UNRESOLVED (checked right after the missing cell)."""
     n, a = ratio_by_model.get("nano"), ratio_by_model.get("a31")
     if n is None or a is None:
         return "NOT_ADJUDICATED_missing_cell"
+    if token_mismatch:
+        return "UNRESOLVED_token_mismatch_(" + ",".join(sorted(token_mismatch)) + ")"
     if blocked:
         return "UNRESOLVED_sending_rounding_interval_crosses_line_(" + ",".join(sorted(blocked)) + ")"
     if n < L.S_FOLD_BELOW and a < L.S_FOLD_BELOW:
@@ -421,6 +483,19 @@ def s_read_together(cells: dict) -> dict:
     xn, xa = n.get("x_mean_over_boots_s"), a.get("x_mean_over_boots_s")
     return {"ratio_a31_over_nano": (ra / rn) if (rn and ra is not None) else None,
             "x_mean_ms": {"nano": xn * 1e3 if xn is not None else None, "a31": xa * 1e3 if xa is not None else None}}
+
+
+def s_structural_hold(s_cells: dict, pth: str, label: str) -> dict:
+    """audit M2 (descriptive; the label rule is unchanged).  The sending-side label of a path is a STRUCTURAL hold when Nano's own single-request ratio at the judging length
+    (cell (L, n=1), no queue at all) is already >= S_FOLD_BELOW: no concurrency level can bring the n=16 ratio below the fold line then, so the label cannot be a measured
+    verdict (TCP: probe Nano 4k n=1 ratio ~0.36).  `measurement_anomaly` = structural but the judging-cell Nano ratio < S_FOLD_BELOW (not expected: read as a measurement fault)."""
+    L_, n_ = L.S_CRIT_CELL
+    one = (s_cells.get(f"nano|{pth}|L{L_}|n1") or {}).get("ratio_mean_over_boots")
+    jud = (s_cells.get(f"nano|{pth}|L{L_}|n{n_}") or {}).get("ratio_mean_over_boots")
+    structural = one is not None and one >= L.S_FOLD_BELOW
+    return {"structural_hold": bool(structural), "nano_n1_ratio_floor": one, "nano_judging_ratio": jud,
+            "measurement_anomaly": bool(structural and jud is not None and jud < L.S_FOLD_BELOW),
+            "note": "label is not a measured verdict (Nano single-request floor >= fold line)" if structural else None}
 
 
 def _q(v: list):
@@ -475,6 +550,13 @@ def r_event_contrasts(w: dict, curves: list, q_lo: float, base_step, seed: int) 
     # The relative increase of a window padded to >= 3 steps is diluted when the transfer is shorter than the window (NVLink: 3.7 ms in 43 ms), the fraction is not.
     out["transfer_loss_ms"] = ((1.0 - bf(lo, hi) / s) * (hi - lo) * 1e3) if s else None
     out["transfer_ms_window"] = (w["t_c"] - w["t_q"]) * 1e3
+    # audit M1 (descriptive companion, NOT a label input): the padded window is centred on the transfer, so when the transfer is shorter than 3 steps it runs past the
+    # delivery completion t_c into the first decode steps of the joined long request.  Variant with the end pinned to t_c: [t_c - w, t_c], same width w.  Its sham windows are
+    # the same windows (same width, positions are arbitrary), so the sham spread and the minimum detectable loss are the same numbers.
+    out["window_past_tc_ms"] = max(0.0, hi - w["t_c"]) * 1e3
+    lo_c = w["t_c"] - (hi - lo)
+    s_c = window_step(curves, lo_c, w["t_c"])
+    out["transfer_loss_ms_tc"] = ((1.0 - bf(lo_c, w["t_c"]) / s_c) * (hi - lo) * 1e3) if s_c else None
     out["placebo_loss_ms"] = []
     q_hi = w["t_send"] - L.SHAM_SPAN_S[1]
     for (a, b_) in sham_windows(q_lo, q_hi, hi - lo, L.SHAM_PER_EVENT):
@@ -493,6 +575,13 @@ def r_event_contrasts(w: dict, curves: list, q_lo: float, base_step, seed: int) 
             if ss:
                 out["placebo_join"].append(ss / bf(a, b_) - 1)
     return out
+
+
+def event_baseline(curves, quiet: list, own, base_all):
+    """Leave-one-quiet-out baseline of one event (rev1 D2): the fit WITHOUT the event's own quiet interval `own` (its sham windows would otherwise be in-sample for the fit
+    and their spread understated); with no other interval, or no own interval, the all-epoch fit.  Pure function so a test can switch the leave-out off (audit M5)."""
+    others = [q for q in quiet if q != own]
+    return (quiet_fit(curves, others) if (curves and others and own is not None) else None) or base_all
 
 
 def quiet_fit(curves, quiet: list, wlen: float = 0.25, min_pts: int = 6):
@@ -551,8 +640,10 @@ def epoch_quiet_base(curves, quiet: list):
     return (tot_t / tot_n) if tot_n > 0 else None
 
 
-def r_boot(events: list, bg: dict, rts: dict) -> list:
-    """Per-event records of one boot: [{b, L, k, epoch, xfer_ms, source, transfer, join, placebo_*}]."""
+def r_boot(events: list, bg: dict, rts: dict, excluded=frozenset(), boot_id=None) -> list:
+    """Per-event records of one boot: [{b, L, k, epoch, xfer_ms, source, transfer, join, placebo_*}].
+    Input filter (one line): kind=R_event, no error, background alive before AND after, not a TOKEN_MISMATCH room (audit B1).  An event that fails the filter is kept as a record
+    (counted) but gets no contrast, and the quiet interval that FOLLOWS it is not used (audit M5: its stall may lie in the interval, and a failed event can lack its end stamp)."""
     out = []
     starts = {(e["b"], e["epoch"]): e for e in events if e.get("kind") == "BG_EPOCH_START"}
     by_ep = {}
@@ -570,24 +661,26 @@ def r_boot(events: list, bg: dict, rts: dict) -> list:
         prev_end = (starts[(b, ep)]["t_ns"] / 1e9) if (b, ep) in starts else None
         quiet = []
         pre = []
+        prev_bad = False
         for e in evs:
             w = r_event_windows(e, rts.get(e["room"]))
-            q_lo = (prev_end + L.QUIET_LEAD_S) if prev_end is not None else None
+            q_lo = (prev_end + L.QUIET_LEAD_S) if (prev_end is not None and not prev_bad) else None
             if q_lo is not None:
                 quiet.append((q_lo, w["t_send"] - L.SHAM_SPAN_S[1]))
             pre.append((e, w, q_lo))
             prev_end = w["t_dec_end"] if w["t_dec_end"] else prev_end
+            prev_bad = bool(e.get("error")) or not (e.get("bg_alive_before") and e.get("bg_alive_after"))
         base_all = quiet_fit(curves, quiet) if (curves and quiet) else None
         q_of = {id(p[0]): (p[2], p[1]["t_send"] - L.SHAM_SPAN_S[1]) for p in pre if p[2] is not None}
         for i, (e, w, q_lo) in enumerate(pre):
             # leave-one-quiet-out (rev1): the baseline used for an event and for its own sham windows is fitted WITHOUT that event's quiet interval
             # (otherwise the sham windows are in-sample for the fit and their spread is understated); one interval -> the all-epoch fit
             own = q_of.get(id(e))
-            others = [q for q in quiet if q != own]
-            base = (quiet_fit(curves, others) if (curves and others and own is not None) else None) or base_all
+            base = event_baseline(curves, quiet, own, base_all)
             rec = {"b": b, "L": e["L"], "k": e["k"], "epoch": ep, "arrival_token_loss_ms": None, "arrival_max_gap_ms": None, "xfer_ms": e["kv_xfer_ms"] if e.get("kv_xfer_count") == 1 else None,
-                   "window_source": w["source"], "error": e.get("error"), "bg_alive_both": e.get("bg_alive_before") and e.get("bg_alive_after")}
-            if b > 0 and curves and base and q_lo is not None and not e.get("error") and rec["bg_alive_both"]:
+                   "window_source": w["source"], "error": e.get("error"), "bg_alive_both": e.get("bg_alive_before") and e.get("bg_alive_after"),
+                   "token_mismatch": (boot_id, e.get("room")) in excluded}
+            if b > 0 and curves and base and q_lo is not None and not e.get("error") and rec["bg_alive_both"] and not rec["token_mismatch"]:
                 rec.update(r_event_contrasts(w, curves, q_lo, base, seed=e["seq"]))
                 rec["base_step_ms"] = (base(w["t_send"] - 0.5, w["t_send"]) if callable(base) else base) * 1e3
                 rec["base_drift_pct_per_1000_tokens"] = (100.0 * base.slope_s_per_token * 1000.0 / base.pooled) if callable(base) else 0.0
@@ -610,6 +703,18 @@ def r_cell_summary(per_boot_recs: dict, b0_xfer_by_boot: dict) -> dict:
     n_tr = tr["n_events"]
     loss = boot_ci([[r["transfer_loss_ms"] for r in recs if r.get("transfer_loss_ms") is not None] for recs in per_boot_recs.values()])
     lossf = boot_ci([[r["transfer_loss_ms"] / r["transfer_ms_window"] for r in recs if r.get("transfer_loss_ms") is not None and r.get("transfer_ms_window")] for recs in per_boot_recs.values()])
+    # audit M1 companions (not label inputs): end pinned to t_c; audit m4: per-boot mean of the label's own statistic
+    loss_tc = boot_ci([[r["transfer_loss_ms_tc"] for r in recs if r.get("transfer_loss_ms_tc") is not None] for recs in per_boot_recs.values()])
+    lossf_tc = boot_ci([[r["transfer_loss_ms_tc"] / r["transfer_ms_window"] for r in recs if r.get("transfer_loss_ms_tc") is not None and r.get("transfer_ms_window")]
+                        for recs in per_boot_recs.values()])
+    past = [r["window_past_tc_ms"] for recs in per_boot_recs.values() for r in recs if r.get("window_past_tc_ms") is not None]
+    by_boot = {bid: {"n": len(v), "loss_fraction_mean": (sum(v) / len(v)) if v else None}
+               for bid, v in ((bid, [r["transfer_loss_ms"] / r["transfer_ms_window"] for r in recs if r.get("transfer_loss_ms") is not None and r.get("transfer_ms_window")])
+                              for bid, recs in per_boot_recs.items())}
+    by_boot_tc = {bid: (sum(v) / len(v)) if v else None
+                  for bid, v in ((bid, [r["transfer_loss_ms_tc"] / r["transfer_ms_window"] for r in recs if r.get("transfer_loss_ms_tc") is not None and r.get("transfer_ms_window")])
+                                 for bid, recs in per_boot_recs.items())}
+    n_tokmm = sum(1 for recs in per_boot_recs.values() for r in recs if r.get("token_mismatch"))
     plms = [x for recs in per_boot_recs.values() for r in recs for x in r.get("placebo_loss_ms", [])]
     sdms = st.pstdev(plms) if len(plms) >= 5 else None
     tms = [r["transfer_ms_window"] for recs in per_boot_recs.values() for r in recs if r.get("transfer_ms_window")]
@@ -617,7 +722,9 @@ def r_cell_summary(per_boot_recs: dict, b0_xfer_by_boot: dict) -> dict:
     arr = [r["arrival_token_loss_ms"] for recs in per_boot_recs.values() for r in recs if r.get("arrival_token_loss_ms") is not None]
     arg = [r["arrival_max_gap_ms"] for recs in per_boot_recs.values() for r in recs if r.get("arrival_max_gap_ms") is not None]
     jx = boot_ci([[r["join_extra_ms"] for r in recs if r.get("join_extra_ms") is not None] for recs in per_boot_recs.values()])
-    return {"join_extra_ms": jx, "transfer_loss_ms": loss, "transfer_loss_fraction": lossf, "placebo_loss_ms_sd": sdms, "mde_loss_ms": mde_ms,
+    return {"join_extra_ms": jx, "transfer_loss_ms": loss, "transfer_loss_fraction": lossf,
+            "transfer_loss_ms_end_at_tc": loss_tc, "transfer_loss_fraction_end_at_tc": lossf_tc, "window_past_tc_ms_median": st.median(past) if past else None,
+            "loss_fraction_by_boot": by_boot, "loss_fraction_end_at_tc_by_boot": by_boot_tc, "token_mismatch_events": n_tokmm, "placebo_loss_ms_sd": sdms, "mde_loss_ms": mde_ms,
             "mde_loss_fraction": (mde_ms / st.median(tms)) if (mde_ms is not None and tms) else None,
             "arrival_token_loss_ms_median": st.median(arr) if arr else None, "arrival_max_gap_ms_median": st.median(arg) if arg else None, "arrival_n": len(arr), "transfer_window_rel_increase": tr, "join_window_rel_increase": jn, "placebo_n": len(plc), "placebo_sd": sd, "mde_transfer": mde(sd, n_tr),
             "placebo_join_n": len(plj), "placebo_join_sd": sdj, "mde_join": mde(sdj, jn["n_events"]), "xfer": xf,
@@ -660,7 +767,7 @@ def join_diff_check(model: str, b: int, recs_big: dict, recs_small: dict, L_big:
     return res
 
 
-def r_label(sum_by_model: dict) -> str:
+def r_label(sum_by_model: dict, token_mismatch: int = 0) -> str:
     """Registered label for one path at (L=32768, b=16) from {"nano": cell summary, "a31": cell summary} (rev1, user decision 2026-11-22).
     Input = transfer_loss_fraction (decode time lost inside the transfer window / the transfer's own duration), per event, cluster bootstrap over boots, 95% interval
     (rev0's way kept: the fold line is tested on the UPPER bound, the keep line on the LOWER bound).
@@ -668,7 +775,11 @@ def r_label(sum_by_model: dict) -> str:
       KEEP         a31 lower bound >= R_KEEP_FROM_FRAC (0.50) and Nano upper bound < R_FOLD_BELOW_FRAC
       INTERMEDIATE anything else
     A model without placebo windows, or whose sham-based minimum detectable fraction (mde_loss_fraction) exceeds R_RESOLVE_MAX_FRAC (0.10), makes the label UNRESOLVED.
+    audit B1: `token_mismatch` = number of Nano long requests of the judging cell (this path) whose output hash disagreed across boots (token_cross_check; hash of the whole
+    128-token output): >= 1 -> UNRESOLVED.  audit M1/m4: the end-at-t_c variant and the per-boot values are in label_detail, not label inputs.
     Lost decode ms and the window-mean increase are in the cell summaries and in label_detail; they are not label inputs."""
+    if token_mismatch:
+        return f"UNRESOLVED_token_mismatch_(nano_events={token_mismatch})"
     pts = {}
     for m, s in sum_by_model.items():
         f, d = s.get("transfer_loss_fraction"), s.get("mde_loss_fraction")
@@ -690,7 +801,12 @@ def r_label_detail(sum_by_model: dict) -> dict:
     for m, s in sum_by_model.items():
         out[m] = {"loss_fraction": s.get("transfer_loss_fraction"), "loss_ms": s.get("transfer_loss_ms"), "window_rel_increase": s.get("transfer_window_rel_increase"),
                   "mde_loss_fraction": s.get("mde_loss_fraction"), "mde_loss_ms": s.get("mde_loss_ms"),
-                  "arrival_max_gap_ms_median": s.get("arrival_max_gap_ms_median"), "arrival_token_loss_ms_median": s.get("arrival_token_loss_ms_median")}
+                  "arrival_max_gap_ms_median": s.get("arrival_max_gap_ms_median"), "arrival_token_loss_ms_median": s.get("arrival_token_loss_ms_median"),
+                  # audit M1: label input is the padded-window value, which cannot tell the transfer window from the first decode step of the joined long request and
+                  # can only be inflated by it (conservative toward fold); the variant with the end pinned to t_c is next to it.  audit m4: per-boot values.
+                  "loss_fraction_end_at_tc": s.get("transfer_loss_fraction_end_at_tc"), "loss_ms_end_at_tc": s.get("transfer_loss_ms_end_at_tc"),
+                  "window_past_tc_ms_median": s.get("window_past_tc_ms_median"), "loss_fraction_by_boot": s.get("loss_fraction_by_boot"),
+                  "loss_fraction_end_at_tc_by_boot": s.get("loss_fraction_end_at_tc_by_boot"), "token_mismatch_events": s.get("token_mismatch_events")}
     return out
 
 
@@ -703,9 +819,9 @@ def load_boot(p: Path, meta: dict) -> dict:
     return {"meta": meta, "events": read_events(p), "rts": rts, "dts": dts, "n_log_lines": len(rts), "n_decode_lines": len(dts), "facts": boot_log_facts(ptxt), "dir": p}
 
 
-def s_summaries(boots: dict) -> dict:
-    """{ "model|path|L<L>|n<n>": s_cell_summary } for the S bursts of the given loaded boots."""
-    cells = s_section(boots)
+def s_summaries(boots: dict, excluded=frozenset()) -> dict:
+    """{ "model|path|L<L>|n<n>": s_cell_summary } for the S bursts of the given loaded boots (`excluded` = TOKEN_MISMATCH (boot, room) pairs, dropped)."""
+    cells = s_section(boots, excluded)
     n1, p1 = {}, {}
     for (m, pth, L_, n), per_boot in cells.items():
         if n == 1:
@@ -735,13 +851,16 @@ def analyze(raw: Path) -> dict:
             continue
         lb = load_boot(p, b)
         boots[b["boot_id"]] = lb
-        rboot[b["boot_id"]] = r_boot(lb["events"], read_bg(p), lb["rts"])
+    tc = token_cross_check(boots)
+    for bid, lb in boots.items():
+        rboot[bid] = r_boot(lb["events"], read_bg(lb["dir"]), lb["rts"], tc["excluded"], bid)
     res = {"plan_sha": L.sha(plan), "skipped_boots": skipped, "per_request_log_lines": {k: v["n_log_lines"] for k, v in boots.items()},
            "decode_log_lines": {k: v["n_decode_lines"] for k, v in boots.items()},
            "boot_facts": {k: v["facts"] for k, v in boots.items()},
            "max_prefill_tokens_mismatch": sorted(k for k, v in boots.items() if v["facts"]["max_prefill_tokens"] != L.MAX_PREFILL_TOKENS),
            "S": {}, "R": {}, "JOIN_CHECK": {}, "labels": {}}
-    res["S"] = s_summaries(boots)
+    res["token_check"] = token_mismatch_report(tc)
+    res["S"] = s_summaries(boots, tc["excluded"])
     rc = {}
     for bid, recs in rboot.items():
         m = boots[bid]["meta"]
@@ -770,7 +889,9 @@ def analyze(raw: Path) -> dict:
 
         def blocked_at(cell):
             return [m for m in L.MODELS if (res["S"].get(f"{m}|{pth}|L{cell[0]}|n{cell[1]}") or {}).get("rounding_blocks_label")]
-        res["labels"][f"S|{pth}"] = s_label(ratios_at(L.S_CRIT_CELL), blocked_at(L.S_CRIT_CELL))
+        def tokmm_S(cell):                                               # Nano requests with disagreeing hashes in this cell on this path
+            return tc["counts"]["S"].get((pth, cell[0], cell[1]), 0)
+        res["labels"][f"S|{pth}"] = s_label(ratios_at(L.S_CRIT_CELL), blocked_at(L.S_CRIT_CELL), [TOKEN_CHECK_MODEL] if tokmm_S(L.S_CRIT_CELL) else [])
         res["label_detail"][f"S|{pth}"] = {m: {k: (res["S"].get(f"{m}|{pth}|L{L.S_CRIT_CELL[0]}|n{L.S_CRIT_CELL[1]}") or {}).get(k)
                                               for k in ("ratio_mean_over_boots", "ratio_lo_mean_over_boots", "ratio_hi_mean_over_boots", "rep_ratio_ci",
                                                         "engine_metric_as_is_ratio_mean_over_boots", "engine_metric_over_p1_mean_over_boots")} for m in L.MODELS}
@@ -779,10 +900,17 @@ def analyze(raw: Path) -> dict:
             res["label_detail"][f"S|{pth}"][m]["rounding_interval_crosses_line"] = crosses_line(c.get("ratio_mean_over_boots"), c.get("ratio_lo_mean_over_boots"), c.get("ratio_hi_mean_over_boots"))
         res["label_detail"][f"S|{pth}"]["read_together"] = s_read_together(
             {m: res["S"].get(f"{m}|{pth}|L{L.S_CRIT_CELL[0]}|n{L.S_CRIT_CELL[1]}") for m in L.MODELS})
+        res["label_detail"][f"S|{pth}"]["token_mismatch_requests_judging_cell"] = {TOKEN_CHECK_MODEL: tokmm_S(L.S_CRIT_CELL)}
+        res["label_detail"][f"S|{pth}"]["structural_hold"] = s_structural_hold(res["S"], pth, res["labels"][f"S|{pth}"])
+        for m in L.MODELS:                                               # audit m3 (confirmation delay below -40 ms: the two logs disagree) and m4 (per-boot values)
+            c = res["S"].get(f"{m}|{pth}|L{L.S_CRIT_CELL[0]}|n{L.S_CRIT_CELL[1]}") or {}
+            res["label_detail"][f"S|{pth}"][m]["confirm_delay_negative_below_-40ms"] = sum(v["confirm_delay_negative"] for v in (c.get("boots") or {}).values())
+            res["label_detail"][f"S|{pth}"][m]["ratio_by_boot"] = {bid: v.get("ratio") for bid, v in (c.get("boots") or {}).items()}
         for (L_, n_) in L.S_REF_CELLS:                                   # reference labels (not the registered cell)
-            res["labels"][f"S_ref{L_}x{n_}|{pth}"] = s_label(ratios_at((L_, n_)), blocked_at((L_, n_)))
+            res["labels"][f"S_ref{L_}x{n_}|{pth}"] = s_label(ratios_at((L_, n_)), blocked_at((L_, n_)), [TOKEN_CHECK_MODEL] if tokmm_S((L_, n_)) else [])
         cell = {m: res["R"].get(f"{m}|{pth}|b16|L32768") for m in L.MODELS}
-        res["labels"][f"R|{pth}"] = r_label(cell) if all(cell.values()) else "NOT_ADJUDICATED_missing_cell"
+        r_tokmm = tc["counts"]["R"].get((pth, max(L.B_LIST), max(L.R_LENGTHS)), 0)
+        res["labels"][f"R|{pth}"] = r_label(cell, r_tokmm) if all(cell.values()) else "NOT_ADJUDICATED_missing_cell"
         if all(cell.values()):
             res["label_detail"][f"R|{pth}"] = r_label_detail(cell)
     return res

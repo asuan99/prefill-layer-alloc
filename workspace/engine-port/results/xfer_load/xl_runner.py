@@ -284,6 +284,7 @@ def run_event(ctx, boot, attempt, seq: Seq, L_: int, b: int, k: int, bg) -> dict
     ids = XS.make_prompt(L_, f"r{b}", k)
     m0 = scrape(ctx)
     bg_n0 = bg.counts() if bg else []
+    alive_before = bool(bg.live()) if bg else True                     # audit m2: read BEFORE the long request is sent (it was read after the send)
     r = dual_send(ctx, ids, L.OUT_LONG, room, keep_last=True)
     m1 = scrape(ctx)
     d = delta(m0, m1)
@@ -291,7 +292,7 @@ def run_event(ctx, boot, attempt, seq: Seq, L_: int, b: int, k: int, bg) -> dict
     rec = {"kind": "R_event", "boot_id": boot["boot_id"], "attempt": attempt, "seq": s, "room": room, "b": b, "L": L_, "k": k,
            "in_tokens": len(ids), "out_requested": L.OUT_LONG, "t_m0_ns": m0["t_ns"], "t_m1_ns": m1["t_ns"],
            "kv_xfer_ms": d["xfer"][0], "kv_xfer_count": d["xfer"][1], "xfer_buckets": d["buckets"], "stages": d["stages"],
-           "bg_alive_before": bool(bg.live()) if bg else True, "bg_alive_after": bool(bg.live()) if bg else True, "bg_n_before": bg_n0, "bg_n_after": bg_n1}
+           "bg_alive_before": alive_before, "bg_alive_after": bool(bg.live()) if bg else True, "bg_n_before": bg_n0, "bg_n_after": bg_n1}
     rec.update(r)
     rec["error"] = r["pf_error"] or r["dec_error"] or (None if r.get("out_tokens") == L.OUT_LONG else f"OUT_TOKENS {r.get('out_tokens')} != {L.OUT_LONG}")
     return rec

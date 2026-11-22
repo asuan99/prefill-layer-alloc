@@ -228,6 +228,28 @@ class BurstEventTest(Base):
         self.assertEqual(len(ev["chunks"]), 6)
         self.assertLessEqual(ev["t_send_ns"], ev["t_pf_resp_ns"])
 
+    def test_bg_alive_before_is_read_before_the_long_request_is_sent(self):
+        """audit m2: `bg_alive_before` used to be read after the long request had finished.  A stub background records the prefill-server request count at every live() call."""
+        fake = self.fake
+
+        class Stub:
+            b = 2
+
+            def __init__(self):
+                self.calls = []
+
+            def counts(self):
+                return [0, 0]
+
+            def live(self):
+                self.calls.append(fake.n_prefill)
+                return True
+        stub = Stub()
+        n0 = fake.n_prefill
+        ev = R.run_event(self.ctx, self.boot, 0, R.Seq("T", 0), 64, 2, 0, stub)
+        self.assertEqual(stub.calls, [n0, n0 + 1])                 # first call before the long request reached the prefill server, second after it
+        self.assertTrue(ev["bg_alive_before"] and ev["bg_alive_after"])
+
 
 class BootAttemptTest(Base):
     def program(self):

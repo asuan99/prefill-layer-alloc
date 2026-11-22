@@ -489,42 +489,58 @@ class JoinCheckTest(unittest.TestCase):
 T0 = 1000.0
 
 
-def bg_chunks(stalls, step=0.010, n=4000, drift=0.0):
+def bg_chunks(stalls, step=0.010, n=4000, drift=0.0, level=0.0, level_period=2.5):
     """Cumulative-token chunks; every stall (t_start, extra_s) shifts all later tokens by extra_s (the stall is inside the window).
     drift: relative step growth per 1000 tokens (the decode step grows with the context; probe 2026-11-22)."""
     out = []
     base_t = T0
     for i in range(1, n + 1):
-        base_t += step * (1.0 + drift * i / 1000.0)
+        lv = level * (1 if int((base_t - T0) // level_period) % 2 else -1)            # alternating step level (not a linear drift: the fit a + c*N cannot absorb it)
+        base_t += step * (1.0 + drift * i / 1000.0) * (1.0 + lv)
         t = base_t
-        t += sum(e for (s, e) in stalls if t >= s)
+        for (s0, e0) in sorted(stalls):                                               # stall times are on the shifted (real) timeline: earlier stalls have already moved the tokens
+            if t >= s0:
+                t += e0
         out.append([int(t * 1e9), i])
     return out
 
 
-def make_raw(root: Path, stall_s=0.03, add_warm=False, add_shape_warm=False, arrival_s=0.0, drift=0.0):
+def make_raw(root: Path, stall_s=0.03, add_warm=False, add_shape_warm=False, arrival_s=0.0, drift=0.0, path="nvlink", block=0, sha_s="s_ok", sha_r="r_ok",
+             sha_r_by_k=None, sha_s_by_rep=None, bad_idx=None, bad_stall=0.0, bad_kind="error", level=0.0, n_events=6, level_period=2.5,
+             xfer_s=0.1, stall_offset=0.0):
+    """bad_idx: event index that is an error / background-death event (bad_kind "error" | "bgdead" | "bgdead_before") carrying `bad_stall` extra seconds inside its window; an
+    errored event has no decode end stamp (a failed stream)."""
     plan = L.make_plan()
     (root).mkdir(parents=True, exist_ok=True)
     (root / "plan.json").write_text(json.dumps({"plan_sha": L.sha(plan), "plan": plan}))
-    b = next(x for x in plan["boots"] if x["model"] == "nano" and x["path"] == "nvlink" and x["block"] == 0)
+    b = next(x for x in plan["boots"] if x["model"] == "nano" and x["path"] == path and x["block"] == block)
     bd = root / "boots" / f"{b['boot_id']}.attempt0"
     (bd / "bg").mkdir(parents=True)
     (bd / "result.json").write_text(json.dumps({"status": "OK"}))
     events, log = [], []
     # one epoch of b=8, six events spaced 5 s apart; window of each = 0.1 s starting 1.0 s after the send; 0.03 s extra delay inside it
-    t_sends = [T0 + 3.0 + 5.0 * i for i in range(6)]
-    stalls = [(ts + 1.0, stall_s) for ts in t_sends] + ([(ts + 0.02, arrival_s) for ts in t_sends] if arrival_s else [])
+    t_sends = [T0 + 3.0 + 5.0 * i for i in range(n_events)]
+    stalls = [(ts + 1.0 + stall_offset + 0.0005, (bad_stall if i == bad_idx else stall_s)) for i, ts in enumerate(t_sends)] + ([(ts + 0.02, arrival_s) for ts in t_sends] if arrival_s else [])
     events.append({"kind": "BG_EPOCH_START", "b": 8, "epoch": 1, "settled": True, "t_ns": int((T0 + 0.5) * 1e9), "t_ramp_start_ns": int(T0 * 1e9)})
     for i, ts in enumerate(t_sends):
         room = 9000 + i
-        t_q, t_c = ts + 1.0, ts + 1.1
-        lat = 0.1
+        t_q, t_c = ts + 1.0, ts + 1.0 + xfer_s
+        lat = xfer_s
         start = ts + 0.001
         f_ms = (t_c - start - 0.003) * 1e3
-        log.append(stats_line(room, start, 2.0, 1.0, f_ms, 10.0, 1024.0))
+        log.append(stats_line(room, start, 2.0, 1.0, f_ms, 10.0, 1024.0 * xfer_s / 0.1))
         events.append({"kind": "R_event", "b": 8, "L": 32768, "k": i, "seq": 10 + i, "room": room, "epoch": 1, "kv_xfer_ms": lat * 1e3, "kv_xfer_count": 1.0,
                        "t_send_ns": int(ts * 1e9), "t_pf_resp_ns": int(t_c * 1e9), "t_dec_first_ns": int((t_c + 0.05) * 1e9), "t_dec_end_ns": int((t_c + 1.0) * 1e9),
-                       "error": None, "bg_alive_before": True, "bg_alive_after": True})
+                       "error": None, "bg_alive_before": True, "bg_alive_after": True, "out_sha": (sha_r_by_k or {}).get(i, sha_r)})
+        if i == bad_idx:
+            e = events[-1]
+            if bad_kind == "error":
+                e["error"] = "boom"
+                e["t_dec_end_ns"] = None
+            elif bad_kind == "bgdead":
+                e["bg_alive_after"] = False
+            elif bad_kind == "bgdead_before":
+                e["bg_alive_before"] = False
     if add_warm:
         events.append({"kind": "WARM", "phase": "len_warm", "L": 32768, "error": None, "kv_xfer_ms": 5000.0, "kv_xfer_count": 1.0})
     if add_shape_warm:
@@ -537,13 +553,13 @@ def make_raw(root: Path, stall_s=0.03, add_warm=False, add_shape_warm=False, arr
         dstart = T0 + 100 + i + 0.001
         dlog.append(dec_line(room, dstart, 2.0, ((entry + 0.02) - dstart - 0.002) * 1e3))
         events.append({"kind": "S_rep", "phase": "meas", "L": 4096, "n": 1, "rep": i, "kv_xfer_ms": 100.0, "kv_xfer_count": 1.0, "xfer_buckets": {},
-                       "requests": [{"i": 0, "room": room, "prefill_resp_s": 0.5}]})
+                       "requests": [{"i": 0, "room": room, "prefill_resp_s": 0.5, "out_sha": (sha_s_by_rep or {}).get(i, sha_s)}]})
     (bd / "events.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n")
     (bd / "prefill.log").write_text("\n".join(log) + "\n")
     (bd / "decode.log").write_text("\n".join(dlog) + "\n")
     with gzip.open(bd / "bg" / "bg_b8_e1.jsonl.gz", "wt") as fh:
         for i in range(8):
-            fh.write(json.dumps({"i": i, "epoch": 1, "room": i, "rec": {}, "chunks": bg_chunks(stalls, drift=drift)}) + "\n")
+            fh.write(json.dumps({"i": i, "epoch": 1, "room": i, "rec": {}, "chunks": bg_chunks(stalls, drift=drift, level=level, level_period=level_period)}) + "\n")
     return b["boot_id"]
 
 
@@ -645,6 +661,194 @@ class EndToEndTest(unittest.TestCase):
             p.write_text(p.read_text().replace("start=10", "start=90"))         # server clock 80+ s away from the client's
             r = A.analyze(Path(t))
             self.assertIn("client_fallback", r["R"]["nano|nvlink|b8|L32768"]["window_sources"])
+
+
+def two_boots(root: Path, **kw_by_path):
+    """Nano boots of both paths (block 0) in one raw directory; kw_by_path = {"nvlink": {...}, "tcp": {...}} passed to make_raw."""
+    ids = {}
+    for path in ("nvlink", "tcp"):
+        ids[path] = make_raw(root, path=path, **kw_by_path.get(path, {}))
+    return ids
+
+
+class TokenCrossCheckTest(unittest.TestCase):
+    """audit B1: Nano output hashes of the same prompt must agree across the Nano boots; a disagreeing request leaves the analysis input and a judging-cell mismatch makes the
+    label UNRESOLVED.  S = all 16 tokens; R = the whole 128-token output (the runner records no first-16 hash); background requests are not compared."""
+
+    def run_two(self, **kw):
+        with tempfile.TemporaryDirectory() as t:
+            ids = two_boots(Path(t), **kw)
+            return ids, A.analyze(Path(t))
+
+    def test_agreeing_hashes_exclude_nothing(self):
+        _, r = self.run_two()
+        tk = r["token_check"]
+        self.assertEqual(tk["mismatch_groups"], [])
+        self.assertEqual(tk["n_excluded_requests"], 0)
+        self.assertEqual(tk["checked_groups"], {"S": 2, "R": 6})
+        self.assertEqual(r["R"]["nano|nvlink|b8|L32768"]["token_mismatch_events"], 0)
+        self.assertIn("first-16", tk["hash_scope"]["R"])
+
+    def test_S_mismatch_drops_the_request_in_every_boot_and_is_counted_per_path(self):
+        ids, r = self.run_two(tcp={"sha_s_by_rep": {1: "s_other"}})
+        tk = r["token_check"]
+        self.assertEqual(len(tk["mismatch_groups"]), 1)
+        self.assertEqual(tk["mismatch_groups"][0]["key"], [4096, 1, 1, 0])
+        self.assertEqual(tk["S_by_path_L_n"], {"nvlink|L4096|n1": 1, "tcp|L4096|n1": 1})
+        for path in ("nvlink", "tcp"):
+            b = r["S"][f"nano|{path}|L4096|n1"]["boots"][ids[path]]
+            self.assertEqual(b["n_joined"], 1)                                    # the mismatching rep is gone from the input (2 reps -> 1)
+
+    def test_R_mismatch_marks_the_event_and_removes_its_contrast(self):
+        _, r = self.run_two(nvlink={"sha_r_by_k": {2: "r_other"}})
+        for path in ("nvlink", "tcp"):
+            c = r["R"][f"nano|{path}|b8|L32768"]
+            self.assertEqual(c["token_mismatch_events"], 1)
+            self.assertEqual(c["transfer_window_rel_increase"]["n_events"], 5)
+        self.assertEqual(r["token_check"]["R_by_path_b_L"], {"nvlink|b8|L32768": 1, "tcp|b8|L32768": 1})
+
+    def test_errored_requests_are_not_compared(self):
+        with tempfile.TemporaryDirectory() as t:
+            ids = two_boots(Path(t))
+            p = Path(t) / "boots" / f"{ids['tcp']}.attempt0" / "events.jsonl"
+            ev = [json.loads(x) for x in p.read_text().splitlines()]
+            for e in ev:
+                if e.get("kind") == "R_event" and e["k"] == 0:
+                    e["error"] = "x"
+                    e["out_sha"] = "r_other"
+            p.write_text("\n".join(json.dumps(e) for e in ev) + "\n")
+            self.assertEqual(A.analyze(Path(t))["token_check"]["mismatch_groups"], [])
+
+    def test_single_boot_keys_are_reported_as_unchecked(self):
+        with tempfile.TemporaryDirectory() as t:
+            make_raw(Path(t))
+            self.assertEqual(A.analyze(Path(t))["token_check"]["single_boot_keys_unchecked"], {"S": 2, "R": 6})
+
+    def test_labels_become_unresolved_on_a_judging_cell_mismatch(self):
+        self.assertEqual(A.s_label({"nano": 0.01, "a31": 0.02}), "FOLD")
+        self.assertTrue(A.s_label({"nano": 0.01, "a31": 0.02}, (), ["nano"]).startswith("UNRESOLVED_token_mismatch"))
+        self.assertEqual(A.s_label({"nano": None, "a31": 0.02}, (), ["nano"]), "NOT_ADJUDICATED_missing_cell")          # a missing cell is still checked first
+        cell = {m: {"transfer_loss_fraction": {"point": 0.05, "lo": 0.04, "hi": 0.06}, "mde_loss_fraction": 0.01} for m in L.MODELS}
+        self.assertEqual(A.r_label(cell), "FOLD")
+        self.assertTrue(A.r_label(cell, 1).startswith("UNRESOLVED_token_mismatch"))
+
+    def test_analyze_wires_the_judging_cell_mismatch_into_the_S_label(self):
+        """S judging cell (4096, 16) of a path: one disagreeing Nano request -> UNRESOLVED on that path only when the group touches it; the check switched off -> the label is a point label."""
+        real = A.s_summaries
+
+        def fake(boots, excluded=frozenset()):
+            out = real(boots, excluded)
+            for pth in L.PATHS:
+                for m, v in (("nano", 0.01), ("a31", 0.02)):
+                    out[f"{m}|{pth}|L4096|n16"] = {"ratio_mean_over_boots": v, "ratio_lo_mean_over_boots": v, "ratio_hi_mean_over_boots": v, "rounding_blocks_label": False,
+                                                    "boots": {}}
+            return out
+        with tempfile.TemporaryDirectory() as t:
+            ids = two_boots(Path(t))
+            for path in ("nvlink", "tcp"):                                    # one S_rep of 16 requests in the judging cell, a disagreement on request 5 of the tcp boot
+                p = Path(t) / "boots" / f"{ids[path]}.attempt0" / "events.jsonl"
+                with p.open("a") as fh:
+                    fh.write(json.dumps({"kind": "S_rep", "phase": "meas", "L": 4096, "n": 16, "rep": 0, "kv_xfer_ms": 0.0, "kv_xfer_count": 0.0, "xfer_buckets": {},
+                                         "requests": [{"i": i, "room": 5000 + i, "out_sha": ("s_bad" if (path == "tcp" and i == 5) else "s_ok")} for i in range(16)]}) + "\n")
+            with mock.patch.object(A, "s_summaries", fake):
+                r = A.analyze(Path(t))
+                self.assertTrue(r["labels"]["S|tcp"].startswith("UNRESOLVED_token_mismatch"), r["labels"]["S|tcp"])
+                self.assertTrue(r["labels"]["S|nvlink"].startswith("UNRESOLVED_token_mismatch"))           # the group holds both paths' boots: both excluded
+                self.assertEqual(r["label_detail"]["S|tcp"]["token_mismatch_requests_judging_cell"], {"nano": 1})
+                self.assertEqual(r["token_check"]["S_by_path_L_n"]["tcp|L4096|n16"], 1)
+                with mock.patch.object(A, "token_cross_check", lambda boots, model="nano": {"groups": [], "excluded": set(), "counts": {"S": {}, "R": {}},
+                                                                                           "checked": {"S": 0, "R": 0}, "singletons": {"S": 0, "R": 0}}):       # mutation: check removed
+                    r2 = A.analyze(Path(t))
+                self.assertEqual(r2["labels"]["S|tcp"], "FOLD")
+
+
+class StructuralHoldTest(unittest.TestCase):
+    """audit M2: the TCP sending-side label is a structural hold; the label rule is unchanged."""
+
+    def cells(self, one, jud):
+        return {"nano|tcp|L4096|n1": {"ratio_mean_over_boots": one}, "nano|tcp|L4096|n16": {"ratio_mean_over_boots": jud}}
+
+    def test_structural_hold_when_the_single_request_floor_is_above_the_fold_line(self):
+        h = A.s_structural_hold(self.cells(0.36, 0.89), "tcp", "INTERMEDIATE_neither_rule")
+        self.assertTrue(h["structural_hold"])
+        self.assertFalse(h["measurement_anomaly"])
+        self.assertAlmostEqual(h["nano_n1_ratio_floor"], 0.36)
+
+    def test_nano_below_the_fold_line_on_a_structural_path_reads_as_a_measurement_fault(self):
+        h = A.s_structural_hold(self.cells(0.36, 0.15), "tcp", "FOLD")
+        self.assertTrue(h["structural_hold"] and h["measurement_anomaly"])
+
+    def test_nvlink_like_floor_is_not_structural(self):
+        h = A.s_structural_hold({"nano|nvlink|L4096|n1": {"ratio_mean_over_boots": 0.009}, "nano|nvlink|L4096|n16": {"ratio_mean_over_boots": 0.02}}, "nvlink", "FOLD")
+        self.assertFalse(h["structural_hold"] or h["measurement_anomaly"])
+
+    def test_the_label_does_not_read_the_marker(self):
+        self.assertEqual(A.s_label({"nano": 0.89, "a31": 9.4}), "INTERMEDIATE_neither_rule")
+
+
+class EndAtTcVariantTest(unittest.TestCase):
+    """audit M1: the padded window is centred on a short transfer and runs past the delivery completion t_c; the variant [t_c - w, t_c] is reported next to it and is not a label input."""
+
+    def run_an(self, **kw):
+        with tempfile.TemporaryDirectory() as t:
+            make_raw(Path(t), **kw)
+            return A.analyze(Path(t))["R"]["nano|nvlink|b8|L32768"]
+
+    def test_stall_after_t_c_counts_in_the_padded_window_not_in_the_pinned_one(self):
+        # transfer 10 ms (< 3 steps of 10 ms): padded window 30 ms centred on it = [t_q - 10, t_c + 10]; a 200 ms stall starting 12 ms after t_q lies in the padding only
+        c = self.run_an(xfer_s=0.01, stall_s=0.2, stall_offset=0.012)
+        self.assertAlmostEqual(c["window_past_tc_ms_median"], 10.0, delta=1.5)
+        self.assertGreater(c["transfer_loss_ms"]["point"], 1.0)                         # the label's own statistic sees it ...
+        self.assertLess(abs(c["transfer_loss_ms_end_at_tc"]["point"]), 1.0)              # ... the variant ending at t_c does not
+        self.assertGreater(c["transfer_loss_fraction"]["point"], c["transfer_loss_fraction_end_at_tc"]["point"] + 0.1)
+        self.assertEqual(c["transfer_loss_fraction_end_at_tc"]["n_events"], 6)
+
+    def test_long_transfer_window_is_not_padded_and_the_two_agree(self):
+        c = self.run_an()                                                              # 100 ms transfer (> 3 steps): nothing to pin
+        self.assertAlmostEqual(c["window_past_tc_ms_median"], 0.0, delta=0.5)
+        self.assertAlmostEqual(c["transfer_loss_ms"]["point"], c["transfer_loss_ms_end_at_tc"]["point"], delta=0.5)
+
+    def test_r_label_ignores_the_variant_and_the_per_boot_values(self):
+        cell = {m: {"transfer_loss_fraction": {"point": 0.05, "lo": 0.04, "hi": 0.06}, "mde_loss_fraction": 0.01,
+                    "transfer_loss_fraction_end_at_tc": {"point": 9.0, "lo": 9.0, "hi": 9.0}, "loss_fraction_by_boot": {"b": {"loss_fraction_mean": 9.0}}} for m in L.MODELS}
+        self.assertEqual(A.r_label(cell), "FOLD")
+        d = A.r_label_detail(cell)
+        self.assertEqual(d["a31"]["loss_fraction_end_at_tc"]["point"], 9.0)
+        self.assertIn("loss_fraction_by_boot", d["nano"])
+
+    def test_per_boot_values_are_reported(self):
+        c = self.run_an()
+        self.assertEqual(len(c["loss_fraction_by_boot"]), 1)
+        self.assertEqual(next(iter(c["loss_fraction_by_boot"].values()))["n"], 6)
+
+
+class FailedEventAndLeaveOneOutTest(unittest.TestCase):
+    """audit M5: (i) an errored or background-death event with a huge stall must not move any label input (the filter in r_boot, and the quiet interval that follows a failed
+    event is not used); (ii) the leave-one-quiet-out baseline keeps the sham spread honest: switching it off makes the sham sd smaller on a stepped (non-linear) baseline."""
+
+    def R(self, **kw):
+        with tempfile.TemporaryDirectory() as t:
+            make_raw(Path(t), **kw)
+            return A.analyze(Path(t))["R"]["nano|nvlink|b8|L32768"]
+
+    def test_failed_events_with_a_big_stall_do_not_change_the_cell_summary(self):
+        for kind in ("error", "bgdead", "bgdead_before"):
+            quiet = self.R(bad_idx=3, bad_stall=0.0, bad_kind=kind)
+            loud = self.R(bad_idx=3, bad_stall=0.6, bad_kind=kind)
+            self.assertEqual(json.dumps(quiet, sort_keys=True), json.dumps(loud, sort_keys=True), kind)
+            self.assertLessEqual(loud["transfer_window_rel_increase"]["n_events"], 5)
+
+    def test_the_failed_event_itself_has_no_contrast(self):
+        c = self.R(bad_idx=3, bad_stall=0.6, bad_kind="bgdead")
+        self.assertEqual(c["transfer_window_rel_increase"]["n_events"], 4)                  # 6 events - the failed one - the one right after it (no clean quiet interval)
+
+    def test_leave_one_quiet_out_is_what_keeps_the_sham_spread(self):
+        kw = dict(stall_s=0.0, level=0.02, level_period=12.5, n_events=6)
+        real = self.R(**kw)["placebo_sd"]
+        with mock.patch.object(A, "event_baseline", lambda curves, quiet, own, base_all: base_all):          # mutation: no leave-out, the all-epoch fit for every event
+            off = self.R(**kw)["placebo_sd"]
+        self.assertGreater(real, 0.015)
+        self.assertGreater(real, 1.3 * off)
 
 
 if __name__ == "__main__":
