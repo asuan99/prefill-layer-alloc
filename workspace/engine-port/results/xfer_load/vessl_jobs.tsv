@@ -1,0 +1,2 @@
+submitted_utc	job_name	commit	spec	rate_usd_h	image	target	array	fetched
+2026-11-22T18:56:46Z	pdmux-xfer-load-8469aca-20261122185634	8469aca3eba43f4302c092e79d1d61e1b2ae8cba	resourcespec-a100x2	2.96	ghcr.io/asuan99/sglang-py312-xfer-runtime@sha256:9ef3e14e5349546419f80d395b6ef911295a005bbebea45eb8619128e8d80b00	workspace/engine-port/results/xfer_load/xl_job.sh		no
