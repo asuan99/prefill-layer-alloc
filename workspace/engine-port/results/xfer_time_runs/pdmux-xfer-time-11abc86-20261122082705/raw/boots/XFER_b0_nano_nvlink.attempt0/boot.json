@@ -1,0 +1,33 @@
+{
+ "attempt": 0,
+ "boot_id": "XFER_b0_nano_nvlink",
+ "env_path_names": {
+  "MC_INTRANODE_NVLINK": "1",
+  "SGLANG_MOONCAKE_CUSTOM_MEM_POOL": "INTRA_NODE_NVLINK"
+ },
+ "facts": {
+  "decode": {
+   "available_gpu_mem_gb": 22.71,
+   "context_len": 66560,
+   "cuda_graph_s": 42.29,
+   "load_weight_s": 12.32,
+   "max_mamba_cache_size": 64,
+   "max_running_requests": 64,
+   "max_total_num_tokens": 1964172,
+   "ready": true
+  },
+  "prefill": {
+   "available_gpu_mem_gb": 22.98,
+   "context_len": 66560,
+   "load_weight_s": 12.5,
+   "max_mamba_cache_size": 136,
+   "max_running_requests": 136,
+   "max_total_num_tokens": 1333344,
+   "ready": true
+  }
+ },
+ "mode": "disagg",
+ "model": "nano",
+ "path": "nvlink",
+ "ready_reason": "READY"
+}

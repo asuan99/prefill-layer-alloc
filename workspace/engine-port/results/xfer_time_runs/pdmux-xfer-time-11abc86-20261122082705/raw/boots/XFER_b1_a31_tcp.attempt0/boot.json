@@ -1,0 +1,32 @@
+{
+ "attempt": 0,
+ "boot_id": "XFER_b1_a31_tcp",
+ "env_path_names": {
+  "MC_FORCE_TCP": "1"
+ },
+ "facts": {
+  "decode": {
+   "available_gpu_mem_gb": 22.83,
+   "context_len": 66560,
+   "cuda_graph_s": 38.86,
+   "load_weight_s": 0.06,
+   "max_mamba_cache_size": 64,
+   "max_running_requests": 64,
+   "max_total_num_tokens": 365069,
+   "ready": true
+  },
+  "prefill": {
+   "available_gpu_mem_gb": 23.1,
+   "context_len": 66560,
+   "load_weight_s": 0.05,
+   "max_mamba_cache_size": 64,
+   "max_running_requests": 64,
+   "max_total_num_tokens": 365069,
+   "ready": true
+  }
+ },
+ "mode": "disagg",
+ "model": "a31",
+ "path": "tcp",
+ "ready_reason": "READY"
+}

@@ -1,0 +1,17 @@
+# dry-run 2026-11-22 (제출 없음). worktree ~/Experiments/KISTI/prefill-layer-alloc-xfer, branch xfer-time-r1, 하네스 커밋 b18a8a98.
+# ★막힘: launch.sh는 새 이미지(sglang-py312-xfer-runtime, mooncake·sglang-router·libibverbs 포함)의 digest가 있어야 명령을 낸다.
+#   그 이미지는 아직 빌드·push되지 않았다(사용자 승인 필요) -> A는 거부 출력이 정상이다. 자리표시 digest로 우회하지 않았다.
+# 필요한 것: (1) build_image_sglang_py312_xfer.sh 빌드 + 공개 ghcr push (2) digest를 scripts/vessl/vessl.xfer.env의 PDMUX_VESSL_IMAGE_XFER에 기입 (3) 봉인(HARNESS_DIGEST.txt) 뒤 커밋 -> 이 dry-run을 다시 뽑는다(커밋 해시·job name이 바뀐다).
+#
+# ## A. 실제 환경: PDMUX_VESSL_ENV=workspace/engine-port/scripts/vessl/vessl.xfer.env bash scripts/vessl/launch.sh --campaign xfer_time --target workspace/engine-port/results/xfer_time/xt_job.sh --env PDMUX_XFER_SEALED=1
+ERROR: PDMUX_VESSL_IMAGE not filled in workspace/engine-port/scripts/vessl/vessl.xfer.env
+# (rc=2)
+#
+# ## B. 부분 출력 — 제출용이 아님. 이미지 인자만 기존 py312 이미지(4414b5f9, mooncake 없음)로 바꿔 나머지 필드(스펙 a100x2·단가·볼륨·env·명령)를 미리 보인 것.
+# ##    실제 dry-run에서는 -i 와 PDMUX_IMAGE 값(그리고 커밋 해시·job name)만 달라진다. 이 이미지로 제출하면 xt_job.sh가 ABORT_IMAGE(rc 13)로 끝난다.
+job name : pdmux-xfer-time-b18a8a9-20261121165021
+commit   : b18a8a98128b000312d31611126e29752caeac44
+rate     : $2.96/h (resourcespec-a100x2) -- billed while running
+command  : vesslctl job create -n pdmux-xfer-time-b18a8a9-20261121165021 -r resourcespec-a100x2 -i ghcr.io/asuan99/sglang-py312-runtime@sha256:4414b5f98e43325848f3e15cfe40f05ba3d95d30463c3f30b9a8a557ded94a82 --image-pull-policy IfNotPresent --cluster-volume clustervol-havdzigstmv7:/data --object-volume objvol-9vgmwmerzwd3:/io -e PDMUX_COMMIT=b18a8a98128b000312d31611126e29752caeac44 -e PDMUX_JOB_NAME=pdmux-xfer-time-b18a8a9-20261121165021 -e PDMUX_CAMPAIGN=xfer_time -e PDMUX_TARGET=workspace/engine-port/results/xfer_time/xt_job.sh -e PDMUX_IMAGE=ghcr.io/asuan99/sglang-py312-runtime@sha256:4414b5f98e43325848f3e15cfe40f05ba3d95d30463c3f30b9a8a557ded94a82 -e PDMUX_SPEC=resourcespec-a100x2 -e PDMUX_XFER_SEALED=1 --tag xfer-time --cmd bash\ /io/code/b18a8a98128b000312d31611126e29752caeac44/job_entry.sh
+(dry-run: nothing uploaded or created; add --submit after approval)
+# 자체 집행 상한(vesslctl에 시계 상한 플래그 없음): xt_job.sh cap_min=113분 (xt_spec.HARD_CAP_MIN, 러너 추정 74.8분 x 1.5). 러너 밖 시작 비용 허용분 30분은 [제안, 미측정].

@@ -1,0 +1,44 @@
+plan 4ce23ec91880  gate invalid paths: []
+  boot XFER_b0_a31_tcp: OK attempts=1
+  boot XFER_b0_nano_nvlink: OK attempts=1
+  boot XFER_b0_nano_tcp: OK attempts=1
+  boot XFER_b0_a31_nvlink: OK attempts=1
+  boot XFER_b1_a31_nvlink: OK attempts=1
+  boot XFER_b1_nano_tcp: OK attempts=1
+  boot XFER_b1_nano_nvlink: OK attempts=1
+  boot XFER_b1_a31_tcp: OK attempts=1
+cell (model|path|L)  status  rep_ms  prefill_ms  ratio
+  nano|tcp|1024          OK                  130.93      119.3   1.098
+  nano|tcp|2048          OK                  145.46      232.0   0.627
+  nano|tcp|4096          OK                  170.95      453.9   0.377
+  nano|tcp|8192          OK                  222.60      891.2   0.250
+  nano|tcp|16384         OK                  325.41     1803.4   0.180
+  nano|tcp|32768         OK                  548.59     3724.5   0.147
+  nano|tcp|65536         OK                  973.93     7868.0   0.124
+  nano|nvlink|1024       OK                    3.79      119.9   0.032
+  nano|nvlink|2048       OK                    3.94      232.6   0.017
+  nano|nvlink|4096       OK                    4.35      455.1   0.010
+  nano|nvlink|8192       OK                    4.75      894.2   0.005
+  nano|nvlink|16384      OK                    5.42     1806.7   0.003
+  nano|nvlink|32768      OK                    7.58     3740.1   0.002
+  nano|nvlink|65536      BOOT_DISAGREE          nan        nan     nan
+  a31|tcp|1024           OK                  110.54       57.5   1.923
+  a31|tcp|2048           OK                  214.35      108.5   1.975
+  a31|tcp|4096           OK                  402.66      221.0   1.822
+  a31|tcp|8192           OK                  795.62      469.6   1.694
+  a31|tcp|16384          OK                 1598.81     1118.3   1.430
+  a31|tcp|32768          OK                 3190.59     2997.5   1.064
+  a31|tcp|65536          OK                 6362.51     9040.2   0.704
+  a31|nvlink|1024        OK                    7.94       57.5   0.138
+  a31|nvlink|2048        OK                    8.95      109.3   0.082
+  a31|nvlink|4096        BOOT_DISAGREE          nan        nan     nan
+  a31|nvlink|8192        OK                   12.67      473.3   0.027
+  a31|nvlink|16384       OK                   15.56     1126.6   0.014
+  a31|nvlink|32768       OK                   25.45     3020.0   0.008
+  a31|nvlink|65536       OK                   46.01     9113.8   0.005
+  fit nano|tcp: {'status': 'OK', 'n_cells': 7, 'slope_ms_per_token': 0.013084786786523936, 'intercept_ms': 116.60356117391038, 'r2': 0.9999143619814883, 'effective_rate_GBps': 1.2521411519577785, 'k_bytes_per_token': 16384, 's_bytes': 143548416, 'intercept_over_state_time': 1.0171071299782188, 'per_boot': {'XFER_b0_nano_tcp': {'slope_ms_per_token': 0.013186425925786333, 'intercept_ms': 114.8452177983655, 'r2': 0.9998618152243907, 'n': 7}, 'XFER_b1_nano_tcp': {'slope_ms_per_token': 0.013054717429949842, 'intercept_ms': 117.59217437115853, 'r2': 0.999918425749134, 'n': 7}}}
+  fit nano|nvlink: {'status': 'OK', 'n_cells': 6, 'slope_ms_per_token': 0.00011524525075223709, 'intercept_ms': 3.7319642220582088, 'r2': 0.9920423611366109, 'effective_rate_GBps': 142.1663790313022, 'k_bytes_per_token': 16384, 's_bytes': 143548416, 'intercept_over_state_time': 3.696034097125712, 'per_boot': {'XFER_b0_nano_nvlink': {'slope_ms_per_token': 0.0001384320905310386, 'intercept_ms': 3.492720985795832, 'r2': 0.989501441341854, 'n': 7}, 'XFER_b1_nano_nvlink': {'slope_ms_per_token': 0.00011900756717163208, 'intercept_ms': 3.7672506851390346, 'r2': 0.9954200629136172, 'n': 7}}}
+  fit a31|tcp: {'status': 'OK', 'n_cells': 7, 'slope_ms_per_token': 0.09695938628619914, 'intercept_ms': 9.38700046390295, 'r2': 0.9999954125548487, 'effective_rate_GBps': 1.3095792461515745, 'k_bytes_per_token': 126976, 's_bytes': 0, 'per_boot': {'XFER_b0_a31_tcp': {'slope_ms_per_token': 0.0941094828762792, 'intercept_ms': 42.36451001307955, 'r2': 0.9993835128603193, 'n': 7}, 'XFER_b1_a31_tcp': {'slope_ms_per_token': 0.09888135655608615, 'intercept_ms': -7.251390431279788, 'r2': 0.9998383814415305, 'n': 7}}}
+  fit a31|nvlink: {'status': 'OK', 'n_cells': 6, 'slope_ms_per_token': 0.0005830023553961482, 'intercept_ms': 7.193519406362142, 'r2': 0.9968127186690581, 'effective_rate_GBps': 217.79671870059641, 'k_bytes_per_token': 126976, 's_bytes': 0, 'per_boot': {'XFER_b0_a31_nvlink': {'slope_ms_per_token': 0.0005952754380872801, 'intercept_ms': 7.318189132145083, 'r2': 0.9970522880494409, 'n': 7}, 'XFER_b1_a31_nvlink': {'slope_ms_per_token': 0.0005725509800028639, 'intercept_ms': 7.292079018032842, 'r2': 0.9971124319577681, 'n': 7}}}
+  slope ratio a31/nano: {'tcp': {'ratio': 7.410085305024452, 'expected': 7.75, 'rel_dev': -0.043859960642006146}, 'nvlink': {'ratio': 5.058797231041915, 'expected': 7.75, 'rel_dev': -0.34725197018814}}
+  접는 기준: {'tcp': {'decision': 'KEEP', 'boot_ratios': [1.0294559395994616, 1.0908859228520094], 'boot_intervals': ['KEEP', 'KEEP'], 'cell_status': 'OK'}, 'nvlink': {'decision': 'FOLD', 'boot_ratios': [0.0087838728918019, 0.008340010959694447], 'boot_intervals': ['FOLD', 'FOLD'], 'cell_status': 'OK'}}

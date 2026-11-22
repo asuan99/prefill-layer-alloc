@@ -1,0 +1,15 @@
+{
+ "digest": "d009d95f3f096223941a9fba96adf879546dfff93aa129dde2b1a0104e070864",
+ "files": {
+  "env/docker/Dockerfile.sglang-py312-xfer-runtime": "3275409e2ed1b42de87c634974ab0203d08cacc4a4c67eaddde85864ff0dc7da",
+  "results/xfer_time/xt_analyze.py": "eba867d4836cddd2e61b87076776603d5f81334a1db2103eecba33d3fe2e6b48",
+  "results/xfer_time/xt_digest.py": "e4458e6faceaeddceead0a7f75626bd2b367ecc649fd32fa8ecd501580de591b",
+  "results/xfer_time/xt_job.sh": "e32a15b17bb4c6fadce92df667556bf0c30641da02610f2fcb054d5edd03458a",
+  "results/xfer_time/xt_runner.py": "2588a6e2139c9561a5fcfa748b20b8c34a7f4fb73a96eefe372c3a0cd1a80cd3",
+  "results/xfer_time/xt_spec.py": "3dd394905ac41f303480d6d8d4348b2083f033ae9c8e8761cb396dee7ebd8b18",
+  "scripts/compo/make_variant.py": "7c3aa729d12ef50dc90f8eea4a0466dbe17aae6f5056aaba377f6ce946a25f3f",
+  "scripts/costmodel/analytic_terms.py": "40fa7be1fe054ceccf8a4b73e9a5b6f93c4f806fb6a9ea129dce8b10050c462f",
+  "scripts/vessl/engine_tree.py": "8151d72a7d556174b2feea148fe56fb12e0ebb2865656d3f54ea8c88d0aa102d"
+ },
+ "plan_sha": "4ce23ec91880b20d06fe53329eeb34e383a470d8449484a0198dad2a49068058"
+}

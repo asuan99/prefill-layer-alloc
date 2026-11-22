@@ -1,0 +1,112 @@
+{
+ "aborted": "",
+ "boots": [
+  {
+   "attempts": [
+    {
+     "attempt": 0,
+     "invalid_lengths": [],
+     "n_done": 150,
+     "reason": "",
+     "status": "OK"
+    }
+   ],
+   "boot_id": "XFER_b0_a31_tcp",
+   "status": "done"
+  },
+  {
+   "attempts": [
+    {
+     "attempt": 0,
+     "invalid_lengths": [],
+     "n_done": 150,
+     "reason": "",
+     "status": "OK"
+    }
+   ],
+   "boot_id": "XFER_b0_nano_nvlink",
+   "status": "done"
+  },
+  {
+   "attempts": [
+    {
+     "attempt": 0,
+     "invalid_lengths": [],
+     "n_done": 150,
+     "reason": "",
+     "status": "OK"
+    }
+   ],
+   "boot_id": "XFER_b0_nano_tcp",
+   "status": "done"
+  },
+  {
+   "attempts": [
+    {
+     "attempt": 0,
+     "invalid_lengths": [],
+     "n_done": 150,
+     "reason": "",
+     "status": "OK"
+    }
+   ],
+   "boot_id": "XFER_b0_a31_nvlink",
+   "status": "done"
+  },
+  {
+   "attempts": [
+    {
+     "attempt": 0,
+     "invalid_lengths": [],
+     "n_done": 150,
+     "reason": "",
+     "status": "OK"
+    }
+   ],
+   "boot_id": "XFER_b1_a31_nvlink",
+   "status": "done"
+  },
+  {
+   "attempts": [
+    {
+     "attempt": 0,
+     "invalid_lengths": [],
+     "n_done": 150,
+     "reason": "",
+     "status": "OK"
+    }
+   ],
+   "boot_id": "XFER_b1_nano_tcp",
+   "status": "done"
+  },
+  {
+   "attempts": [
+    {
+     "attempt": 0,
+     "invalid_lengths": [],
+     "n_done": 150,
+     "reason": "",
+     "status": "OK"
+    }
+   ],
+   "boot_id": "XFER_b1_nano_nvlink",
+   "status": "done"
+  },
+  {
+   "attempts": [
+    {
+     "attempt": 0,
+     "invalid_lengths": [],
+     "n_done": 150,
+     "reason": "",
+     "status": "OK"
+    }
+   ],
+   "boot_id": "XFER_b1_a31_tcp",
+   "status": "done"
+  }
+ ],
+ "gate_invalid_paths": [],
+ "job": "XFER",
+ "plan_sha": "4ce23ec91880b20d06fe53329eeb34e383a470d8449484a0198dad2a49068058"
+}

@@ -1,0 +1,17 @@
+=== Job ===
+Name:                 pdmux-xfer-time-159d159-20261122082304
+Slug:                 job-80w849wer3o3
+State:                failed
+Image:                ghcr.io/asuan99/sglang-py312-xfer-runtime@sha256:9ef3e14e5349546419f80d395b6ef911295a005bbebea45eb8619128e8d80b00
+Command:              bash /io/code/159d159e9763cbc1605906fda64a7344b6a154b3/job_entry.sh
+Cluster:              cluster-betelgeuse
+Resource Spec:        resourcespec-a100x2
+Job Type:             k8s-job
+Created:              2026-11-22T08:23:14Z
+Started At:           2026-11-22T08:23:20Z
+Completed At:         2026-11-22T08:24:15Z
+Duration:             55s
+Image Pull Policy:    IfNotPresent
+Env Vars:             PDMUX_COMMIT=159d159e9763cbc1605906fda64a7344b6a154b3, PDMUX_JOB_NAME=pdmux-xfer-time-159d159-20261122082304, PDMUX_CAMPAIGN=xfer_time, PDMUX_TARGET=workspace/engine-port/results/xfer_time/xt_job.sh, PDMUX_IMAGE=ghcr.io/asuan99/sglang-py312-xfer-runtime@sha256:9ef3e14e5349546419f80d395b6ef911295a005bbebea45eb8619128e8d80b00, PDMUX_SPEC=resourcespec-a100x2, PDMUX_XFER_SEALED=1
+Object Volumes:       objvol-9vgmwmerzwd3:/io
+Cluster Volumes:      clustervol-havdzigstmv7:/data
