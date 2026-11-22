@@ -392,6 +392,24 @@ class ProbeFixtureTest(unittest.TestCase):
         self.assertEqual(c["batch_sizes_by_rep"], [[1, 4, 4, 4, 3]])
         self.assertEqual(c["confirm_delay_negative"], 0)
 
+    def test_a31_nvlink_burst_probe2(self):
+        """Probe 2 (a31 dummy, NVLink; reference data): the 4k x 16 burst has a metric_sum source, X-bar ~16 ms, ratio ~0.07 (one decode step of bias cannot lift it to 0.2); the engine
+        metric as it stands reads 0.34 (poll lateness).  n=1: X-bar ~ transfer (~9 ms), confirmation delay ~0."""
+        lb, s = self.summaries("a31nv1", "a31", "nvlink")
+        c = s["a31|nvlink|L4096|n16"]["boots"]["a31nv1"]
+        self.assertEqual(c["n_joined"], 16)
+        self.assertEqual(c["x_rep_sources"], {"metric_sum": 1})
+        self.assertEqual(c["batch_sizes_by_rep"], [[1, 4, 4, 4, 3]])
+        self.assertAlmostEqual(c["ratio"], 0.075, delta=0.01)
+        self.assertAlmostEqual(c["x_boot_mean_s"], 0.0166, delta=0.002)
+        self.assertGreater(c["engine_metric_as_is"]["ratio_mean"], 0.3)
+        self.assertFalse(s["a31|nvlink|L4096|n16"]["rounding_blocks_label"])
+        one = s["a31|nvlink|L4096|n1"]["boots"]["a31nv1"]
+        self.assertEqual(one["x_rep_sources"], {"metric_sum": 3})
+        self.assertLess(abs(one["confirm_delay_s"]["median"]), 0.002)
+        bias_band = 0.0115 / one["p1_s"]                                                     # one decode step (11.5 ms at 16) over P1
+        self.assertLess(c["ratio"], L.S_FOLD_BELOW - bias_band)                              # the label side does not depend on the step bias
+
     def test_label_from_the_fixture_boots(self):
         _, sn = self.summaries("nv1", "nano", "nvlink")
         _, sa = self.summaries("a31tcp_rev1", "a31", "tcp")

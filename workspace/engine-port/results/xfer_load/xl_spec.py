@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 """Registered constants, plan, command builders and time model of the KV 전달 시간 (부하) Job (PREREG_XFER_LOAD rev0 -> rev1 DRAFT, NOT SEALED).
+rev1 draft v5 (2026-11-22, after probe 2 = a31 / NVLink, probe_2026-11-22/raw/a31nv1; reference values only): a31 step model refit to the decode-log medians at b = 8 / 9 / 16 / 17
+  (the v4 extrapolation 14.0 ms at b = 16 was 24% too high: observed 11.3 ms); join window now includes the long request's own context term and a JOIN_MARGIN (b = 8, L = 32k joined
+  windows were 1.57-1.73 s against a modelled 1.53 s -> 2 of 24 events had 1 join sham instead of 2); BOOT_S measured (a31 67-105 s, Nano 81-111 s; v4 had 60 / 75).
 rev1 draft v3 (2026-11-22): sending-side numerator = (decode saw Success) - (prefill transfer-queue entry), denominator = same-boot n=1 prefill median (xl_analyze.s_cell_summary);
   s_expect_x / join_extra_ms_pred added (model expectation, formula check).  No runtime change: decode.log is already written by the runner.
 rev1 draft (2026-11-22, after probe_2026-11-22/, reference values only): QUIET_S constant replaced by quiet_s() (D1), SHAM_PER_EVENT 3 -> 2, K_EVENTS 8 -> K_EVENTS (D2),
@@ -271,8 +274,8 @@ def join_extra_ms_pred(model: str, L: int) -> float:
 
 # ---- time model (minutes; first-principles from xt_spec constants, NOT measurements) ------------------------------------------------
 CUDA_GRAPH_BS = (1, 2, 4, 8, 12, 16, 24, 32, 40, 48, 56, 64)   # decode cuda_graph_bs (boot log server_args); a batch of b runs in the next graph size >= b
-STEP_S = {"nano": 0.0121, "a31": 0.0057}            # decode step = STEP_S + STEP_PER_G_S * graph_size.  nano: probe 2026-11-22 decode-log medians 14.19 ms (b=8), 16.29 (b=16),
-STEP_PER_G_S = {"nano": 0.00026, "a31": 0.000518}    #   15.08 (9 -> graph 12), 17.73 (17 -> graph 24); fit residual <= 0.6 ms.  a31 (probe, b=8 -> 9.85 ms, 9 -> graph 12 -> 11.92 ms; b=16 is an extrapolation)
+STEP_S = {"nano": 0.0121, "a31": 0.00853}           # decode step = STEP_S + STEP_PER_G_S * graph_size.  nano: probe 2026-11-22 decode-log medians 14.19 ms (b=8), 16.29 (b=16),
+STEP_PER_G_S = {"nano": 0.00026, "a31": 0.0001906}   #   a31 v5: least-squares line through the probe-2 decode-log medians (graph 8: 9.91, 12: 11.20, 16: 11.30, 24: 13.15 ms; residual <= 0.4 ms; the steps are at mixed context, drift 6-11 % per 1000 tokens, see PREREG sec 10); v4 line 5.7 + 0.518 g.  Nano: 15.08 (9 -> graph 12), 17.73 (17 -> graph 24); fit residual <= 0.6 ms.  a31 (probe, b=8 -> 9.85 ms, 9 -> graph 12 -> 11.92 ms; b=16 is an extrapolation)
 CLIENT_S = 0.3                                     # per event: scrape x2, thread start/join, json writes
 CAP_FACTOR = 1.3                                   # hard cap = ceil(runner estimate x this)
 
@@ -285,15 +288,25 @@ def step_s(model: str, b: int) -> float:
     return STEP_S[model] + STEP_PER_G_S[model] * graph_size(b)
 
 
-def join_window_s(model: str, b: int) -> float:
-    """Expected length of the join window [first token, last token] of the long request: OUT_LONG steps at batch b + 1."""
-    return OUT_LONG * step_s(model, b + 1)
+JOIN_MARGIN = 1.25                                 # v5: join window the quiet interval must hold = nominal x this (probe 2: observed / nominal 1.03-1.13 at b = 16, 8; drift inside the window)
+
+
+def join_window_nominal_s(model: str, b: int, L: int | None = None) -> float:
+    """Expected length of the join window [first token, last token] of the long request: OUT_LONG steps at batch b + 1, each step longer by the joined request's own
+    context term (xl_spec.join_extra_ms_pred, memory-bound lower bound; v5; L None = without it, the v4 form)."""
+    extra = join_extra_ms_pred(model, L) / 1e3 if L else 0.0
+    return OUT_LONG * (step_s(model, b + 1) + extra)
+
+
+def join_window_s(model: str, b: int, L: int | None = None) -> float:
+    """Join window length the quiet interval has to hold SHAM_PER_EVENT copies of (nominal x JOIN_MARGIN)."""
+    return JOIN_MARGIN * join_window_nominal_s(model, b, L)
 
 
 def sham_window_max_s(model: str, path: str, L: int, b: int) -> float:
     """Longest window the quiet interval has to hold SHAM_PER_EVENT copies of: the transfer window (>= 3 steps, expected transfer time x XFER_MARGIN) or the join window."""
     w_x = max(MIN_WINDOW_STEPS * step_s(model, b), XFER_MARGIN * XS.xfer_s(model, path, L))
-    return max(w_x, join_window_s(model, b))
+    return max(w_x, join_window_s(model, b, L))
 
 
 def quiet_s(model: str, path: str, L: int, b: int) -> float:
@@ -305,7 +318,7 @@ def quiet_s(model: str, path: str, L: int, b: int) -> float:
 
 
 def r_event_s(model: str, path: str, L: int, b: int) -> float:
-    return XS.prefill_s(model, L) + XS.xfer_s(model, path, L) + OUT_LONG * step_s(model, b + 1) + quiet_s(model, path, L, b) + CLIENT_S
+    return XS.prefill_s(model, L) + XS.xfer_s(model, path, L) + join_window_nominal_s(model, b, L) + quiet_s(model, path, L, b) + CLIENT_S
 
 
 def r_phase_s(model: str, path: str, b: int) -> float:
@@ -329,13 +342,16 @@ def s_cell_s(model: str, path: str, L: int, n: int) -> float:
     return s_reps(L, n) * s_rep_s(model, path, L, n)
 
 
+BOOT_S = {"nano": 111.0, "a31": 105.0}            # v5: probe boots with fresh caches (ready after 81-111 s Nano, 67-105 s a31); xt_spec.BOOT_S (60 / 75) is kept for the sealed xfer_time
+
+
 def boot_time_s(model: str, path: str) -> dict:
     warm = N_CONN_WARM * 0.3 + sum(XS.prefill_s(model, L) + XS.xfer_s(model, path, L) + 1.0 for L in WARM_LENGTHS) \
         + s_rep_s(model, path, SHAPE_WARM[0], SHAPE_WARM[1]) + 1.0
     r = sum(r_phase_s(model, path, b) for b in B_LIST)
     s = sum(s_cell_s(model, path, L, n) for (L, n) in s_cells(model))
-    total = XS.BOOT_S[model] + XS.STOP_S + XS.CONN_WARM_S + warm + r + s
-    return {"boot_s": XS.BOOT_S[model], "warm_s": warm, "R_s": r, "S_s": s, "total_s": total}
+    total = BOOT_S[model] + XS.STOP_S + XS.CONN_WARM_S + warm + r + s
+    return {"boot_s": BOOT_S[model], "warm_s": warm, "R_s": r, "S_s": s, "total_s": total}
 
 
 def time_model() -> dict:

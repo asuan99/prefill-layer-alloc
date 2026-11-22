@@ -8,7 +8,7 @@ HERE = Path(os.path.abspath(__file__)).parent
 sys.path.insert(0, str(HERE.parent))
 import xl_analyze as A   # noqa: E402
 
-META = {"nv1": ("nano", "nvlink"), "tcp1": ("nano", "tcp"), "a31tcp": ("a31", "tcp"), "a31tcp_rev1": ("a31", "tcp")}
+META = {"a31nv1": ("a31", "nvlink"), "nv1": ("nano", "nvlink"), "tcp1": ("nano", "tcp"), "a31tcp": ("a31", "tcp"), "a31tcp_rev1": ("a31", "tcp")}
 out = {"S": {}, "JOIN_CHECK": {}, "facts": {}}
 for d in sys.argv[2:]:
     p = Path(d)

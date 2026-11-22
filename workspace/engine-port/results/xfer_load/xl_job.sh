@@ -19,7 +19,7 @@ py="${PDMUX_XFER_PY:-/opt/sg312-venv/bin/python}"
 summary="${PDMUX_XLOAD_SUMMARY:-${here}/../xfer_load_runs/${name}}"   # one ".." under results/ -> the volume's results/ (exported)
 raw="${summary}/raw"
 cache="${PDMUX_XFER_CACHE:-${data}/runs/${name}/xload_cache}"
-cap_min=134                                                           # xl_spec.HARD_CAP_MIN (tested equal): runner estimate 102.4 min x 1.3 (rev1 draft v2: 4k x 16 cell with 5 reps; v1 was 129; rev0 146)
+cap_min=144                                                           # xl_spec.HARD_CAP_MIN (tested equal): runner estimate 110.3 min x 1.3 (rev1 draft v5: BOOT_S measured, join window margin; v4 was 102.4 -> 134)
 
 if [[ "${PDMUX_XLOAD_SEALED:-}" != 1 && "${PDMUX_XLOAD_TEST_MODE:-}" != 1 ]]; then
   echo "ABORT_UNSEALED: xfer-load harness not sealed (PREREG_XFER_LOAD rev0)" >&2; exit 16

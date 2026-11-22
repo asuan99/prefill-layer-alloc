@@ -1,0 +1,54 @@
+{
+ "b8|L4096": {
+  "n_events": 11,
+  "loss_fraction": [
+   0.0519,
+   0.0372,
+   0.0672
+  ],
+  "loss_ms_point": 0.457,
+  "mde_loss_fraction": 0.022,
+  "mde_loss_ms": 0.189,
+  "placebo_n": 22,
+  "join_extra_ms": 0.45
+ },
+ "b8|L32768": {
+  "n_events": 11,
+  "loss_fraction": [
+   0.1188,
+   0.1106,
+   0.1289
+  ],
+  "loss_ms_point": 2.977,
+  "mde_loss_fraction": 0.0042,
+  "mde_loss_ms": 0.107,
+  "placebo_n": 22,
+  "join_extra_ms": 2.61
+ },
+ "b16|L4096": {
+  "n_events": 11,
+  "loss_fraction": [
+   0.0377,
+   0.0168,
+   0.0586
+  ],
+  "loss_ms_point": 0.354,
+  "mde_loss_fraction": 0.0205,
+  "mde_loss_ms": 0.189,
+  "placebo_n": 22,
+  "join_extra_ms": 0.94
+ },
+ "b16|L32768": {
+  "n_events": 11,
+  "loss_fraction": [
+   0.1094,
+   0.101,
+   0.1174
+  ],
+  "loss_ms_point": 2.742,
+  "mde_loss_fraction": 0.0071,
+  "mde_loss_ms": 0.177,
+  "placebo_n": 22,
+  "join_extra_ms": 4.85
+ }
+}

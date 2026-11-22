@@ -163,7 +163,7 @@ class QuietIntervalTest(unittest.TestCase):
                             continue
                         span = L.quiet_s(m, pth, L_, b) - L.QUIET_LEAD_S - L.QUIET_TAIL_S                  # the analyzer's sham span
                         self.assertGreaterEqual(span, L.SHAM_PER_EVENT * L.XFER_MARGIN * XS.xfer_s(m, pth, L_), (m, pth, L_, b))
-                        self.assertGreaterEqual(span, L.SHAM_PER_EVENT * L.join_window_s(m, b), (m, pth, L_, b))
+                        self.assertGreaterEqual(span, L.SHAM_PER_EVENT * L.join_window_s(m, b, L_), (m, pth, L_, b))
                         self.assertGreaterEqual(span, L.SHAM_PER_EVENT * L.MIN_WINDOW_STEPS * L.step_s(m, b), (m, pth, L_, b))
 
     def test_the_registered_failure_case_a31_tcp_32k_fits(self):
@@ -176,13 +176,30 @@ class QuietIntervalTest(unittest.TestCase):
         """probe 2026-11-22: with rev0 spacing only 4 of 6 events had a 32k join sham (< 5 values -> no sd)."""
         for m in L.MODELS:
             for b in (8, 16):
-                self.assertGreaterEqual(L.quiet_s(m, "nvlink", 32768, b) - L.QUIET_LEAD_S - L.QUIET_TAIL_S, 2 * L.join_window_s(m, b))
+                self.assertGreaterEqual(L.quiet_s(m, "nvlink", 32768, b) - L.QUIET_LEAD_S - L.QUIET_TAIL_S, 2 * L.join_window_s(m, b, 32768))
 
     def test_step_model_reproduces_the_probe_decode_log_medians(self):
         """Reference values (probe 2026-11-22, decode-log medians, not a measurement of the Job): b=8 14.19 ms, 9 -> graph 12 15.08, 16 16.29, 17 -> graph 24 17.73."""
         for b, ms in ((8, 14.19), (9, 15.08), (16, 16.29), (17, 17.73)):
             self.assertAlmostEqual(L.step_s("nano", b) * 1e3, ms, delta=0.7)
         self.assertEqual([L.graph_size(b) for b in (1, 8, 9, 16, 17)], [1, 8, 12, 16, 24])
+
+    def test_v5_a31_step_model_reproduces_probe2_decode_log_medians(self):
+        """Reference values (probe 2, a31 / NVLink boot, decode-log medians; not a measurement of the Job): b=8 9.91 ms, 9 -> graph 12 11.20, 16 11.30, 17 -> graph 24 13.15.
+        The v4 line (5.7 + 0.518 g) gave 14.0 ms at b = 16 (an extrapolation, 24% above the observation)."""
+        for b, ms in ((8, 9.91), (9, 11.20), (16, 11.30), (17, 13.15)):
+            self.assertAlmostEqual(L.step_s("a31", b) * 1e3, ms, delta=0.5)
+
+    def test_v5_join_window_holds_the_probe2_observed_windows_twice(self):
+        """Probe 2 observed join windows [first token, last token] of the 128-token long request (s): b=8 4k 1.27-1.40, 32k 1.57-1.73; b=16 4k 1.47-1.68, 32k 2.06-2.25.
+        With v4 (no context term, no margin) b = 8 / 32k modelled 1.53 s and 2 of 24 events had only one join sham window."""
+        for (b, Ln), top in (((8, 4096), 1.40), ((8, 32768), 1.73), ((16, 4096), 1.68), ((16, 32768), 2.25)):
+            self.assertGreaterEqual(L.join_window_s("a31", b, Ln), top)
+            self.assertGreaterEqual(L.quiet_s("a31", "nvlink", Ln, b) - L.QUIET_LEAD_S - L.QUIET_TAIL_S, 2 * top)
+        self.assertLess(L.join_window_nominal_s("a31", 8, None), L.join_window_nominal_s("a31", 8, 32768))
+
+    def test_v5_boot_time_is_the_measured_one(self):
+        self.assertEqual(L.BOOT_S, {"nano": 111.0, "a31": 105.0})
 
     def test_rev1_budget_is_below_rev0(self):
         self.assertLess(L.time_model()["runner_total_min"], 111.9)           # rev0 runner estimate (PREREG rev0 sec 13)
@@ -209,10 +226,10 @@ class QuietIntervalTest(unittest.TestCase):
             self.assertAlmostEqual(L.join_extra_ms_pred(m, 4096), v4, places=3)
         self.assertEqual(L.HBM_BYTES_PER_S, 2.039e12)                               # ANALYTIC_COST_FORMULAS.md BW
 
-    def test_v3_time_budget_unchanged_by_the_new_definition(self):
-        """The new definition reads logs the Job already writes (decode.log) -> no new request, no longer run."""
-        self.assertEqual(L.time_model()["runner_total_min"], 102.4)
-        self.assertEqual(L.HARD_CAP_MIN, 134)
+    def test_v5_time_budget(self):
+        """v3/v4 (new definition reads logs the Job already writes) 102.4 min / cap 134.  v5: measured boot times (+5.4 min) and the join-window margin (+2.5 min) -> 110.3 / 144."""
+        self.assertEqual(L.time_model()["runner_total_min"], 110.3)
+        self.assertEqual(L.HARD_CAP_MIN, 144)
 
 
 if __name__ == "__main__":
