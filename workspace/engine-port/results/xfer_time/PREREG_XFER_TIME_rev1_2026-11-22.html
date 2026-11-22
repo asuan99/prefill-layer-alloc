@@ -9,6 +9,7 @@ th{background:#f0f0f0} td:first-child,th:first-child{text-align:left} code{backg
 .note{color:#555;font-size:.92em}
 </style></head><body>
 <h1>사전등록 rev1 — 공개 분리 모드의 KV 전달 시간 측정</h1>
+<div class="warn"><b>봉인 기록(2026-11-22)</b>: 이미지 <code>ghcr.io/asuan99/sglang-py312-xfer-runtime@sha256:9ef3e14e5349546419f80d395b6ef911295a005bbebea45eb8619128e8d80b00</code>(recipe <code>a8ca067a</code>) push 뒤 <code>xt_digest.py make</code>로 <code>HARNESS_DIGEST.txt</code>를 한 번 만들었다. 감사 뒤 바뀐 바이트는 Dockerfile의 빌드 시 검사 한 곳뿐이다(<code>import mooncake.engine</code> → 링크 검사; <code>libcuda.so.1</code>은 실행 중인 컨테이너에만 있어 빌드에서 import가 불가능. 실제 import 검사는 <code>xt_job.sh</code>의 image preflight가 Job 안에서 한다). 측정 하네스(<code>xt_*.py</code>, <code>xt_job.sh</code>)는 감사본 <code>a2077c1f</code>와 같은 바이트다. 아래 "봉인하지 않았다" 문장은 봉인 전 시점의 기록이다.</div>
 <div class="warn"><b>rev1 = 하네스 감사 반영판(rev0은 같은 디렉터리에 남김). 봉인하지 않았다 — 이미지 digest가 정해진 뒤 봉인한다.</b> 감사 판정과 처리는 §13. 하네스 지문(<code>HARNESS_DIGEST.txt</code>)이 없으므로 <code>xt_job.sh</code>는
 <code>PDMUX_XFER_SEALED=1</code> 없이는 시작하지 않는다(rc 16). 2026-11-22 작성. 기술 측정이며 정책 결론이 없다.</div>
 
