@@ -1,0 +1,17 @@
+봉인 노트 — xfer_load rev1 v8.1 (2026-11-23)
+(i)   커밋 A (하네스·시험·PREREG 확정): b49a6c9f xfer_load: PREREG rev1 v8.1 ...
+      브랜치 xfer-load-r1. 봉인 때 xl_*.py·xl_job.sh는 커밋 cc0f8993 이후 변경 없음(지문이 덮음).
+(ii)  sha256
+      2a6e1911e149181b1f954f0d3668f3f0aa7ac1904bfcd9b76cfda1830db96268  PREREG_XFER_LOAD_rev1_2026-11-23.html
+      1ab95dd15602c8de9151becd0f246f34dde12d38aee1182a14b3d3e4f147a266  tests/test_xfer_load_spec.py
+      e939ae8b2bfecbb2236c0ca1334ac7661d1539b23723e0e86fc035b086009275  tests/test_xfer_load_runner.py
+      bc26add95672a9cbc77ee7b2d6cb5a94f81a8b27322b5f35e98674848518ab7b  tests/test_xfer_load_analyze.py
+      d08f82ca293cba07bd0737439feb3e7284b346638552b736b79a7a59d9fee29b  tests/test_xfer_load_job.py
+      be36cf4f306943a998e9f333cbbbe826eb548327d05e79f1e5b77d510570dcf3  probe_2026-11-23/NOTE_probe3_xferload_2026-11-23.html
+(iii) CPU 시험: test_xfer_load_{spec,runner,analyze,job}.py 합계 142개 통과 (python -m unittest discover -s workspace/engine-port/tests -p 'test_xfer_load_*.py').
+(iv)  HARNESS_DIGEST 값: 6a45e349f525769db896831691df789f95b7e8d7b06d589d4918bb2b079d2c66
+      (xl_digest.py make --out HARNESS_DIGEST.txt; check rc=0). 지문은 PREREG html을 덮지 않는다 — 본문은 위 sha256과 커밋 A로 고정.
+(v)   절차: Job 회수(fetch.sh) 뒤 로컬 분석 전에
+        python3 workspace/engine-port/results/xfer_load/xl_digest.py check --file workspace/engine-port/results/xfer_load/HARNESS_DIGEST.txt
+      를 돌려 rc 0을 확인한다. 불일치면 분석하지 않고 보고한다.
+감사: 하네스 감사 2회 소진, 추가 감사 없음. 봉인 뒤 지문이 덮는 파일은 고치지 않는다.
