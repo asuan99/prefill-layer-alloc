@@ -230,6 +230,82 @@ class RoundingIntervalTest(unittest.TestCase):
         self.assertGreater(r["x_hi_s"] - r["x_lo_s"], 0.015)
 
 
+class RoundingBlocksLabelTest(unittest.TestCase):
+    """v4 (user decision 2026-11-22): a log_rounded numerator whose rounding interval covers 0.2 / 0.5 gives UNRESOLVED, not a point label."""
+    P1 = 1.0
+
+    @staticmethod
+    def lr_rep(x_pt, x_lo, x_hi, n=4):
+        return {"rep": 0, "n": n, "agg_mean_ms": None, "log_mean_ms": None, "agg_count": None,
+                "reqs": [mk_req(i, x_pt + 0.1, 1.0, 0.1, x_lo=x_lo, x_hi=x_hi) for i in range(n)]}
+
+    def summ(self, x_pt, x_lo, x_hi):
+        return A.s_cell_summary({"b0": [self.lr_rep(x_pt, x_lo, x_hi)]}, {}, {"b0": self.P1})
+
+    def test_crossing_interval_blocks_and_non_crossing_keeps_the_point_label(self):
+        cross = self.summ(0.05, 0.0, 0.25)                    # point 0.05 (FOLD) but interval covers 0.2
+        self.assertTrue(cross["any_log_rounded_rep"])
+        self.assertTrue(cross["rounding_blocks_label"])
+        ok = self.summ(0.05, 0.03, 0.08)                      # interval inside the fold zone
+        self.assertFalse(ok["rounding_blocks_label"])
+        r = lambda c: c["ratio_mean_over_boots"]  # noqa: E731
+        blk = lambda c: ["nano"] if c["rounding_blocks_label"] else []  # noqa: E731
+        self.assertTrue(A.s_label({"nano": r(cross), "a31": 0.05}, blk(cross)).startswith("UNRESOLVED"))
+        self.assertEqual(A.s_label({"nano": r(ok), "a31": 0.05}, blk(ok)), "FOLD")
+        # the same point without the guard would be FOLD: a reverted rule (blocked ignored) fails the line above
+        self.assertEqual(A.s_label({"nano": r(cross), "a31": 0.05}), "FOLD")
+        keep_line = self.summ(0.45, 0.4, 0.6)                 # covers the 0.5 keep line
+        self.assertTrue(keep_line["rounding_blocks_label"])
+
+    def test_missing_bound_blocks_and_exact_source_never_blocks(self):
+        rep = {"rep": 0, "n": 2, "agg_mean_ms": 150.0, "log_mean_ms": None, "agg_count": 2,
+               "reqs": [mk_req(i, 0.2, 1.0, 0.1, x_lo=-5, x_hi=5) for i in range(2)]}           # metric_sum source: interval irrelevant
+        ex = A.s_cell_summary({"b0": [rep]}, {}, {"b0": 1.0})
+        self.assertFalse(ex["any_log_rounded_rep"])
+        self.assertFalse(ex["rounding_blocks_label"])
+        un = {"rep": 0, "n": 2, "agg_mean_ms": None, "log_mean_ms": None, "agg_count": None,
+              "reqs": [dict(mk_req(i, 0.2, 1.0, 0.1), cf=dict(mk_req(i, 0.2, 1.0, 0.1)["cf"], x_lo_s=None, x_hi_s=None)) for i in range(2)]}
+        self.assertTrue(A.s_cell_summary({"b0": [un]}, {}, {"b0": 1.0})["rounding_blocks_label"])   # no printed-speed bound -> cannot exclude the line
+
+    def test_missing_cell_still_not_adjudicated_before_unresolved(self):
+        self.assertTrue(A.s_label({"nano": 0.1}, ["nano"]).startswith("NOT_ADJUDICATED"))
+
+    def test_analyze_wires_the_block_into_the_path_label(self):
+        base = {"ratio_mean_over_boots": 0.05, "ratio_lo_mean_over_boots": 0.05, "ratio_hi_mean_over_boots": 0.05, "x_mean_over_boots_s": 0.01,
+                "rounding_blocks_label": False, "any_log_rounded_rep": False}
+        for blocked_model, expect in (("nano", "UNRESOLVED"), (None, "FOLD")):
+            S = {}
+            for pth in L.PATHS:
+                for m in L.MODELS:
+                    S[f"{m}|{pth}|L{L.S_CRIT_CELL[0]}|n{L.S_CRIT_CELL[1]}"] = dict(base, rounding_blocks_label=(m == blocked_model))
+            with tempfile.TemporaryDirectory() as td:
+                (Path(td) / "plan.json").write_text(json.dumps({"plan": {"boots": []}}))
+                with mock.patch.object(A, "s_summaries", return_value=S):
+                    res = A.analyze(Path(td))
+            for pth in L.PATHS:
+                self.assertTrue(res["labels"][f"S|{pth}"].startswith(expect), res["labels"][f"S|{pth}"])
+
+
+class ReadTogetherTest(unittest.TestCase):
+    def test_companion_values_are_reported_and_do_not_move_the_label(self):
+        cells = {"nano": {"ratio_mean_over_boots": 0.89, "x_mean_over_boots_s": 0.40}, "a31": {"ratio_mean_over_boots": 9.4, "x_mean_over_boots_s": 2.9}}
+        rt = A.s_read_together(cells)
+        self.assertAlmostEqual(rt["ratio_a31_over_nano"], 9.4 / 0.89)
+        self.assertAlmostEqual(rt["x_mean_ms"]["nano"], 400.0)
+        self.assertAlmostEqual(rt["x_mean_ms"]["a31"], 2900.0)
+        self.assertIsNone(A.s_read_together({"a31": cells["a31"]})["ratio_a31_over_nano"])
+        # companion is not a label input: poisoning the X-bar values leaves the label unchanged (s_label has no such argument)
+        poisoned = {m: dict(c, x_mean_over_boots_s=1e9) for m, c in cells.items()}
+        self.assertEqual(A.s_label({m: c["ratio_mean_over_boots"] for m, c in cells.items()}),
+                         A.s_label({m: c["ratio_mean_over_boots"] for m, c in poisoned.items()}))
+        self.assertTrue(A.s_label({"nano": 0.89, "a31": 9.4}).startswith("INTERMEDIATE"))
+
+    def test_summary_carries_the_absolute_numerator(self):
+        rep = SCellSummaryTest.rep(0.4, 1.8, 0.3)
+        s = A.s_cell_summary({"b0": [rep]}, {}, {"b0": 0.5})
+        self.assertAlmostEqual(s["x_mean_over_boots_s"], 0.1)
+
+
 class ConfirmDefinitionTest(unittest.TestCase):
     def test_decode_line_seen_time(self):
         d = A.parse_decode_stats(dec_line(5, 2000.000, 8.5, 190.25) + "\n" + dec_line(6, 2001.0, 2.0, -0.5, breakdown=False) + "\nnoise\n")

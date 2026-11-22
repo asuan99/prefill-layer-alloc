@@ -373,6 +373,12 @@ def s_cell_summary(per_boot: dict, n1_by_boot: dict, p1_by_boot: dict | None = N
     out["engine_metric_as_is_ratio_mean_over_boots"] = sum(as_is) / len(as_is) if as_is else None
     out["engine_metric_over_p1_mean_over_boots"] = sum(as_is_p1) / len(as_is_p1) if as_is_p1 else None
     out["rep_ratio_ci"] = boot_ci(rep_groups)
+    xs_ok = [v["x_boot_mean_s"] for v in out["boots"].values() if v["x_boot_mean_s"] is not None and v["ratio"] is not None]
+    out["x_mean_over_boots_s"] = sum(xs_ok) / len(xs_ok) if xs_ok else None                  # companion value (not a label input): absolute numerator X-bar
+    out["any_log_rounded_rep"] = any(v["x_rep_sources"].get("log_rounded") for v in out["boots"].values())
+    # v4: a cell whose numerator is not (entirely) the exact metric_sum and whose rounding interval covers a label line must not give a point label.  Exact source -> False.
+    out["rounding_blocks_label"] = (bool(crosses_line(out["ratio_mean_over_boots"], out["ratio_lo_mean_over_boots"], out["ratio_hi_mean_over_boots"]))
+                                    if out["any_log_rounded_rep"] and out["ratio_mean_over_boots"] is not None else False)
     return out
 
 
@@ -390,16 +396,31 @@ def crosses_line(point, lo, hi, lines=(None, None)) -> bool | None:
 NEG_CONFIRM_TOL_S = 0.040                # P_i is NEGATIVE by up to one decode step when decode polls late (probe: -17 ms Nano, -10 ms a31); below -40 ms (> 2 steps) the two logs disagree on clock or order: counted and shown
 
 
-def s_label(ratio_by_model: dict) -> str:
-    """Registered label at the judging cell (L=4096, n=16).  ratio_by_model {"nano": r, "a31": r} (rev1 draft v3: mean X / P1, see s_cell_summary)."""
+def s_label(ratio_by_model: dict, blocked=()) -> str:
+    """Registered label at the judging cell (L=4096, n=16).  ratio_by_model {"nano": r, "a31": r} (rev1 draft v3: mean X / P1, see s_cell_summary).
+    v4: `blocked` = models whose numerator is a printed-speed (log_rounded) restoration whose rounding interval covers 0.2 or 0.5 (s_cell_summary `rounding_blocks_label`); any such
+    model makes the label UNRESOLVED (no point label).  A missing cell is still NOT_ADJUDICATED (checked first)."""
     n, a = ratio_by_model.get("nano"), ratio_by_model.get("a31")
     if n is None or a is None:
         return "NOT_ADJUDICATED_missing_cell"
+    if blocked:
+        return "UNRESOLVED_sending_rounding_interval_crosses_line_(" + ",".join(sorted(blocked)) + ")"
     if n < L.S_FOLD_BELOW and a < L.S_FOLD_BELOW:
         return "FOLD"
     if a >= L.S_KEEP_FROM and n < L.S_FOLD_BELOW:
         return "KEEP"
     return "INTERMEDIATE_neither_rule"
+
+
+def s_read_together(cells: dict) -> dict:
+    """v4 companion values printed next to the sending-side label (NOT a label input; the fold/keep lines are unchanged): per path at the judging cell the ratio a31 / Nano
+    and both models' absolute numerator X-bar (ms).  Needed because at 4k even the hybrid keeps a fixed state as most of the transferred bytes, so the label is expected to
+    be a hold and does not show the model difference (model 0.89 vs 9.4 on TCP)."""
+    n, a = cells.get("nano") or {}, cells.get("a31") or {}
+    rn, ra = n.get("ratio_mean_over_boots"), a.get("ratio_mean_over_boots")
+    xn, xa = n.get("x_mean_over_boots_s"), a.get("x_mean_over_boots_s")
+    return {"ratio_a31_over_nano": (ra / rn) if (rn and ra is not None) else None,
+            "x_mean_ms": {"nano": xn * 1e3 if xn is not None else None, "a31": xa * 1e3 if xa is not None else None}}
 
 
 def _q(v: list):
@@ -746,15 +767,20 @@ def analyze(raw: Path) -> dict:
                 c = res["S"].get(f"{m}|{pth}|L{cell[0]}|n{cell[1]}")
                 out[m] = c["ratio_mean_over_boots"] if c else None
             return out
-        res["labels"][f"S|{pth}"] = s_label(ratios_at(L.S_CRIT_CELL))
+
+        def blocked_at(cell):
+            return [m for m in L.MODELS if (res["S"].get(f"{m}|{pth}|L{cell[0]}|n{cell[1]}") or {}).get("rounding_blocks_label")]
+        res["labels"][f"S|{pth}"] = s_label(ratios_at(L.S_CRIT_CELL), blocked_at(L.S_CRIT_CELL))
         res["label_detail"][f"S|{pth}"] = {m: {k: (res["S"].get(f"{m}|{pth}|L{L.S_CRIT_CELL[0]}|n{L.S_CRIT_CELL[1]}") or {}).get(k)
                                               for k in ("ratio_mean_over_boots", "ratio_lo_mean_over_boots", "ratio_hi_mean_over_boots", "rep_ratio_ci",
                                                         "engine_metric_as_is_ratio_mean_over_boots", "engine_metric_over_p1_mean_over_boots")} for m in L.MODELS}
         for m in L.MODELS:
             c = res["S"].get(f"{m}|{pth}|L{L.S_CRIT_CELL[0]}|n{L.S_CRIT_CELL[1]}") or {}
             res["label_detail"][f"S|{pth}"][m]["rounding_interval_crosses_line"] = crosses_line(c.get("ratio_mean_over_boots"), c.get("ratio_lo_mean_over_boots"), c.get("ratio_hi_mean_over_boots"))
+        res["label_detail"][f"S|{pth}"]["read_together"] = s_read_together(
+            {m: res["S"].get(f"{m}|{pth}|L{L.S_CRIT_CELL[0]}|n{L.S_CRIT_CELL[1]}") for m in L.MODELS})
         for (L_, n_) in L.S_REF_CELLS:                                   # reference labels (not the registered cell)
-            res["labels"][f"S_ref{L_}x{n_}|{pth}"] = s_label(ratios_at((L_, n_)))
+            res["labels"][f"S_ref{L_}x{n_}|{pth}"] = s_label(ratios_at((L_, n_)), blocked_at((L_, n_)))
         cell = {m: res["R"].get(f"{m}|{pth}|b16|L32768") for m in L.MODELS}
         res["labels"][f"R|{pth}"] = r_label(cell) if all(cell.values()) else "NOT_ADJUDICATED_missing_cell"
         if all(cell.values()):
