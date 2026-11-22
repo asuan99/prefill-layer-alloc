@@ -1,0 +1,33 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>전달 시간 결과 감사 1회차</title>
+<style>body{font-family:sans-serif;max-width:900px;margin:2em auto;line-height:1.6;padding:0 16px}table{border-collapse:collapse}td,th{border:1px solid #999;padding:4px 8px;vertical-align:top}</style></head><body>
+<h1>KV 전달 시간 결과 감사 1회차 (2026-11-22)</h1>
+<p>대상: Job <code>pdmux-xfer-time-11abc86-20261122082705</code>, 보고서 <code>ANALYSIS_XFER_TIME_2026-11-22.html</code>. 감사: claims-auditor(읽기 전용), 메인 세션이 판정 요지를 옮겨 적음. 재감사는 1회 남음(diff만).</p>
+<h2>무결성</h2>
+<p>원자료 sha256 90/90, 등록 분석기 재실행 = Job 내 예비 분석, 봉인 대상 해시 일치. 봉인 후 바이트 변경 2건(Dockerfile 빌드 검사, <code>xt_job.sh</code> 경로 한 줄)은 측정에 영향 없음. 사후 규칙 변경·셀 제외 없음. 부팅 간 불일치 2셀 제외는 판정에 유리하게 작용하지 않음(넣으면 NVLink 기울기 비 4.30/4.81).</p>
+<h2>주장별 판정</h2>
+<table><tr><th>주장</th><th>판정</th><th>요지</th></tr>
+<tr><td>C1 등록 판정(a31 32k: TCP loopback 1.03/1.09 유지, NVLink 0.0088/0.0083 접음)</td><td>CONFIRMED(등록 라벨, 범위 한정)</td><td>제한: a31은 Nano 골격의 Mamba 27층을 attention으로 바꾼 dummy 변형 · TCP 유지는 a31 셀 한정(Nano 32k 비는 0.147) · 분모 prefill은 cuda graph 끈 상태(켜면 비가 커지는 방향, 판정 불변) · NVLink 끝점은 Success 통지</td></tr>
+<tr><td>C2 TCP가 s + k·L에 맞음</td><td>CONFIRMED(기술값)</td><td>"한 속도"는 근사: 모델별 1.25/1.31 GB/s, Nano 잔차가 길이에 따라 −4.2%→+3.2% 단조. 속도는 mooncake TCP 경로 + 22-CPU cgroup의 값</td></tr>
+<tr><td>C3 NVLink는 바이트의 단일 함수가 아님</td><td>CONFIRMED(엔진 지표 기준)</td><td>직접 반례: 1k에서 Nano 160 MB 3.79 ms vs a31 130 MB 7.94 ms</td></tr>
+<tr><td>C4 GPU0 전력 상한 클럭 하강은 판정 부호를 바꾸지 않음</td><td>CONFIRMED</td><td>대칭은 (모델, 경로) 안에서만. 경로 사이는 a31 TCP 52% vs NVLink 94%. 탄성 −0.23은 상관값</td></tr>
+<tr><td>C5 "같은 노드 안에서는 어느 모델이든 전달이 prefill의 1% 미만이라 차이가 없다 → 차별점은 노드 간에서만 남는다"(메인 세션 해석)</td><td>REFUTED(문장 그대로)</td><td>"1% 미만"은 a31 32k 이상·Nano 8k 이상에서만 참(a31 1k는 13.8%) · "차이 없음"은 PREREG §14 금지 문장이고 데이터상 차이는 있음(NVLink 32k 7.6 vs 25 ms, TCP 비 0.147 vs 1.06) · "노드 간에서만 남는다"는 미지지(loopback과 식 외삽뿐) · 측정은 prefill 종료 시점 전달이지 실행 중 선점 이전이 아님 · 동시 1 · 절대 시간 25 ms는 decode step 약 3개·ITL 50 ms의 절반</td></tr></table>
+<h2>점검</h2>
+<p>전달 지표는 Mamba state 전달을 포함(코드 <code>conn.py:1290–1327</code>). state 전송 실패가 Success로 보고되는 결함에 대해 Nano는 게이트 10/10과 측정 140 프롬프트 × 4의 출력 해시 일치로 방어됨. a31(dummy)은 TCP에서 기울기 비 7.41로 바이트 전달이 지지되고, NVLink에서는 경로 간 출력 일치가 조건부 증거(첫 토큰은 prefill 산출)라 방어는 여유 1/23에 기댐.</p>
+<h2>인용 가능</h2><ul>
+<li>VESSL A100-SXM ×2 한 노드, 공개 SGLang 분리 모드(mooncake 0.3.14, prefill eager), 동시 1건에서 a31 32k 요청의 엔진 지표 전달 시간 ÷ prefill 시간은 같은 노드 TCP loopback 1.03/1.09, NVLink 0.0088/0.0083(두 부팅); 등록 기준으로 TCP loopback 유지, NVLink 접음.</li>
+<li>같은 조건 TCP loopback에서 전달 시간은 s + k·L에 대해 두 모델 공통 직선(약 1.31 GB/s, 절편 약 14 ms)에 14셀 ±4.2%; 모델별 속도 1.25/1.31 GB/s; Nano 절편 117 ms는 state 143.5 MB 전달 시간과 2–7 ms 안에서 정합.</li>
+<li>같은 조건 NVLink에서 전달 시간(Success 통지 기준)은 32k에서 Nano 약 7.6 ms, a31 약 25 ms이고 바이트의 단일 함수가 아니었다.</li>
+<li>노드 안 NVLink의 prefill 종료 시점 전달은 동시 1건에서 prefill 재계산 대비 a31 32k 이상·Nano 8k 이상에서 1% 미만.</li></ul>
+<h2>인용 금지</h2><ol>
+<li>"같은 노드 안에서는 어느 모델·어느 길이든 전달이 prefill의 1% 미만."</li>
+<li>"이전 비용으로는 hybrid와 attention 전용의 차이가 나지 않는다", "차별점이 일반적으로 있다·없다."</li>
+<li>"차별점은 노드 간에서만 남는다" 및 loopback 수치·식 외삽으로 하는 노드 간 망 문장.</li>
+<li>"선점·실행 중 이전 비용이 X", "부하 시 전달이 X."</li>
+<li>"NVLink 실효 속도 142/218/200 GB/s", "NVLink 복사 완료까지 X ms."</li></ol>
+<h2>남는 confound와 해소 실험</h2><ul>
+<li>NVLink 조기 Success: KV 복사 생략 변형 1부팅 또는 KV 조각 해시 대조(엔진 계측 필요, 약 1 GPU-h).</li>
+<li>부하: 동시성 {1,4,16} × 길이 {4k,32k} × 모델 2 × 경로 2, 부팅 2회(약 3–4 GPU-h).</li>
+<li>실행 중 선점 이전: 공개 경로 없음 — 구현 뒤 사전등록.</li>
+<li>노드 간: 2노드 Job 필요, VESSL 가능 여부 미확인.</li>
+<li>분모 운영점: cuda graph 켠 a31 32k 2부팅(약 0.5 GPU-h, 판정 방향 불변 예상, 낮은 우선순위).</li></ul>
+</body></html>
