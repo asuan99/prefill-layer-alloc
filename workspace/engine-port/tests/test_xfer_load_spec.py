@@ -1,0 +1,131 @@
+"""CPU tests of the xfer-load plan and constants (results/xfer_load/xl_spec.py)."""
+import os
+import re
+import sys
+import unittest
+
+ENG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ENG, "results", "xfer_load"))
+import xl_spec as L  # noqa: E402
+import xt_spec as XS  # noqa: E402
+
+
+class PlanTest(unittest.TestCase):
+    def setUp(self):
+        self.plan = L.make_plan()
+
+    def test_plan_is_clean_and_deterministic(self):
+        self.assertEqual(L.plan_problems(self.plan), [])
+        self.assertEqual(L.sha(self.plan), L.sha(L.make_plan()))
+
+    def test_boots_blocks_and_section_order(self):
+        self.assertEqual(len(self.plan["boots"]), 8)
+        self.assertEqual(len(self.plan["gate"]), 3)
+        for blk in (0, 1):
+            self.assertEqual(sorted((b["model"], b["path"]) for b in self.plan["boots"] if b["block"] == blk),
+                             sorted((m, p) for m in L.MODELS for p in L.PATHS))
+        order0 = [(b["model"], b["path"]) for b in self.plan["boots"] if b["block"] == 0]
+        order1 = [(b["model"], b["path"]) for b in self.plan["boots"] if b["block"] == 1]
+        self.assertEqual(order1, list(reversed(order0)))
+        self.assertEqual({b["section_first"] for b in self.plan["boots"] if b["block"] == 0}, {"S"})
+        self.assertEqual({b["section_first"] for b in self.plan["boots"] if b["block"] == 1}, {"R"})
+
+    def test_program_section_order_matches_flag(self):
+        for b in self.plan["boots"]:
+            kinds = [s["kind"] for s in b["program"] if s["kind"] in ("S_cell", "R_phase")]
+            first = kinds[0][0]
+            self.assertEqual(first, b["section_first"])
+            self.assertEqual(kinds, sorted(kinds, key=lambda k: k[0] != first))        # sections are contiguous
+
+    def test_cells_and_requests(self):
+        for b in self.plan["boots"]:
+            rs = [s for s in b["program"] if s["kind"] == "R_phase"]
+            ss = [s for s in b["program"] if s["kind"] == "S_cell"]
+            self.assertEqual(sorted(s["b"] for s in rs), [0, 8, 16])
+            self.assertTrue(all(blk["K"] == 8 for s in rs for blk in s["blocks"]))
+            n_s = sum(s["reps"] * s["n"] for s in ss)
+            self.assertEqual(n_s, 114 if b["model"] == "nano" else 82)
+            self.assertEqual(sum(blk["K"] for s in rs for blk in s["blocks"]), 48)
+            self.assertEqual(len(ss), 7 if b["model"] == "nano" else 6)
+
+    def test_extra_cell_only_for_nano(self):
+        self.assertIn((32768, 16), L.s_cells("nano"))
+        self.assertNotIn((32768, 16), L.s_cells("a31"))
+
+    def test_memory_arithmetic(self):
+        self.assertTrue(L.s_memory("a31", 32768, 8)["fits"])
+        self.assertFalse(L.s_memory("a31", 32768, 16)["fits"])
+        self.assertFalse(L.s_memory("a31", 32768, 11)["fits"])
+        self.assertTrue(L.s_memory("nano", 32768, 16)["fits"])
+        self.assertTrue(L.s_memory("a31", 4096, 16)["fits"])
+        kv = L.s_memory("a31", 32768, 16)["kv_gb"]
+        self.assertAlmostEqual(kv, 16 * 32768 * 126976 / 1e9, places=3)                # analytic_terms: 126,976 B/token
+        for m in L.MODELS:
+            self.assertTrue(L.r_len_ok(m))
+
+    def test_plan_problem_detection(self):
+        bad = L.make_plan()
+        bad["boots"][0]["program"] = [s for s in bad["boots"][0]["program"] if s["kind"] != "shape_warm"]
+        self.assertTrue(any("shape warm" in p for p in L.plan_problems(bad)))
+        bad = L.make_plan()
+        for s in bad["boots"][0]["program"]:
+            if s["kind"] == "S_cell":
+                s["reps"] += 1
+        self.assertTrue(L.plan_problems(bad))
+        bad = L.make_plan()
+        a31 = next(b for b in bad["boots"] if b["model"] == "a31")
+        a31["program"].append({"kind": "S_cell", "L": 32768, "n": 16, "reps": 2})
+        self.assertTrue(L.plan_problems(bad))
+
+    def test_prompts_are_distinct_across_roles(self):
+        ids = {tuple(XS.make_prompt(128, f"bg{e}", i)[:20]) for e in (1, 2) for i in range(16)}
+        self.assertEqual(len(ids), 32)
+        self.assertNotEqual(XS.make_prompt(4096, "r0", 0), XS.make_prompt(4096, "r8", 0))
+
+
+class CommandTest(unittest.TestCase):
+    def test_server_args_equal_xfer_time_plus_logging_flag(self):
+        for role in ("prefill", "decode", "unified"):
+            for m in L.MODELS:
+                a, b = L.server_argv(role, m, "/v/a31"), XS.server_argv(role, m, "/v/a31")
+                self.assertEqual(a[:len(b)], b)
+                self.assertEqual(a[len(b):], ["--enable-request-time-stats-logging"])
+
+    def test_decode_keeps_max_running_requests(self):
+        a = L.server_argv("decode", "nano")
+        self.assertEqual(a[a.index("--max-running-requests") + 1], "64")
+        self.assertIn("--disable-radix-cache", a)
+
+    def test_no_secret_or_pdmux_env_in_server_env(self):
+        e = L.server_env({"HF_TOKEN": "x", "PDMUX_FOO": "1", "VESSLCTL_ACCESS_TOKEN": "y", "PATH": "/bin"}, "nvlink", "/c")
+        self.assertNotIn("HF_TOKEN", e)
+        self.assertNotIn("PDMUX_FOO", e)
+        self.assertNotIn("VESSLCTL_ACCESS_TOKEN", e)
+        self.assertEqual(e["MC_INTRANODE_NVLINK"], "1")
+        self.assertNotIn("MC_FORCE_TCP", e)
+
+
+class TimeModelTest(unittest.TestCase):
+    def test_job_script_cap_equals_spec(self):
+        txt = open(os.path.join(ENG, "results", "xfer_load", "xl_job.sh")).read()
+        cap = int(re.search(r"^cap_min=(\d+)", txt, re.M).group(1))
+        self.assertEqual(cap, L.HARD_CAP_MIN)
+
+    def test_budget(self):
+        t = L.time_model()
+        self.assertLessEqual(t["gpu_hours_expected_2gpu"], 4.0)
+        self.assertGreater(t["runner_total_min"], 60)
+        self.assertEqual(t["hard_cap_min"], L.hard_cap_min(t["runner_total_min"]))
+
+    def test_reduced_variant_is_cheaper(self):
+        base = L.time_model()["runner_total_min"]
+        old = L.K_EVENTS, L.S_EXTRA_NANO
+        try:
+            L.K_EVENTS, L.S_EXTRA_NANO = 6, ()
+            self.assertLess(L.time_model()["runner_total_min"], base - 15)
+        finally:
+            L.K_EVENTS, L.S_EXTRA_NANO = old
+
+
+if __name__ == "__main__":
+    unittest.main()

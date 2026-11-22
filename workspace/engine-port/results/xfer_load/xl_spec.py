@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""Registered constants, plan, command builders and time model of the KV 전달 시간 (부하) Job (PREREG_XFER_LOAD rev0, NOT SEALED).
+
+One Job on 2 x A100, public PD disaggregation (prefill on GPU 0, decode on GPU 1), the same dual-send client as xfer_time.
+Two sections per boot, both on the same boot (model x path):
+  R  받는 쪽 부하: b background decode streams on the decode server; one long request at a time (4k / 32k) -> transfer time,
+     background token spacing in and around the transfer window, and after the long request joined the decode batch.
+  S  보내는 쪽 부하: no background; n long requests sent at once -> transfer time per request (incl. queue wait) and prefill time.
+Reuses xfer_time/xt_spec.py (models, paths, server arguments, prompts, byte model, gate, metrics names).  The only server-argument
+change against xt_spec.server_argv is --enable-request-time-stats-logging (log lines at request completion; see PREREG sec 3).
+Paths: lexical (os.path.abspath, Path.parent), never Path.resolve(): in the Job results/ is a symlink to the volume.
+"""
+from __future__ import annotations
+
+import json
+import os
+import random
+import sys
+from pathlib import Path
+
+HERE = Path(os.path.abspath(__file__)).parent
+ENG = HERE.parents[1]
+XT_DIR = HERE.parent / "xfer_time"                  # lexical sibling (results/xfer_time); both directories are copied into the volume
+sys.path.insert(0, str(XT_DIR))
+sys.path.insert(0, str(ENG / "scripts" / "costmodel"))
+import xt_spec as XS  # noqa: E402
+import analytic_terms as AT  # noqa: E402
+
+JOB = "XLOAD"
+SEED = 20261123
+MODELS, PATHS = XS.MODELS, XS.PATHS
+N_BLOCKS = 2
+BOOT_ATTEMPTS = XS.BOOT_ATTEMPTS
+EXTRA_SERVER_FLAGS = ["--enable-request-time-stats-logging"]       # the only server-argument change vs xt_spec (both roles)
+
+# ---- common warm-up -------------------------------------------------------------------------------------------------
+N_CONN_WARM = XS.N_CONN_WARM                       # 1k discard requests after boot
+BG_WARM_LEN = 128                                  # one discard request of the background prompt length (new prefill shape)
+WARM_LENGTHS = (4096, 32768)                       # one single discard request per length (new shapes)
+OUT_WARM = XS.OUT_TOKENS
+
+# ---- R: receiving-side load -----------------------------------------------------------------------------------------
+B_LIST = (0, 8, 16)                                # background decode streams; 0 = reference without background
+R_LENGTHS = (4096, 32768)
+K_EVENTS = 8                                       # long requests per (boot, b, length)
+OUT_LONG = 128                                     # output tokens of the long request (post-join window ~ 100 steps)
+BG_LEN = 128                                       # background prompt tokens (short input)
+N_BG = 4000                                        # background output tokens (ignore_eos); epoch = N_BG tokens
+NEED_TOK = 1000                                    # an epoch is renewed at an event boundary when the leading stream has <= this many left
+RAMP_STAGGER_S = 0.15                              # between background launches (their own transfers are small; never inside an event)
+SETTLE_S = 3.0                                     # after the last background first token, before the first event
+QUIET_S = 3.5                                      # between the end of one long request and the next send (sham windows live here)
+SHAM_PER_EVENT = 3                                 # quiet-interval windows of the event's own length per event
+SHAM_SPAN_S = (2.5, 0.2)                           # sham windows lie in [t_send - 2.5 s, t_send - 0.2 s]
+ABORT_TIMEOUT_S = 25.0                             # after POST /abort_request, bg streams must end within this; else drain naturally
+
+# ---- S: sending-side load -------------------------------------------------------------------------------------------
+OUT_S = XS.OUT_TOKENS                              # 16
+S_CELLS = ((4096, 1), (4096, 4), (4096, 16), (32768, 1), (32768, 4), (32768, 8))
+S_EXTRA_NANO = ((32768, 16),)                      # a31 cannot hold 16 x 32k (memory, see s_memory)
+S_REPS = {1: 5, 4: 3, 8: 2, 16: 2}
+S_GAP_S = 2.0                                      # idle after every burst
+SHAPE_WARM = (4096, 4)                             # one discard burst: the batch-of-4 prefill shape (4 x 4096 = max_prefill_tokens)
+MAX_PREFILL_TOKENS = 16384                         # server default (boot log server_args)
+
+# ---- memory (computed from the registered pool sizes; analytic_terms for bytes) --------------------------------------------
+POOL_TOKENS_OBSERVED = {"nano": {"prefill": 1333344, "decode": 1964172}, "a31": {"prefill": 365069, "decode": 365069}}   # xfer_time boot facts
+DECODE_RESERVED_TOKENS = 512                       # server default num_reserved_decode_tokens (boot log server_args)
+MEM_USE_LIMIT = 0.85                               # a cell is registered only if n*(L+reserved) <= this fraction of the smaller pool
+
+
+def s_cells(model: str) -> list:
+    return list(S_CELLS) + (list(S_EXTRA_NANO) if model == "nano" else [])
+
+
+def s_memory(model: str, L: int, n: int) -> dict:
+    need = n * (L + DECODE_RESERVED_TOKENS)
+    pool = min(POOL_TOKENS_OBSERVED[model].values())
+    kv = n * L * AT.kv_bytes_per_token(XS.arch(model))
+    return {"tokens_needed": need, "pool_tokens": pool, "frac": need / pool, "kv_gb": kv / 1e9, "fits": need <= MEM_USE_LIMIT * pool}
+
+
+def r_memory(model: str, L: int, b: int) -> dict:
+    """R: one long request + b background streams (BG_LEN input + N_BG output each, plus the reserved decode tokens)."""
+    need = (L + OUT_LONG + DECODE_RESERVED_TOKENS) + b * (BG_LEN + N_BG + DECODE_RESERVED_TOKENS)
+    pool = min(POOL_TOKENS_OBSERVED[model].values())
+    return {"tokens_needed": need, "pool_tokens": pool, "frac": need / pool, "fits": need <= MEM_USE_LIMIT * pool}
+
+
+def r_len_ok(model: str) -> bool:
+    return all(r_memory(model, L, max(B_LIST))["fits"] for L in R_LENGTHS)
+
+
+# ---- analysis constants (xl_analyze) ---------------------------------------------------------------------------------
+BOOT_DISAGREE_FRAC = XS.BOOT_DISAGREE_FRAC
+R_FOLD_BELOW = 0.10                                # receiving side: upper CI of (window mean spacing / sham mean spacing - 1) below this -> fold
+R_RESOLVE_MAX = 0.10                               # ... and only if the sham-based minimum detectable increase is <= this (else UNRESOLVED, no fold)
+S_FOLD_BELOW, S_KEEP_FROM = 0.2, 0.5               # sending side: transfer(incl. wait) / prefill at (L=32768, n=8)
+S_CRIT_CELL = (32768, 8)
+S_REF_CELL = (4096, 16)                            # reference label only: a queue behind several simultaneous short transfers can build here
+MIN_WINDOW_STEPS = 3                               # a transfer window shorter than this many baseline steps is padded (centered)
+CLOCK_SKEW_MAX_S = 0.5                             # server `start=` minus client t_send must lie in [0, this]; else window alignment falls back
+ARCH_GEOM = {"nano": (4, 27), "a31": (31, 0)}
+
+
+# ---- commands ------------------------------------------------------------------------------------------------------------
+def server_argv(role: str, model: str, variant_dir: str = "") -> list:
+    return XS.server_argv(role, model, variant_dir) + EXTRA_SERVER_FLAGS
+
+
+def server_env(base: dict, path, cache_root: str) -> dict:
+    return XS.server_env(base, path, cache_root)
+
+
+# ---- plan ---------------------------------------------------------------------------------------------------------------
+def make_program(rng: random.Random, model: str, section_first: str) -> list:
+    steps = [{"kind": "conn_warm", "k": i} for i in range(N_CONN_WARM)]
+    steps.append({"kind": "bg_warm"})
+    for L in WARM_LENGTHS:
+        steps.append({"kind": "len_warm", "L": L})
+    steps.append({"kind": "shape_warm", "L": SHAPE_WARM[0], "n": SHAPE_WARM[1]})
+    r_steps = []
+    for b in rng.sample(list(B_LIST), len(B_LIST)):
+        blocks = [{"L": L, "K": K_EVENTS} for L in rng.sample(list(R_LENGTHS), len(R_LENGTHS))]
+        r_steps.append({"kind": "R_phase", "b": b, "blocks": blocks})
+    cells = s_cells(model)
+    s_steps = [{"kind": "S_cell", "L": L, "n": n, "reps": S_REPS[n]} for (L, n) in rng.sample(cells, len(cells))]
+    return steps + (s_steps + r_steps if section_first == "S" else r_steps + s_steps)
+
+
+def make_plan() -> dict:
+    rng = random.Random(f"{JOB}:{SEED}")
+    first = [(m, p) for m in MODELS for p in PATHS]
+    rng.shuffle(first)
+    boots = []
+    for block in range(N_BLOCKS):
+        combos = first if block % 2 == 0 else list(reversed(first))
+        section_first = "S" if block % 2 == 0 else "R"                # sections swap their position between the two blocks
+        for m, p in combos:
+            boots.append({"boot_id": f"{JOB}_b{block}_{m}_{p}", "block": block, "model": m, "path": p, "mode": "disagg",
+                          "section_first": section_first, "program": make_program(rng, m, section_first)})
+    gate = []
+    for g in XS.make_plan()["gate"]:                                 # same gate as xfer_time (Nano token equality), own ids
+        g = dict(g)
+        g["boot_id"] = g["boot_id"].replace(XS.JOB, JOB, 1)
+        gate.append(g)
+    return {"job": JOB, "seed": SEED, "models": list(MODELS), "paths": list(PATHS), "gate": gate, "boots": boots,
+            "registered": {"B_LIST": list(B_LIST), "R_LENGTHS": list(R_LENGTHS), "K_EVENTS": K_EVENTS, "OUT_LONG": OUT_LONG, "N_BG": N_BG,
+                           "S_CELLS": [list(c) for c in S_CELLS], "S_EXTRA_NANO": [list(c) for c in S_EXTRA_NANO], "S_REPS": S_REPS}}
+
+
+def sha(obj) -> str:
+    return XS.sha(obj)
+
+
+def plan_problems(plan: dict) -> list:
+    out = []
+    ids = [b["boot_id"] for b in plan["boots"]] + [b["boot_id"] for b in plan["gate"]]
+    if len(set(ids)) != len(ids):
+        out.append("duplicate boot ids")
+    pairs = sorted((b["model"], b["path"]) for b in plan["boots"])
+    if pairs != sorted([(m, p) for m in MODELS for p in PATHS] * N_BLOCKS):
+        out.append("boots are not N_BLOCKS x (model x path)")
+    for blk in range(N_BLOCKS):
+        if sorted((b["model"], b["path"]) for b in plan["boots"] if b["block"] == blk) != sorted((m, p) for m in MODELS for p in PATHS):
+            out.append(f"block {blk} does not hold each (model, path) once")
+    firsts = {b["block"]: b["section_first"] for b in plan["boots"]}
+    if len(set(firsts.values())) != len(firsts):
+        out.append("section order does not differ between blocks")
+    for b in plan["boots"]:
+        prog = b["program"]
+        rs = [s for s in prog if s["kind"] == "R_phase"]
+        ss = [s for s in prog if s["kind"] == "S_cell"]
+        if sorted(s["b"] for s in rs) != sorted(B_LIST):
+            out.append(f"{b['boot_id']}: R phases != B_LIST")
+        for s in rs:
+            if sorted(x["L"] for x in s["blocks"]) != sorted(R_LENGTHS) or any(x["K"] != K_EVENTS for x in s["blocks"]):
+                out.append(f"{b['boot_id']}: R blocks of b={s['b']} != registered")
+        if sorted((s["L"], s["n"]) for s in ss) != sorted(s_cells(b["model"])):
+            out.append(f"{b['boot_id']}: S cells != registered for {b['model']}")
+        for s in ss:
+            if s["reps"] != S_REPS[s["n"]]:
+                out.append(f"{b['boot_id']}: S reps of n={s['n']} != registered")
+            if not s_memory(b["model"], s["L"], s["n"])["fits"]:
+                out.append(f"{b['boot_id']}: S cell L={s['L']} n={s['n']} exceeds {MEM_USE_LIMIT} of the pool")
+        if not r_len_ok(b["model"]):
+            out.append(f"{b['boot_id']}: R long + {max(B_LIST)} background streams do not fit")
+        if max(max(R_LENGTHS) + OUT_LONG, max(L for L, _ in S_CELLS) + OUT_S) > XS.CTX:
+            out.append(f"{b['boot_id']}: input + output exceeds --context-length {XS.CTX}")
+        if not any(s["kind"] == "shape_warm" for s in prog):
+            out.append(f"{b['boot_id']}: no shape warm-up")
+    if (max(R_LENGTHS) not in [L for L, _ in S_CELLS]) or SHAPE_WARM[0] * SHAPE_WARM[1] > MAX_PREFILL_TOKENS:
+        out.append("registered lengths / shape warm-up inconsistent")
+    return out
+
+
+# ---- first-principles expectation of the sending-side ratio (NOT a measurement; PREREG sec 9) -----------------------------------------
+def s_expect(model: str, path: str, L: int, n: int) -> dict:
+    """Serial prefill in batches of floor(MAX_PREFILL_TOKENS / L) (min 1) requests, one FIFO transfer queue (single decode session -> one shard,
+    conn.py:1586), transfer time per request from xt_spec.xfer_s.  Returns mean transfer-incl.-wait, mean prefill (batch forward) and their ratio."""
+    bs = max(1, MAX_PREFILL_TOKENS // L)
+    pf, xf = XS.prefill_s(model, L), XS.xfer_s(model, path, L)
+    lat, fw, free, i = [], [], 0.0, 0
+    t = 0.0
+    while i < n:
+        k = min(bs, n - i)
+        t += k * pf
+        for _ in range(k):
+            fin = max(t, free) + xf
+            free = fin
+            lat.append(fin - t)
+            fw.append(k * pf)
+        i += k
+    ml, mf = sum(lat) / len(lat), sum(fw) / len(fw)
+    return {"latency_s": ml, "prefill_s": mf, "ratio": ml / mf}
+
+
+# ---- time model (minutes; first-principles from xt_spec constants, NOT measurements) ------------------------------------------------
+STEP_S = {"nano": 0.0125, "a31": 0.010}            # decode step at b ~ 1 (xt_spec DECODE16_S / 16)
+STEP_PER_B_S = 0.0004                              # assumed growth per concurrent stream [unmeasured]
+CLIENT_S = 0.3                                     # per event: scrape x2, thread start/join, json writes
+CAP_FACTOR = 1.3                                   # hard cap = ceil(runner estimate x this)
+
+
+def step_s(model: str, b: int) -> float:
+    return STEP_S[model] + STEP_PER_B_S * b
+
+
+def r_event_s(model: str, path: str, L: int, b: int) -> float:
+    return XS.prefill_s(model, L) + XS.xfer_s(model, path, L) + OUT_LONG * step_s(model, b + 1) + QUIET_S + CLIENT_S
+
+
+def r_phase_s(model: str, path: str, b: int) -> float:
+    ev = sum(K_EVENTS * r_event_s(model, path, L, b) for L in R_LENGTHS)
+    if b == 0:
+        return ev
+    ramp = b * RAMP_STAGGER_S + 1.0 + SETTLE_S + 1.0
+    usable_s = (N_BG - NEED_TOK) * step_s(model, b)
+    n_epochs = max(1, -(-ev // usable_s))
+    return ev + n_epochs * ramp
+
+
+def s_rep_s(model: str, path: str, L: int, n: int) -> float:
+    pf = XS.prefill_s(model, L)
+    xf = XS.xfer_s(model, path, L)
+    done = max(n * pf + xf, pf + n * xf)               # prefill is serial; transfers are serial in the one queue of the single decode session
+    return done + OUT_S * step_s(model, n) + S_GAP_S + CLIENT_S
+
+
+def s_cell_s(model: str, path: str, L: int, n: int) -> float:
+    return S_REPS[n] * s_rep_s(model, path, L, n)
+
+
+def boot_time_s(model: str, path: str) -> dict:
+    warm = N_CONN_WARM * 0.3 + sum(XS.prefill_s(model, L) + XS.xfer_s(model, path, L) + 1.0 for L in WARM_LENGTHS) \
+        + s_rep_s(model, path, SHAPE_WARM[0], SHAPE_WARM[1]) + 1.0
+    r = sum(r_phase_s(model, path, b) for b in B_LIST)
+    s = sum(s_cell_s(model, path, L, n) for (L, n) in s_cells(model))
+    total = XS.BOOT_S[model] + XS.STOP_S + XS.CONN_WARM_S + warm + r + s
+    return {"boot_s": XS.BOOT_S[model], "warm_s": warm, "R_s": r, "S_s": s, "total_s": total}
+
+
+def time_model() -> dict:
+    per = {f"{m}_{p}": boot_time_s(m, p) for m in MODELS for p in PATHS}
+    run_s = sum(v["total_s"] for v in per.values()) * N_BLOCKS
+    g = XS.gate_time_s()
+    total_min = (run_s + g) / 60.0
+    n_req_s = {m: sum(S_REPS[n] * n for (_, n) in s_cells(m)) + 0 for m in MODELS}
+    n_req_r = len(B_LIST) * len(R_LENGTHS) * K_EVENTS + sum(B_LIST) * 0
+    return {"per_boot_pair_min": {k: {kk: round(vv / 60, 2) for kk, vv in v.items()} for k, v in per.items()},
+            "gate_min": round(g / 60, 2), "runner_total_min": round(total_min, 1), "hard_cap_min": hard_cap_min(total_min),
+            "gpu_hours_expected_2gpu": round(2 * total_min / 60, 2), "gpu_hours_at_cap_2gpu": round(2 * hard_cap_min(total_min) / 60, 2),
+            "long_requests_per_boot": {"R": n_req_r, "S": n_req_s}}
+
+
+def hard_cap_min(total_min: float) -> int:
+    return int(-(-total_min * CAP_FACTOR // 1))
+
+
+def hard_cap_registered() -> int:
+    t = time_model()
+    return t["hard_cap_min"]
+
+
+HARD_CAP_MIN = hard_cap_registered()
+
+
+if __name__ == "__main__":
+    plan = make_plan()
+    print(json.dumps({"plan_sha": sha(plan), "problems": plan_problems(plan), "boots": len(plan["boots"]), "gate_boots": len(plan["gate"]),
+                      "hard_cap_min": HARD_CAP_MIN, "time_model": time_model()}, indent=1))

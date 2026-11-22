@@ -1,0 +1,443 @@
+#!/usr/bin/env python3
+"""Registered analysis of the KV 전달 시간 (부하) Job (PREREG_XFER_LOAD rev0, NOT SEALED).  `xl_analyze.py RAW_DIR [--out JSON]`.
+
+Descriptive + the registered labels only (no new rules after the data).  Pure functions are unit-tested on synthetic input.
+Sections
+  S  per (model, path, L, n): per-request transfer time incl. queue wait (prefill log line), prefill time, ratio, inferred wait; label at (L=32768, n=8).
+  R  per (model, path, b, L): (i) transfer time vs the same boot's b=0, (ii) background token spacing in the transfer window vs quiet-interval windows,
+     (iii) spacing after the long request joined the decode batch; sham (placebo) spread -> minimum detectable increase; label at (L=32768, b=16).
+Window / token-curve rules: see PREREG sec 7.  Background token curve = piecewise-linear interpolation of (chunk time, cumulative tokens).
+"""
+from __future__ import annotations
+
+import argparse
+import bisect
+import gzip
+import json
+import math
+import os
+import random
+import re
+import statistics as st
+import sys
+from pathlib import Path
+
+HERE = Path(os.path.abspath(__file__)).parent
+sys.path.insert(0, str(HERE))
+import xl_spec as L  # noqa: E402
+
+T95 = {1: 6.314, 2: 2.920, 3: 2.353, 4: 2.132, 5: 2.015, 6: 1.943, 7: 1.895, 8: 1.860, 9: 1.833, 10: 1.812, 12: 1.782, 15: 1.753, 20: 1.725,
+       30: 1.697, 60: 1.671}          # one-sided 95% t quantiles (table, df -> value; nearest lower key)
+
+
+def t95(df: int) -> float:
+    ks = sorted(T95)
+    k = max([x for x in ks if x <= max(1, df)] or [ks[0]])
+    return T95[k]
+
+
+# ------------------------------------------------------------------ prefill log ----------------------------------------------------------
+_RTS = re.compile(
+    r"Req Time Stats\(rid=(?P<rid>[^,]+), bootstrap_room=(?P<room>\d+), input len=(?P<inp>\d+), output len=(?P<out>\d+), type=prefill\): "
+    r"bootstrap_queue_duration\((?P<bq>[\d.]+)ms\) (?:= bootstrap\((?P<bs>[\d.]+)ms\) \+ alloc_wait\((?P<aw>[\d.]+)ms\); )?"
+    r"queue_duration=(?P<q>[\d.]+)ms, forward_duration=(?P<f>[\d.]+)ms, start=(?P<start>[\d.]+), "
+    r"transfer_speed=(?P<sp>[\d.]+)GB/s, transfer_total=(?P<mb>[\d.]+)MB, #retries=(?P<r>\d+)")
+
+
+def parse_req_time_stats(text: str) -> dict:
+    """{bootstrap_room: dict} from the prefill server's per-request lines.  latency_s = transfer_total / 1024 / speed (queue entry -> completion);
+    completion_s = start + bootstrap_queue + queue + forward (server perf_counter = CLOCK_MONOTONIC)."""
+    out = {}
+    for m in _RTS.finditer(text):
+        g = m.groupdict()
+        sp, mb = float(g["sp"]), float(g["mb"])
+        bq, q, f = float(g["bq"]) / 1e3, float(g["q"]) / 1e3, float(g["f"]) / 1e3
+        lat = (mb / 1024.0) / sp if sp > 0 else None
+        comp = float(g["start"]) + bq + q + f
+        out[int(g["room"])] = {"input_len": int(g["inp"]), "bootstrap_queue_s": bq, "queue_s": q, "forward_s": f, "start_s": float(g["start"]),
+                               "speed_gb_s": sp, "total_mb": mb, "retries": int(g["r"]), "latency_s": lat, "completion_s": comp,
+                               "prefill_s": (f - lat) if lat is not None else None,
+                               "queue_entry_s": (comp - lat) if lat is not None else None}
+    return out
+
+
+# ------------------------------------------------------------------ token curve / windows --------------------------------------------------
+def curve(chunks) -> tuple:
+    """Sorted (t_s list, n list) from [(t_ns, n)] with n >= 0; duplicates of n keep the first time."""
+    pts = sorted((t / 1e9, n) for t, n in chunks if n is not None and n >= 0)
+    ts, ns = [], []
+    for t, n in pts:
+        if ns and n == ns[-1]:
+            continue
+        ts.append(t)
+        ns.append(n)
+    return ts, ns
+
+
+def n_at(cv, t: float):
+    ts, ns = cv
+    if not ts or t < ts[0] or t > ts[-1]:
+        return None
+    i = bisect.bisect_right(ts, t)
+    if i == len(ts):
+        return float(ns[-1])
+    t0, t1, n0, n1 = ts[i - 1], ts[i], ns[i - 1], ns[i]
+    return n0 + (n1 - n0) * ((t - t0) / (t1 - t0)) if t1 > t0 else float(n1)
+
+
+def window_step(curves, t_lo: float, t_hi: float):
+    """Mean seconds per token over [t_lo, t_hi], pooled over streams: (t_hi - t_lo) / mean_i dN_i.  None if any stream does not cover it."""
+    d = []
+    for cv in curves:
+        a, b = n_at(cv, t_lo), n_at(cv, t_hi)
+        if a is None or b is None:
+            return None
+        d.append(b - a)
+    m = sum(d) / len(d) if d else 0.0
+    return (t_hi - t_lo) / m if m > 0 else None
+
+
+def sham_windows(q_lo: float, q_hi: float, w: float, m: int) -> list:
+    """m non-overlapping windows of length w, evenly spread inside [q_lo, q_hi]; fewer if they do not fit."""
+    span = q_hi - q_lo
+    k = min(m, int(span // w)) if w > 0 else 0
+    if k <= 0:
+        return []
+    slot = span / k
+    return [(q_lo + (j + 0.5) * slot - w / 2, q_lo + (j + 0.5) * slot + w / 2) for j in range(k)]
+
+
+def pad_window(t_lo: float, t_hi: float, step_ref: float, steps=L.MIN_WINDOW_STEPS) -> tuple:
+    need = steps * step_ref
+    if t_hi - t_lo >= need:
+        return t_lo, t_hi
+    mid = (t_lo + t_hi) / 2
+    return mid - need / 2, mid + need / 2
+
+
+# ------------------------------------------------------------------ statistics ----------------------------------------------------------
+def boot_ci(groups: list, seed=1, B=2000) -> dict:
+    """groups = [[values of boot 1], [values of boot 2], ...]; statistic = mean over boots of the boot mean; cluster bootstrap (resample events within
+    boots).  Returns point, lo, hi (95%, percentile), n_events."""
+    groups = [g for g in groups if g]
+    if not groups:
+        return {"point": None, "lo": None, "hi": None, "n_events": 0}
+    pt = sum(sum(g) / len(g) for g in groups) / len(groups)
+    rng = random.Random(seed)
+    stats = []
+    for _ in range(B):
+        stats.append(sum(sum(rng.choice(g) for _ in g) / len(g) for g in groups) / len(groups))
+    stats.sort()
+    return {"point": pt, "lo": stats[int(0.025 * B)], "hi": stats[min(B - 1, int(0.975 * B))], "n_events": sum(len(g) for g in groups)}
+
+
+def mde(sd: float, n: int):
+    """Minimum detectable increase (one-sided 95%) of a mean of n events whose contrast has spread sd."""
+    return None if (sd is None or n < 2) else t95(n - 1) * sd / math.sqrt(n)
+
+
+# ------------------------------------------------------------------ raw loading --------------------------------------------------------
+def last_ok_attempt(bdir_root: Path, boot_id: str):
+    best = None
+    for p in sorted(Path(bdir_root).glob(f"{boot_id}.attempt*")):
+        r = p / "result.json"
+        if r.exists() and json.loads(r.read_text()).get("status") == "OK":
+            best = p
+    return best
+
+
+def read_events(p: Path) -> list:
+    f = p / "events.jsonl"
+    return [json.loads(x) for x in f.read_text().splitlines()] if f.exists() else []
+
+
+def read_bg(p: Path) -> dict:
+    out = {}
+    for f in sorted((p / "bg").glob("bg_b*_e*.jsonl.gz")) if (p / "bg").exists() else []:
+        m = re.match(r"bg_b(\d+)_e(\d+)\.jsonl\.gz", f.name)
+        with gzip.open(f, "rt") as fh:
+            out[(int(m.group(1)), int(m.group(2)))] = [json.loads(x) for x in fh]
+    return out
+
+
+# ------------------------------------------------------------------ section S ----------------------------------------------------------
+def s_section(boots: dict) -> dict:
+    """boots: {boot_id: {"meta": {model, path, block}, "events": [...], "rts": {room: ...}}} -> {(model,path,L,n): per-boot lists}."""
+    cells = {}
+    for bid, b in boots.items():
+        m = b["meta"]
+        for ev in b["events"]:
+            if ev.get("kind") != "S_rep" or ev.get("phase") != "meas":
+                continue
+            reqs = []
+            for r in ev["requests"]:
+                rt = b["rts"].get(r.get("room"))
+                reqs.append({"i": r["i"], "room": r.get("room"), "rt": rt, "client_pf_s": r.get("prefill_resp_s")})
+            n_log = sum(1 for r in reqs if r["rt"] and r["rt"]["latency_s"] is not None)
+            agg_mean_ms = (ev["kv_xfer_ms"] / ev["kv_xfer_count"]) if ev.get("kv_xfer_count") else None
+            log_mean_ms = (1e3 * sum(r["rt"]["latency_s"] for r in reqs if r["rt"] and r["rt"]["latency_s"] is not None) / n_log) if n_log else None
+            key = (m["model"], m["path"], ev["L"], ev["n"])
+            c = cells.setdefault(key, {})
+            c.setdefault(bid, []).append({"rep": ev["rep"], "reqs": reqs, "agg_mean_ms": agg_mean_ms, "log_mean_ms": log_mean_ms,
+                                          "agg_count": ev.get("kv_xfer_count"), "n_log": n_log, "n": ev["n"],
+                                          "buckets": ev.get("xfer_buckets")})
+    return cells
+
+
+def s_cell_summary(per_boot: dict, n1_by_boot: dict) -> dict:
+    """per_boot {boot: [rep dicts]}; n1_by_boot {boot: median latency_s of the n=1 cell of the same (model, path, L) in that boot}."""
+    out = {"boots": {}}
+    all_ratio = []
+    for bid, reps in per_boot.items():
+        lat, pf, wait, mism = [], [], [], []
+        for r in reps:
+            for q in r["reqs"]:
+                rt = q["rt"]
+                if rt and rt["latency_s"] is not None:
+                    lat.append(rt["latency_s"])
+                    if rt["prefill_s"] is not None:
+                        pf.append(rt["prefill_s"])
+                    if n1_by_boot.get(bid):
+                        wait.append(rt["latency_s"] - n1_by_boot[bid])
+            if r["agg_mean_ms"] and r["log_mean_ms"]:
+                mism.append(abs(r["log_mean_ms"] / r["agg_mean_ms"] - 1))
+        have = len(lat)
+        want = sum(r["n"] for r in reps)
+        ratio = (sum(lat) / len(lat)) / (sum(pf) / len(pf)) if lat and pf else None
+        out["boots"][bid] = {"n_requests": want, "n_with_log": have, "latency_s": _q(lat), "prefill_s": _q(pf), "ratio_mean": ratio,
+                             "inferred_wait_s": _q(wait), "log_vs_metric_max_rel_diff": max(mism) if mism else None}
+        if ratio is not None:
+            all_ratio.append(ratio)
+    meds = [v["latency_s"]["median"] for v in out["boots"].values() if v["latency_s"]]
+    out["boot_disagree"] = (max(meds) / min(meds) - 1) > L.BOOT_DISAGREE_FRAC if len(meds) >= 2 and min(meds) > 0 else None
+    out["ratio_mean_over_boots"] = sum(all_ratio) / len(all_ratio) if all_ratio else None
+    return out
+
+
+def _q(v: list):
+    if not v:
+        return None
+    s = sorted(v)
+    pick = lambda p: s[min(len(s) - 1, int(p * len(s)))]  # noqa: E731
+    return {"n": len(s), "median": st.median(s), "mean": sum(s) / len(s), "p90": pick(0.9), "max": s[-1], "min": s[0]}
+
+
+def s_label(ratio_by_model: dict) -> str:
+    """Registered label at (L=32768, n=8).  ratio_by_model {"nano": r, "a31": r} (mean transfer incl. wait / mean prefill)."""
+    n, a = ratio_by_model.get("nano"), ratio_by_model.get("a31")
+    if n is None or a is None:
+        return "NOT_ADJUDICATED_missing_cell"
+    if n < L.S_FOLD_BELOW and a < L.S_FOLD_BELOW:
+        return "FOLD"
+    if a >= L.S_KEEP_FROM and n < L.S_FOLD_BELOW:
+        return "KEEP"
+    return "INTERMEDIATE_neither_rule"
+
+
+# ------------------------------------------------------------------ section R ----------------------------------------------------------
+def r_event_windows(ev: dict, rt: dict | None) -> dict:
+    """Transfer window [t_q, t_c] in client seconds: from the server log line when its clock agrees (skew in [0, CLOCK_SKEW_MAX_S]), else
+    from the client's prefill-return stamp minus the metric latency (fallback, flagged)."""
+    lat_metric = ev["kv_xfer_ms"] / 1e3 if ev.get("kv_xfer_count") == 1 else None
+    t_send = ev["t_send_ns"] / 1e9
+    src = "none"
+    t_q = t_c = None
+    if rt and rt.get("queue_entry_s") is not None:
+        skew = rt["start_s"] - t_send
+        if 0.0 <= skew <= L.CLOCK_SKEW_MAX_S:
+            t_q, t_c, src = rt["queue_entry_s"], rt["completion_s"], "server_log"
+    if src == "none" and lat_metric is not None and ev.get("t_pf_resp_ns"):
+        t_c = ev["t_pf_resp_ns"] / 1e9
+        t_q, src = t_c - lat_metric, "client_fallback"
+    return {"t_send": t_send, "t_q": t_q, "t_c": t_c, "source": src,
+            "t_dec_first": (ev["t_dec_first_ns"] / 1e9) if ev.get("t_dec_first_ns") else None,
+            "t_dec_end": (ev["t_dec_end_ns"] / 1e9) if ev.get("t_dec_end_ns") else None}
+
+
+def r_event_contrasts(w: dict, curves: list, q_lo: float, base_step: float, seed: int) -> dict:
+    """Event and placebo contrasts of one long request (relative to the epoch's quiet baseline step)."""
+    out = {"transfer": None, "join": None, "placebo_transfer": [], "placebo_join": []}
+    if w["t_q"] is None or base_step is None:
+        return out
+    lo, hi = pad_window(w["t_q"], w["t_c"], base_step)
+    s = window_step(curves, lo, hi)
+    out["transfer"] = (s / base_step - 1) if s else None
+    out["w_transfer"] = hi - lo
+    q_hi = w["t_send"] - L.SHAM_SPAN_S[1]
+    for (a, b_) in sham_windows(q_lo, q_hi, hi - lo, L.SHAM_PER_EVENT):
+        ss = window_step(curves, a, b_)
+        if ss:
+            out["placebo_transfer"].append(ss / base_step - 1)
+    if w["t_dec_first"] and w["t_dec_end"]:
+        js = window_step(curves, w["t_dec_first"], w["t_dec_end"])
+        out["join"] = (js / base_step - 1) if js else None
+        wj = w["t_dec_end"] - w["t_dec_first"]
+        out["w_join"] = wj
+        for (a, b_) in sham_windows(q_lo, q_hi, wj, L.SHAM_PER_EVENT):
+            ss = window_step(curves, a, b_)
+            if ss:
+                out["placebo_join"].append(ss / base_step - 1)
+    return out
+
+
+def epoch_quiet_base(curves, quiet: list):
+    """Pooled seconds-per-token over a list of (lo, hi) quiet intervals of one epoch."""
+    tot_t, tot_n = 0.0, 0.0
+    for lo, hi in quiet:
+        ds = []
+        for cv in curves:
+            a, b = n_at(cv, lo), n_at(cv, hi)
+            if a is None or b is None:
+                ds = None
+                break
+            ds.append(b - a)
+        if ds:
+            tot_t += hi - lo
+            tot_n += sum(ds) / len(ds)
+    return (tot_t / tot_n) if tot_n > 0 else None
+
+
+def r_boot(events: list, bg: dict, rts: dict) -> list:
+    """Per-event records of one boot: [{b, L, k, epoch, xfer_ms, source, transfer, join, placebo_*}]."""
+    out = []
+    starts = {(e["b"], e["epoch"]): e for e in events if e.get("kind") == "BG_EPOCH_START"}
+    by_ep = {}
+    for e in events:
+        if e.get("kind") == "R_event":
+            by_ep.setdefault((e["b"], e.get("epoch", 0)), []).append(e)
+    for (b, ep), evs in sorted(by_ep.items()):
+        evs.sort(key=lambda e: e["seq"])
+        rows = []
+        curves = None
+        if b > 0:
+            recs = bg.get((b, ep), [])
+            curves = [curve(r["chunks"]) for r in recs]
+            curves = [c for c in curves if c[0]]
+        prev_end = (starts[(b, ep)]["t_ns"] / 1e9) if (b, ep) in starts else None
+        quiet = []
+        pre = []
+        for e in evs:
+            w = r_event_windows(e, rts.get(e["room"]))
+            q_lo = (prev_end + 0.4) if prev_end is not None else None
+            if q_lo is not None:
+                quiet.append((q_lo, w["t_send"] - L.SHAM_SPAN_S[1]))
+            pre.append((e, w, q_lo))
+            prev_end = w["t_dec_end"] if w["t_dec_end"] else prev_end
+        base = epoch_quiet_base(curves, quiet) if (curves and quiet) else None
+        for i, (e, w, q_lo) in enumerate(pre):
+            rec = {"b": b, "L": e["L"], "k": e["k"], "epoch": ep, "xfer_ms": e["kv_xfer_ms"] if e.get("kv_xfer_count") == 1 else None,
+                   "window_source": w["source"], "error": e.get("error"), "bg_alive_both": e.get("bg_alive_before") and e.get("bg_alive_after")}
+            if b > 0 and curves and base and q_lo is not None and not e.get("error") and rec["bg_alive_both"]:
+                rec.update(r_event_contrasts(w, curves, q_lo, base, seed=e["seq"]))
+                rec["base_step_ms"] = base * 1e3
+            out.append(rec)
+    return out
+
+
+def r_cell_summary(per_boot_recs: dict, b0_xfer_by_boot: dict) -> dict:
+    """per_boot_recs {boot: [event records of one (model, path, b, L)]}."""
+    tr = boot_ci([[r["transfer"] for r in recs if r.get("transfer") is not None] for recs in per_boot_recs.values()])
+    jn = boot_ci([[r["join"] for r in recs if r.get("join") is not None] for recs in per_boot_recs.values()])
+    plc = [x for recs in per_boot_recs.values() for r in recs for x in r.get("placebo_transfer", [])]
+    plj = [x for recs in per_boot_recs.values() for r in recs for x in r.get("placebo_join", [])]
+    sd = st.pstdev(plc) if len(plc) >= 5 else None
+    sdj = st.pstdev(plj) if len(plj) >= 5 else None
+    xf = {}
+    for bid, recs in per_boot_recs.items():
+        v = [r["xfer_ms"] for r in recs if r.get("xfer_ms") is not None]
+        xf[bid] = {"n": len(v), "median_ms": st.median(v) if v else None, "vs_b0": (st.median(v) / b0_xfer_by_boot[bid] if v and b0_xfer_by_boot.get(bid) else None)}
+    n_tr = tr["n_events"]
+    return {"transfer_window_rel_increase": tr, "join_window_rel_increase": jn, "placebo_n": len(plc), "placebo_sd": sd, "mde_transfer": mde(sd, n_tr),
+            "placebo_join_n": len(plj), "placebo_join_sd": sdj, "mde_join": mde(sdj, jn["n_events"]), "xfer": xf,
+            "window_sources": sorted({r["window_source"] for recs in per_boot_recs.values() for r in recs})}
+
+
+def r_label(sum_by_model: dict) -> str:
+    """Registered label for one path at (L=32768, b=16) from {"nano": cell summary, "a31": cell summary}."""
+    pts = {}
+    for m, s in sum_by_model.items():
+        t, d = s["transfer_window_rel_increase"], s["mde_transfer"]
+        if t["point"] is None or d is None or d > L.R_RESOLVE_MAX:
+            return "UNRESOLVED_not_foldable_(placebo_missing_or_MDE_above_limit)"
+        pts[m] = t
+    if len(pts) < 2:
+        return "NOT_ADJUDICATED_missing_cell"
+    if all(t["hi"] < L.R_FOLD_BELOW for t in pts.values()) and abs(pts["nano"]["point"] - pts["a31"]["point"]) < L.R_FOLD_BELOW:
+        return "FOLD"
+    if any(t["lo"] > L.R_FOLD_BELOW for t in pts.values()):
+        return "KEEP"
+    return "INTERMEDIATE_neither_rule"
+
+
+# ------------------------------------------------------------------ driver -------------------------------------------------------------
+def analyze(raw: Path) -> dict:
+    raw = Path(raw)
+    plan = json.loads((raw / "plan.json").read_text())["plan"]
+    gate = json.loads((raw / "gate.json").read_text()) if (raw / "gate.json").exists() else {}
+    invalid = set(gate.get("invalid_paths") or [])
+    boots, rboot, skipped = {}, {}, []
+    for b in plan["boots"]:
+        p = last_ok_attempt(raw / "boots", b["boot_id"])
+        if p is None:
+            skipped.append({"boot_id": b["boot_id"], "reason": "no OK attempt"})
+            continue
+        if b["model"] == "nano" and b["path"] in invalid:
+            skipped.append({"boot_id": b["boot_id"], "reason": f"gate INVALID path {b['path']}"})
+            continue
+        log = (p / "prefill.log").read_text(errors="replace") if (p / "prefill.log").exists() else ""
+        rts = parse_req_time_stats(log)
+        ev = read_events(p)
+        boots[b["boot_id"]] = {"meta": b, "events": ev, "rts": rts, "n_log_lines": len(rts)}
+        rboot[b["boot_id"]] = r_boot(ev, read_bg(p), rts)
+    res = {"plan_sha": L.sha(plan), "skipped_boots": skipped, "per_request_log_lines": {k: v["n_log_lines"] for k, v in boots.items()},
+           "S": {}, "R": {}, "labels": {}}
+    cells = s_section(boots)
+    n1 = {}
+    for (m, pth, L_, n), per_boot in cells.items():
+        if n == 1:
+            n1[(m, pth, L_)] = {bid: st.median([q["rt"]["latency_s"] for r in reps for q in r["reqs"] if q["rt"] and q["rt"]["latency_s"] is not None] or [float("nan")])
+                                for bid, reps in per_boot.items()}
+    for (m, pth, L_, n), per_boot in sorted(cells.items()):
+        res["S"][f"{m}|{pth}|L{L_}|n{n}"] = s_cell_summary(per_boot, {k: v for k, v in n1.get((m, pth, L_), {}).items() if v == v})
+    rc = {}
+    for bid, recs in rboot.items():
+        m = boots[bid]["meta"]
+        for r in recs:
+            rc.setdefault((m["model"], m["path"], r["b"], r["L"]), {}).setdefault(bid, []).append(r)
+    for (m, pth, b, L_), per_boot in sorted(rc.items()):
+        b0 = {bid: st.median([r["xfer_ms"] for r in rc.get((m, pth, 0, L_), {}).get(bid, []) if r.get("xfer_ms") is not None] or [float("nan")]) for bid in per_boot}
+        res["R"][f"{m}|{pth}|b{b}|L{L_}"] = r_cell_summary(per_boot, {k: v for k, v in b0.items() if v == v})
+    for pth in L.PATHS:
+        if pth in invalid:
+            res["labels"][f"S|{pth}"] = res["labels"][f"R|{pth}"] = res["labels"][f"S_ref4k|{pth}"] = "INVALID_gate"
+            continue
+        ratios = {}
+        for m in L.MODELS:
+            c = res["S"].get(f"{m}|{pth}|L{L.S_CRIT_CELL[0]}|n{L.S_CRIT_CELL[1]}")
+            ratios[m] = c["ratio_mean_over_boots"] if c else None
+        res["labels"][f"S|{pth}"] = s_label(ratios)
+        r4 = {}
+        for m in L.MODELS:
+            c4 = res["S"].get(f"{m}|{pth}|L{L.S_REF_CELL[0]}|n{L.S_REF_CELL[1]}")
+            r4[m] = c4["ratio_mean_over_boots"] if c4 else None
+        res["labels"][f"S_ref4k|{pth}"] = s_label(r4)                    # reference label (not the registered fold cell): where queue wait can show
+        cell = {m: res["R"].get(f"{m}|{pth}|b16|L32768") for m in L.MODELS}
+        res["labels"][f"R|{pth}"] = r_label(cell) if all(cell.values()) else "NOT_ADJUDICATED_missing_cell"
+    return res
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("raw")
+    ap.add_argument("--out")
+    a = ap.parse_args(argv)
+    r = analyze(Path(a.raw))
+    txt = json.dumps(r, indent=1, sort_keys=True, default=str)
+    if a.out:
+        Path(a.out).write_text(txt + "\n")
+    print(txt if not a.out else json.dumps({"labels": r["labels"], "skipped": r["skipped_boots"]}, indent=1, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
