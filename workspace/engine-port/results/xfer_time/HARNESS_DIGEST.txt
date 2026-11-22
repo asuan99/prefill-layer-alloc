@@ -1,10 +1,10 @@
 {
- "digest": "9e02f931c2011cf9b8f8637c3d78f2567680befb2e834fb3409959748ff8edd6",
+ "digest": "d009d95f3f096223941a9fba96adf879546dfff93aa129dde2b1a0104e070864",
  "files": {
   "env/docker/Dockerfile.sglang-py312-xfer-runtime": "3275409e2ed1b42de87c634974ab0203d08cacc4a4c67eaddde85864ff0dc7da",
   "results/xfer_time/xt_analyze.py": "eba867d4836cddd2e61b87076776603d5f81334a1db2103eecba33d3fe2e6b48",
   "results/xfer_time/xt_digest.py": "e4458e6faceaeddceead0a7f75626bd2b367ecc649fd32fa8ecd501580de591b",
-  "results/xfer_time/xt_job.sh": "2ef07afceace6efc1c494787eb3a75229c5ab7b4b91efacf2d757fc38efe4573",
+  "results/xfer_time/xt_job.sh": "e32a15b17bb4c6fadce92df667556bf0c30641da02610f2fcb054d5edd03458a",
   "results/xfer_time/xt_runner.py": "2588a6e2139c9561a5fcfa748b20b8c34a7f4fb73a96eefe372c3a0cd1a80cd3",
   "results/xfer_time/xt_spec.py": "3dd394905ac41f303480d6d8d4348b2083f033ae9c8e8761cb396dee7ebd8b18",
   "scripts/compo/make_variant.py": "7c3aa729d12ef50dc90f8eea4a0466dbe17aae6f5056aaba377f6ce946a25f3f",

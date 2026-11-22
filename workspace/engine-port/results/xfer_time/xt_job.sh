@@ -51,7 +51,8 @@ if [[ "${PDMUX_XFER_TEST_MODE:-}" != 1 ]]; then
     || { echo "ABORT_IMAGE: mooncake / sglang_router not importable in ${py} (wrong image? see image_preflight.txt)" >&2; exit 13; }
   snap="${HF_HOME:-${data}/hf}/hub/models--nvidia--NVIDIA-Nemotron-Nano-9B-v2-Base/snapshots/dc0661c829b14e5b9246c05cfa89094a0875e052"
   [[ -f "${snap}/config.json" ]] || { echo "ABORT_MODEL: Nano snapshot ${snap} missing (stage_data.sh)" >&2; exit 13; }
-  python3 "${here}/../../scripts/compo/make_variant.py" --src "${snap}" --out "${cache}/variants/a31" --n-attn 31 \
+  # lexical parent, not "${here}/../..": results/ is a symlink in the Job, so ".." would leave the checkout (Job job-80w849wer3o3, rc 13)
+  python3 "$(dirname "$(dirname "${here}")")/scripts/compo/make_variant.py" --src "${snap}" --out "${cache}/variants/a31" --n-attn 31 \
     > "${summary}/make_variant_a31.txt" 2>&1 || { echo "ABORT_MODEL: make_variant a31 failed (make_variant_a31.txt)" >&2; exit 13; }
   cp "${cache}/variants/a31/variant.json" "${summary}/variant_a31.json" 2>/dev/null || true
   timeout -k 60 "$(( cap_min * 60 ))" python3 "${here}/xt_runner.py" run --out "${raw}" --py "${py}" \

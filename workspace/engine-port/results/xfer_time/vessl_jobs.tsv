@@ -1,2 +1,2 @@
 submitted_utc	job_name	commit	spec	rate_usd_h	image	target	array	fetched
-2026-11-22T08:23:15Z	pdmux-xfer-time-159d159-20261122082304	159d159e9763cbc1605906fda64a7344b6a154b3	resourcespec-a100x2	2.96	ghcr.io/asuan99/sglang-py312-xfer-runtime@sha256:9ef3e14e5349546419f80d395b6ef911295a005bbebea45eb8619128e8d80b00	workspace/engine-port/results/xfer_time/xt_job.sh		no
+2026-11-22T08:23:15Z	pdmux-xfer-time-159d159-20261122082304	159d159e9763cbc1605906fda64a7344b6a154b3	resourcespec-a100x2	2.96	ghcr.io/asuan99/sglang-py312-xfer-runtime@sha256:9ef3e14e5349546419f80d395b6ef911295a005bbebea45eb8619128e8d80b00	workspace/engine-port/results/xfer_time/xt_job.sh		yes
