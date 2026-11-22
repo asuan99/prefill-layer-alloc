@@ -117,9 +117,9 @@ R_FOLD_BELOW_FRAC = 0.20                           # receiving side, per path, c
 R_KEEP_FROM_FRAC = 0.50                            # ... a31 lower 95% bound >= this AND Nano upper bound < R_FOLD_BELOW_FRAC -> keep; anything else -> hold (INTERMEDIATE)
 R_RESOLVE_MAX_FRAC = 0.10                          # label only if the sham-based minimum detectable lost fraction (one-sided 95%, n events) is <= this (= half the fold line), else UNRESOLVED
 R_WINDOW_INCREASE_REF = 0.10                       # rev0 line, kept as a DESCRIPTIVE reference for the window-mean increase (not a label input)
-S_FOLD_BELOW, S_KEEP_FROM = 0.2, 0.5               # sending side: X / P1 (v3: X = decode-seen minus transfer-queue entry, P1 = same-boot n=1 prefill median); point estimate (mean over boots), same lines as rev0
+S_FOLD_BELOW, S_KEEP_FROM = 0.2, 0.5               # sending side: X / P1 (v3: X = decode-seen minus transfer-queue entry, P1 = same-boot n=1 prefill median); point estimate (mean over boots).  v8 (2026-11-23): REFERENCE lines for the descriptive rounding-interval flag only, not a judging threshold (the sending side gives no label)
 S_CRIT_CELL = (4096, 16)                           # rev1: judging cell (rev0: (32768, 8))
-S_REF_CELLS = ((32768, 8), (32768, 16))            # reference labels only (the 16 x 32k cell exists for Nano only: a31 cannot hold it, s_memory)
+S_REF_CELLS = ((32768, 8), (32768, 16))            # reference cells (v8: values only, label fixed DESCRIPTIVE_ONLY) (the 16 x 32k cell exists for Nano only: a31 cannot hold it, s_memory)
 MIN_WINDOW_STEPS = 3                               # a transfer window shorter than this many baseline steps is padded (centered)
 CLOCK_SKEW_MAX_S = 0.5                             # server `start=` minus client t_send must lie in [0, this]; else window alignment falls back
 ARCH_GEOM = {"nano": (4, 27), "a31": (31, 0)}

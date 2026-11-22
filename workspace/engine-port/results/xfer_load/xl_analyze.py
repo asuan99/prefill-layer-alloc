@@ -268,11 +268,35 @@ def first_diff_index(a, b):
     return None if len(a) == len(b) else min(len(a), len(b))
 
 
+def _first_diff_tokens(a, b):
+    """[token of a, token of b] at the first differing index (None for a side that ended); None when identical."""
+    i = first_diff_index(a, b)
+    if i is None:
+        return None
+    return [a[i] if i < len(a) else None, b[i] if i < len(b) else None]
+
+
+def s_token_descriptive(boots: dict) -> dict:
+    """v8 descriptive block of the sending-side first-16-token differences (no label, no exclusion), per model (both models, every boot pair: NVLink vs TCP and boot vs boot):
+    {model: {"boot_meta": {boot: {path, block}}, "pairs": {"a|b": {"S|L|n": {compared, prefix16_mismatch, late_only_mismatch, first_diff_index, first_diff_unknown}}},
+             "mismatch_requests_by_path_L_n": {"path|L|n": groups}, "groups": [{key (L,n,rep,i), boots (hash prefixes), first_diff_index, first_diff_tokens}]}}."""
+    out = {}
+    for m in L.MODELS:
+        tcm = token_cross_check(boots, m)
+        pairs = {f"{a}|{b}": {k: dict(v, first_diff_index=sorted(v["first_diff_index"])) for k, v in sorted(cells.items()) if k.startswith("S|")}
+                 for (a, b), cells in sorted(tcm.get("pairs", {}).items())}
+        out[m] = {"boot_meta": {bid: {"path": b["meta"]["path"], "block": b["meta"].get("block")} for bid, b in sorted(boots.items()) if b["meta"]["model"] == m},
+                  "pairs": {k: v for k, v in pairs.items() if v},
+                  "mismatch_groups_by_path_L_n": {f"{p}|L{L_}|n{n}": v for (p, L_, n), v in sorted(tcm["counts"]["S"].items())},
+                  "groups": [g for g in tcm["groups"] if g["kind"] == "S"]}
+    return out
+
+
 def token_cross_check(boots: dict, model: str = TOKEN_CHECK_MODEL) -> dict:
     """Compare the output of the SAME prompt over the given model's boots (2 paths x 2 blocks).  Same prompt = same key:
       S : (L, n, rep, i)  -- the 16 output tokens of every request of a measured burst (S_rep, phase meas, no error)
       R : (b, L, k)       -- the long request of an R_event (no error)
-    Rule (rev1 v7): the comparison that BLOCKS is the first PREFIX_N (16) tokens (S: all 16; R: the first 16 of 128).  A missing or stale state shows in the first decode tokens
+    Rule (rev1 v7; v8: S keys are only counted and reported, never excluded and never a label input; the rule below blocks R only): the comparison that BLOCKS is the first PREFIX_N (16) tokens (S: all 16; R: the first 16 of 128).  A missing or stale state shows in the first decode tokens
     (the previous Job's gate and the audit's repair proposal were first-16 too).  A key whose boots disagree in the first 16 is a TOKEN_MISMATCH group: every request of the group
     (in every boot that has it) is excluded from the analysis input (it cannot be said which boot is right) and counted.  A key that agrees over the first 16 but not over the whole
     output (R only) is NOT excluded: it is reported (per boot pair and cell: count and the index of the first differing token).  Background requests have no hash and are not compared.
@@ -324,8 +348,15 @@ def token_cross_check(boots: dict, model: str = TOKEN_CHECK_MODEL) -> dict:
             continue
         groups.append({"kind": kind, "key": list(key), "boots": {bid: v["p16"][:12] for bid, (_, v) in sorted(per.items())},
                        "first_diff_index": {f"{ba}|{bb}": first_diff_index(per[ba][1]["ids"], per[bb][1]["ids"]) for ba, bb in itertools.combinations(sorted(per), 2)
-                                            if per[ba][1]["ids"] is not None and per[bb][1]["ids"] is not None}})
+                                            if per[ba][1]["ids"] is not None and per[bb][1]["ids"] is not None},
+                       "first_diff_tokens": {f"{ba}|{bb}": _first_diff_tokens(per[ba][1]["ids"], per[bb][1]["ids"]) for ba, bb in itertools.combinations(sorted(per), 2)
+                                             if per[ba][1]["ids"] is not None and per[bb][1]["ids"] is not None}})
         for bid, (room, _) in per.items():
+            if kind == "S":                                    # v8: S mismatches are descriptive; the request stays in the S input (counted below, reported in S_token_descriptive)
+                path = boots[bid]["meta"]["path"]
+                ck = (path, key[0], key[1])
+                counts[kind][ck] = counts[kind].get(ck, 0) + 1
+                continue
             excluded.add((bid, room))
             path = boots[bid]["meta"]["path"]
             ck = (path, key[0], key[1])                       # S: (path, L, n)   R: (path, b, L)
@@ -346,7 +377,7 @@ def token_mismatch_report(tc: dict) -> dict:
             "R_by_path_b_L": {f"{p}|b{b}|L{L_}": v for (p, b, L_), v in sorted(tc["counts"]["R"].items())},
             "full_output_by_boot_pair_and_cell": pairs, "late_only_mismatch_pairs_by_cell": dict(sorted(late.items())),
             "legacy_records_without_ids": tc.get("legacy_records", 0),
-            "hash_scope": {"S": "all 16 output tokens (label-blocking)", "R": "first-16 output tokens of the long request (label-blocking); the whole 128 tokens is descriptive (late-only differences are not excluded)",
+            "hash_scope": {"S": "all 16 output tokens (v8: descriptive only, no label, requests not excluded; see S_token_descriptive)", "R": "first-16 output tokens of the long request (label-blocking); the whole 128 tokens is descriptive (late-only differences are not excluded)",
                            "background": "not compared"}}
 
 
@@ -510,27 +541,19 @@ def crosses_line(point, lo, hi, lines=(None, None)) -> bool | None:
 NEG_CONFIRM_TOL_S = 0.040                # P_i is NEGATIVE by up to one decode step when decode polls late (probe: -17 ms Nano, -10 ms a31); below -40 ms (> 2 steps) the two logs disagree on clock or order: counted and shown
 
 
-def s_label(ratio_by_model: dict, blocked=(), token_mismatch=()) -> str:
-    """Registered label at the judging cell (L=4096, n=16).  ratio_by_model {"nano": r, "a31": r} (rev1 draft v3: mean X / P1, see s_cell_summary).
-    v4: `blocked` = models whose numerator is a printed-speed (log_rounded) restoration whose rounding interval covers 0.2 or 0.5 (s_cell_summary `rounding_blocks_label`); any such
-    model makes the label UNRESOLVED (no point label).  A missing cell is still NOT_ADJUDICATED (checked first).
-    audit B1: `token_mismatch` = models with >= 1 TOKEN_MISMATCH request in this cell on this path (token_cross_check) -> UNRESOLVED (checked right after the missing cell)."""
-    n, a = ratio_by_model.get("nano"), ratio_by_model.get("a31")
-    if n is None or a is None:
-        return "NOT_ADJUDICATED_missing_cell"
-    if token_mismatch:
-        return "UNRESOLVED_token_mismatch_(" + ",".join(sorted(token_mismatch)) + ")"
-    if blocked:
-        return "UNRESOLVED_sending_rounding_interval_crosses_line_(" + ",".join(sorted(blocked)) + ")"
-    if n < L.S_FOLD_BELOW and a < L.S_FOLD_BELOW:
-        return "FOLD"
-    if a >= L.S_KEEP_FROM and n < L.S_FOLD_BELOW:
-        return "KEEP"
-    return "INTERMEDIATE_neither_rule"
+S_LABEL = "DESCRIPTIVE_ONLY"
+
+
+def s_label(ratio_by_model=None, blocked=(), token_mismatch=()) -> str:
+    """rev1 v8 (user decision U8, 2026-11-23, made AFTER probe 3): the sending side (S) gives no fold/keep/hold label.  Whatever the inputs (ratios, printed-speed rounding
+    intervals, first-16 token mismatches, a missing cell), the answer is the fixed string S_LABEL; the values stay in `S`, `S_descriptive` and `S_token_descriptive`.
+    The arguments are accepted only so that the call site and the old signature stay unchanged; none is read."""
+    return S_LABEL
 
 
 def s_read_together(cells: dict) -> dict:
-    """v4 companion values printed next to the sending-side label (NOT a label input; the fold/keep lines are unchanged): per path at the judging cell the ratio a31 / Nano
+    """v4 companion values printed next to the sending-side values (v8: there is no sending-side label any more; the S_FOLD_BELOW / S_KEEP_FROM lines are reference lines for the
+    descriptive rounding-interval flag only): per path at the judging cell the ratio a31 / Nano
     and both models' absolute numerator X-bar (ms).  Needed because at 4k even the hybrid keeps a fixed state as most of the transferred bytes, so the label is expected to
     be a hold and does not show the model difference (model 0.89 vs 9.4 on TCP)."""
     n, a = cells.get("nano") or {}, cells.get("a31") or {}
@@ -541,7 +564,7 @@ def s_read_together(cells: dict) -> dict:
 
 
 def s_structural_hold(s_cells: dict, pth: str, label: str) -> dict:
-    """audit M2 (descriptive; the label rule is unchanged).  The sending-side label of a path is a STRUCTURAL hold when Nano's own single-request ratio at the judging length
+    """audit M2 (descriptive value only; v8: `label` is accepted and not read).  The sending-side value of a path is a STRUCTURAL hold flag when Nano's own single-request ratio at the judging length
     (cell (L, n=1), no queue at all) is already >= S_FOLD_BELOW: no concurrency level can bring the n=16 ratio below the fold line then, so the label cannot be a measured
     verdict (TCP: probe Nano 4k n=1 ratio ~0.36).  `measurement_anomaly` = structural but the judging-cell Nano ratio < S_FOLD_BELOW (not expected: read as a measurement fault)."""
     L_, n_ = L.S_CRIT_CELL
@@ -915,6 +938,8 @@ def analyze(raw: Path) -> dict:
            "S": {}, "R": {}, "JOIN_CHECK": {}, "labels": {}}
     res["token_check"] = token_mismatch_report(tc)
     res["S"] = s_summaries(boots, tc["excluded"])
+    res["S_token_descriptive"] = s_token_descriptive(boots)
+    res["S_descriptive"] = {}
     rc = {}
     for bid, recs in rboot.items():
         m = boots[bid]["meta"]
@@ -946,20 +971,20 @@ def analyze(raw: Path) -> dict:
         def tokmm_S(cell):                                               # Nano requests with disagreeing hashes in this cell on this path
             return tc["counts"]["S"].get((pth, cell[0], cell[1]), 0)
         res["labels"][f"S|{pth}"] = s_label(ratios_at(L.S_CRIT_CELL), blocked_at(L.S_CRIT_CELL), [TOKEN_CHECK_MODEL] if tokmm_S(L.S_CRIT_CELL) else [])
-        res["label_detail"][f"S|{pth}"] = {m: {k: (res["S"].get(f"{m}|{pth}|L{L.S_CRIT_CELL[0]}|n{L.S_CRIT_CELL[1]}") or {}).get(k)
+        res["S_descriptive"][pth] = {m: {k: (res["S"].get(f"{m}|{pth}|L{L.S_CRIT_CELL[0]}|n{L.S_CRIT_CELL[1]}") or {}).get(k)
                                               for k in ("ratio_mean_over_boots", "ratio_lo_mean_over_boots", "ratio_hi_mean_over_boots", "rep_ratio_ci",
                                                         "engine_metric_as_is_ratio_mean_over_boots", "engine_metric_over_p1_mean_over_boots")} for m in L.MODELS}
         for m in L.MODELS:
             c = res["S"].get(f"{m}|{pth}|L{L.S_CRIT_CELL[0]}|n{L.S_CRIT_CELL[1]}") or {}
-            res["label_detail"][f"S|{pth}"][m]["rounding_interval_crosses_line"] = crosses_line(c.get("ratio_mean_over_boots"), c.get("ratio_lo_mean_over_boots"), c.get("ratio_hi_mean_over_boots"))
-        res["label_detail"][f"S|{pth}"]["read_together"] = s_read_together(
+            res["S_descriptive"][pth][m]["rounding_interval_crosses_line"] = crosses_line(c.get("ratio_mean_over_boots"), c.get("ratio_lo_mean_over_boots"), c.get("ratio_hi_mean_over_boots"))
+        res["S_descriptive"][pth]["read_together"] = s_read_together(
             {m: res["S"].get(f"{m}|{pth}|L{L.S_CRIT_CELL[0]}|n{L.S_CRIT_CELL[1]}") for m in L.MODELS})
-        res["label_detail"][f"S|{pth}"]["token_mismatch_requests_judging_cell"] = {TOKEN_CHECK_MODEL: tokmm_S(L.S_CRIT_CELL)}
-        res["label_detail"][f"S|{pth}"]["structural_hold"] = s_structural_hold(res["S"], pth, res["labels"][f"S|{pth}"])
+        res["S_descriptive"][pth]["token_mismatch_requests_judging_cell"] = {TOKEN_CHECK_MODEL: tokmm_S(L.S_CRIT_CELL)}
+        res["S_descriptive"][pth]["structural_hold"] = s_structural_hold(res["S"], pth, res["labels"][f"S|{pth}"])
         for m in L.MODELS:                                               # audit m3 (confirmation delay below -40 ms: the two logs disagree) and m4 (per-boot values)
             c = res["S"].get(f"{m}|{pth}|L{L.S_CRIT_CELL[0]}|n{L.S_CRIT_CELL[1]}") or {}
-            res["label_detail"][f"S|{pth}"][m]["confirm_delay_negative_below_-40ms"] = sum(v["confirm_delay_negative"] for v in (c.get("boots") or {}).values())
-            res["label_detail"][f"S|{pth}"][m]["ratio_by_boot"] = {bid: v.get("ratio") for bid, v in (c.get("boots") or {}).items()}
+            res["S_descriptive"][pth][m]["confirm_delay_negative_below_-40ms"] = sum(v["confirm_delay_negative"] for v in (c.get("boots") or {}).values())
+            res["S_descriptive"][pth][m]["ratio_by_boot"] = {bid: v.get("ratio") for bid, v in (c.get("boots") or {}).items()}
         for (L_, n_) in L.S_REF_CELLS:                                   # reference labels (not the registered cell)
             res["labels"][f"S_ref{L_}x{n_}|{pth}"] = s_label(ratios_at((L_, n_)), blocked_at((L_, n_)), [TOKEN_CHECK_MODEL] if tokmm_S((L_, n_)) else [])
         cell = {m: res["R"].get(f"{m}|{pth}|b{max(L.B_LIST)}|L{max(L.R_LENGTHS)}") for m in L.MODELS}

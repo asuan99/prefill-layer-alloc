@@ -96,12 +96,10 @@ class CurveTest(unittest.TestCase):
 
 
 class LabelTest(unittest.TestCase):
-    def test_s_label_three_zones_and_boundaries(self):
-        self.assertEqual(A.s_label({"nano": 0.19, "a31": 0.19}), "FOLD")
-        self.assertEqual(A.s_label({"nano": 0.1, "a31": 0.5}), "KEEP")
-        self.assertTrue(A.s_label({"nano": 0.1, "a31": 0.3}).startswith("INTERMEDIATE"))
-        self.assertTrue(A.s_label({"nano": 0.2, "a31": 0.9}).startswith("INTERMEDIATE"))   # nano at the fold line is not < 0.2
-        self.assertTrue(A.s_label({"nano": 0.1}).startswith("NOT_ADJUDICATED"))
+    def test_s_label_is_descriptive_only_in_every_zone_and_boundary(self):
+        """rev1 v8: the zones of rev1 v7 (fold / keep / intermediate / missing cell) no longer produce a label."""
+        for r in ({"nano": 0.19, "a31": 0.19}, {"nano": 0.1, "a31": 0.5}, {"nano": 0.1, "a31": 0.3}, {"nano": 0.2, "a31": 0.9}, {"nano": 0.1}):
+            self.assertEqual(A.s_label(r), "DESCRIPTIVE_ONLY")
 
     @staticmethod
     def cell(pt, lo, hi, mde):
@@ -184,7 +182,7 @@ class SCellSummaryTest(unittest.TestCase):
             q["cf"] = None                                                           # decode lines missing
         s2 = A.s_cell_summary({"b0": [rep]}, {}, {"b0": 0.45})
         self.assertIsNone(s2["ratio_mean_over_boots"])
-        self.assertEqual(A.s_label({"nano": s2["ratio_mean_over_boots"], "a31": 1.0}), "NOT_ADJUDICATED_missing_cell")
+        self.assertEqual(A.s_label({"nano": s2["ratio_mean_over_boots"], "a31": 1.0}), "DESCRIPTIVE_ONLY")
 
     def test_metric_sum_source_is_exact_and_log_rounded_carries_the_interval(self):
         rep = self.rep(0.4, 1.8, 0.3, n=4, agg=395.0, count=4)                       # metric mean 395 ms differs from the printed-speed latency 400 ms (rounding)
@@ -208,7 +206,7 @@ class SCellSummaryTest(unittest.TestCase):
         s = A.s_cell_summary({"b0": [rep]}, {}, {"b0": 1.0})
         self.assertAlmostEqual(s["ratio_mean_over_boots"], 0.05, places=9)
         self.assertGreater(s["engine_metric_over_p1_mean_over_boots"], 0.85)
-        self.assertEqual(A.s_label({"nano": s["ratio_mean_over_boots"], "a31": 0.05}), "FOLD")
+        self.assertEqual(A.s_label({"nano": s["ratio_mean_over_boots"], "a31": 0.05}), "DESCRIPTIVE_ONLY")
 
 
 class RoundingIntervalTest(unittest.TestCase):
@@ -242,7 +240,7 @@ class RoundingBlocksLabelTest(unittest.TestCase):
     def summ(self, x_pt, x_lo, x_hi):
         return A.s_cell_summary({"b0": [self.lr_rep(x_pt, x_lo, x_hi)]}, {}, {"b0": self.P1})
 
-    def test_crossing_interval_blocks_and_non_crossing_keeps_the_point_label(self):
+    def test_crossing_interval_flag_is_descriptive_and_never_makes_a_label(self):
         cross = self.summ(0.05, 0.0, 0.25)                    # point 0.05 (FOLD) but interval covers 0.2
         self.assertTrue(cross["any_log_rounded_rep"])
         self.assertTrue(cross["rounding_blocks_label"])
@@ -250,10 +248,8 @@ class RoundingBlocksLabelTest(unittest.TestCase):
         self.assertFalse(ok["rounding_blocks_label"])
         r = lambda c: c["ratio_mean_over_boots"]  # noqa: E731
         blk = lambda c: ["nano"] if c["rounding_blocks_label"] else []  # noqa: E731
-        self.assertTrue(A.s_label({"nano": r(cross), "a31": 0.05}, blk(cross)).startswith("UNRESOLVED"))
-        self.assertEqual(A.s_label({"nano": r(ok), "a31": 0.05}, blk(ok)), "FOLD")
-        # the same point without the guard would be FOLD: a reverted rule (blocked ignored) fails the line above
-        self.assertEqual(A.s_label({"nano": r(cross), "a31": 0.05}), "FOLD")
+        for c in (cross, ok):                                   # v8: neither the flag nor its absence yields a label
+            self.assertEqual(A.s_label({"nano": r(c), "a31": 0.05}, blk(c)), "DESCRIPTIVE_ONLY")
         keep_line = self.summ(0.45, 0.4, 0.6)                 # covers the 0.5 keep line
         self.assertTrue(keep_line["rounding_blocks_label"])
 
@@ -267,13 +263,13 @@ class RoundingBlocksLabelTest(unittest.TestCase):
               "reqs": [dict(mk_req(i, 0.2, 1.0, 0.1), cf=dict(mk_req(i, 0.2, 1.0, 0.1)["cf"], x_lo_s=None, x_hi_s=None)) for i in range(2)]}
         self.assertTrue(A.s_cell_summary({"b0": [un]}, {}, {"b0": 1.0})["rounding_blocks_label"])   # no printed-speed bound -> cannot exclude the line
 
-    def test_missing_cell_still_not_adjudicated_before_unresolved(self):
-        self.assertTrue(A.s_label({"nano": 0.1}, ["nano"]).startswith("NOT_ADJUDICATED"))
+    def test_missing_cell_and_blocked_model_give_no_label(self):
+        self.assertEqual(A.s_label({"nano": 0.1}, ["nano"]), "DESCRIPTIVE_ONLY")
 
-    def test_analyze_wires_the_block_into_the_path_label(self):
+    def test_analyze_gives_the_fixed_S_label_whatever_the_rounding_flag(self):
         base = {"ratio_mean_over_boots": 0.05, "ratio_lo_mean_over_boots": 0.05, "ratio_hi_mean_over_boots": 0.05, "x_mean_over_boots_s": 0.01,
                 "rounding_blocks_label": False, "any_log_rounded_rep": False}
-        for blocked_model, expect in (("nano", "UNRESOLVED"), (None, "FOLD")):
+        for blocked_model, expect in (("nano", "DESCRIPTIVE_ONLY"), (None, "DESCRIPTIVE_ONLY")):
             S = {}
             for pth in L.PATHS:
                 for m in L.MODELS:
@@ -283,22 +279,19 @@ class RoundingBlocksLabelTest(unittest.TestCase):
                 with mock.patch.object(A, "s_summaries", return_value=S):
                     res = A.analyze(Path(td))
             for pth in L.PATHS:
-                self.assertTrue(res["labels"][f"S|{pth}"].startswith(expect), res["labels"][f"S|{pth}"])
+                self.assertEqual(res["labels"][f"S|{pth}"], expect)
+                self.assertIs(res["S_descriptive"][pth]["nano"]["rounding_interval_crosses_line"], False)
 
 
 class ReadTogetherTest(unittest.TestCase):
-    def test_companion_values_are_reported_and_do_not_move_the_label(self):
+    def test_companion_values_are_reported_without_a_sending_side_label(self):
         cells = {"nano": {"ratio_mean_over_boots": 0.89, "x_mean_over_boots_s": 0.40}, "a31": {"ratio_mean_over_boots": 9.4, "x_mean_over_boots_s": 2.9}}
         rt = A.s_read_together(cells)
         self.assertAlmostEqual(rt["ratio_a31_over_nano"], 9.4 / 0.89)
         self.assertAlmostEqual(rt["x_mean_ms"]["nano"], 400.0)
         self.assertAlmostEqual(rt["x_mean_ms"]["a31"], 2900.0)
         self.assertIsNone(A.s_read_together({"a31": cells["a31"]})["ratio_a31_over_nano"])
-        # companion is not a label input: poisoning the X-bar values leaves the label unchanged (s_label has no such argument)
-        poisoned = {m: dict(c, x_mean_over_boots_s=1e9) for m, c in cells.items()}
-        self.assertEqual(A.s_label({m: c["ratio_mean_over_boots"] for m, c in cells.items()}),
-                         A.s_label({m: c["ratio_mean_over_boots"] for m, c in poisoned.items()}))
-        self.assertTrue(A.s_label({"nano": 0.89, "a31": 9.4}).startswith("INTERMEDIATE"))
+        self.assertEqual(A.s_label({"nano": 0.89, "a31": 9.4}), "DESCRIPTIVE_ONLY")
 
     def test_summary_carries_the_absolute_numerator(self):
         rep = SCellSummaryTest.rep(0.4, 1.8, 0.3)
@@ -410,12 +403,12 @@ class ProbeFixtureTest(unittest.TestCase):
         bias_band = 0.0115 / one["p1_s"]                                                     # one decode step (11.5 ms at 16) over P1
         self.assertLess(c["ratio"], L.S_FOLD_BELOW - bias_band)                              # the label side does not depend on the step bias
 
-    def test_label_from_the_fixture_boots(self):
+    def test_values_from_the_fixture_boots_carry_no_label(self):
         _, sn = self.summaries("nv1", "nano", "nvlink")
         _, sa = self.summaries("a31tcp_rev1", "a31", "tcp")
         self.assertLess(sn["nano|nvlink|L4096|n16"]["ratio_mean_over_boots"], 0.2)
         self.assertGreater(sa["a31|tcp|L4096|n16"]["ratio_mean_over_boots"], 0.5)
-        self.assertEqual(A.s_label({"nano": sn["nano|nvlink|L4096|n16"]["ratio_mean_over_boots"], "a31": sa["a31|tcp|L4096|n16"]["ratio_mean_over_boots"]}), "KEEP")
+        self.assertEqual(A.s_label({"nano": sn["nano|nvlink|L4096|n16"]["ratio_mean_over_boots"], "a31": sa["a31|tcp|L4096|n16"]["ratio_mean_over_boots"]}), "DESCRIPTIVE_ONLY")
 
 
 def r_rec(loss_ms, transfer_ms, plc, join=None, join_ms=None):
@@ -456,7 +449,7 @@ class UnresolvedRuleTest(unittest.TestCase):
             make_raw(Path(t))                                      # synthetic raw directory holds only the Nano NVLink boot
             r = A.analyze(Path(t))
             self.assertEqual(r["labels"]["R|nvlink"], "NOT_ADJUDICATED_missing_cell")
-            self.assertEqual(r["labels"]["S|nvlink"], "NOT_ADJUDICATED_missing_cell")
+            self.assertEqual(r["labels"]["S|nvlink"], "DESCRIPTIVE_ONLY")                # v8: a missing S cell shows as null values, not a label
 
 
 class JoinCheckTest(unittest.TestCase):
@@ -713,7 +706,7 @@ class TokenCrossCheckTest(unittest.TestCase):
         self.assertIn("first-16", tk["hash_scope"]["R"])
         self.assertEqual(tk["legacy_records_without_ids"], 0)
 
-    def test_S_mismatch_drops_the_request_in_every_boot_and_is_counted_per_path(self):
+    def test_S_mismatch_is_counted_per_path_and_the_request_stays_in_the_input(self):
         ids, r = self.run_two(tcp={"ids_s_by_rep": {1: [0, 1, 2, 99] + list(range(4, 16))}})
         tk = r["token_check"]
         self.assertEqual(len(tk["mismatch_groups"]), 1)
@@ -721,7 +714,7 @@ class TokenCrossCheckTest(unittest.TestCase):
         self.assertEqual(tk["S_by_path_L_n"], {"nvlink|L4096|n1": 1, "tcp|L4096|n1": 1})
         for path in ("nvlink", "tcp"):
             b = r["S"][f"nano|{path}|L4096|n1"]["boots"][ids[path]]
-            self.assertEqual(b["n_joined"], 1)                                    # the mismatching rep is gone from the input (2 reps -> 1)
+            self.assertEqual(b["n_joined"], 2)                                    # v8: the mismatching rep is NOT removed (S is descriptive; both reps stay)
 
     def test_R_mismatch_marks_the_event_and_removes_its_contrast(self):
         _, r = self.run_two(nvlink={"ids_r_by_k": {2: first16_bad()}})
@@ -831,16 +824,15 @@ class TokenCrossCheckTest(unittest.TestCase):
             make_raw(Path(t))
             self.assertEqual(A.analyze(Path(t))["token_check"]["single_boot_keys_unchecked"], {"S": 2, "R": 6})
 
-    def test_labels_become_unresolved_on_a_judging_cell_mismatch(self):
-        self.assertEqual(A.s_label({"nano": 0.01, "a31": 0.02}), "FOLD")
-        self.assertTrue(A.s_label({"nano": 0.01, "a31": 0.02}, (), ["nano"]).startswith("UNRESOLVED_token_mismatch"))
-        self.assertEqual(A.s_label({"nano": None, "a31": 0.02}, (), ["nano"]), "NOT_ADJUDICATED_missing_cell")          # a missing cell is still checked first
+    def test_R_label_becomes_unresolved_on_a_judging_cell_mismatch_and_S_gives_no_label(self):
+        for args in (({"nano": 0.01, "a31": 0.02},), ({"nano": 0.01, "a31": 0.02}, (), ["nano"]), ({"nano": None, "a31": 0.02}, (), ["nano"])):
+            self.assertEqual(A.s_label(*args), "DESCRIPTIVE_ONLY")                          # v8: S mismatches never change an S label (there is none)
         cell = {m: {"transfer_loss_fraction": {"point": 0.05, "lo": 0.04, "hi": 0.06}, "mde_loss_fraction": 0.01} for m in L.MODELS}
         self.assertEqual(A.r_label(cell), "FOLD")
         self.assertTrue(A.r_label(cell, 1).startswith("UNRESOLVED_token_mismatch"))
 
-    def test_analyze_wires_the_judging_cell_mismatch_into_the_S_label(self):
-        """S judging cell (4096, 16) of a path: one disagreeing Nano request -> UNRESOLVED on that path only when the group touches it; the check switched off -> the label is a point label."""
+    def test_analyze_S_judging_cell_mismatch_is_reported_and_moves_no_label(self):
+        """S judging cell (4096, 16) of a path: one disagreeing Nano request -> counted and reported (S_token_descriptive); the S label stays DESCRIPTIVE_ONLY with or without it."""
         real = A.s_summaries
 
         def fake(boots, excluded=frozenset()):
@@ -859,14 +851,111 @@ class TokenCrossCheckTest(unittest.TestCase):
                                          "requests": [{"i": i, "room": 5000 + i, **tok_fields(([0, 1, 2, 99] + list(range(4, 16))) if (path == "tcp" and i == 5) else None, list(range(16)), None)} for i in range(16)]}) + "\n")
             with mock.patch.object(A, "s_summaries", fake):
                 r = A.analyze(Path(t))
-                self.assertTrue(r["labels"]["S|tcp"].startswith("UNRESOLVED_token_mismatch"), r["labels"]["S|tcp"])
-                self.assertTrue(r["labels"]["S|nvlink"].startswith("UNRESOLVED_token_mismatch"))           # the group holds both paths' boots: both excluded
-                self.assertEqual(r["label_detail"]["S|tcp"]["token_mismatch_requests_judging_cell"], {"nano": 1})
+                self.assertEqual(r["labels"]["S|tcp"], "DESCRIPTIVE_ONLY")
+                self.assertEqual(r["labels"]["S|nvlink"], "DESCRIPTIVE_ONLY")
+                self.assertEqual(r["S_descriptive"]["tcp"]["token_mismatch_requests_judging_cell"], {"nano": 1})
                 self.assertEqual(r["token_check"]["S_by_path_L_n"]["tcp|L4096|n16"], 1)
-                with mock.patch.object(A, "token_cross_check", lambda boots, model="nano": {"groups": [], "excluded": set(), "counts": {"S": {}, "R": {}},
-                                                                                           "checked": {"S": 0, "R": 0}, "singletons": {"S": 0, "R": 0}}):       # mutation: check removed
-                    r2 = A.analyze(Path(t))
-                self.assertEqual(r2["labels"]["S|tcp"], "FOLD")
+                self.assertEqual(r["token_check"]["n_excluded_requests"], 0)          # S requests are not excluded any more
+                d = r["S_token_descriptive"]["nano"]
+                g = [x for x in d["groups"] if x["key"] == [4096, 16, 0, 5]]
+                self.assertEqual(len(g), 1)
+                self.assertEqual(sorted(g[0]["first_diff_index"].values()), [3])
+                self.assertIn([3, 99], list(g[0]["first_diff_tokens"].values()) + [v[::-1] for v in g[0]["first_diff_tokens"].values()])
+                self.assertEqual(d["mismatch_groups_by_path_L_n"], {"nvlink|L4096|n16": 1, "tcp|L4096|n16": 1})
+
+
+def add_s_burst(root, ids, bad_by_path=None, L_=4096, n=16, rep=0):
+    """Append one measured S burst (n requests, 16 output tokens each) to every boot of `ids`; bad_by_path = {path: {request i: id list}} are the disagreeing outputs."""
+    for path, bid in ids.items():
+        p = Path(root) / "boots" / f"{bid}.attempt0" / "events.jsonl"
+        with p.open("a") as fh:
+            fh.write(json.dumps({"kind": "S_rep", "phase": "meas", "L": L_, "n": n, "rep": rep, "kv_xfer_ms": 0.0, "kv_xfer_count": 0.0, "xfer_buckets": {},
+                                 "requests": [{"i": i, "room": 5000 + i, **tok_fields(((bad_by_path or {}).get(path) or {}).get(i), list(range(16)), None)} for i in range(n)]}) + "\n")
+
+
+class SendingSideDescriptiveOnlyTest(unittest.TestCase):
+    """rev1 v8 (user decision U8): the sending side (S) reports values and first-16-token differences, never a fold / keep / hold label; the receiving side is untouched."""
+    BAD = {"tcp": {5: [0, 1, 2, 99] + list(range(4, 16)), 9: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 77, 15]}}
+    WORDS = ("FOLD", "KEEP", "HOLD", "INTERMEDIATE", "UNRESOLVED", "NOT_ADJUDICATED")
+
+    def run_an(self, bad):
+        with tempfile.TemporaryDirectory() as t:
+            ids = two_boots(Path(t))
+            add_s_burst(t, ids, bad)
+            return A.analyze(Path(t))
+
+    def test_S_mismatch_leaves_the_R_labels_and_R_detail_unchanged(self):
+        base, mism = self.run_an(None), self.run_an(self.BAD)
+        self.assertEqual(base["token_check"]["S_by_path_L_n"], {})
+        self.assertGreater(len(mism["token_check"]["S_by_path_L_n"]), 0)
+        for pth in L.PATHS:
+            self.assertEqual(base["labels"][f"R|{pth}"], mism["labels"][f"R|{pth}"])
+        self.assertEqual(json.dumps(base["R"], sort_keys=True, default=str), json.dumps(mism["R"], sort_keys=True, default=str))
+        self.assertEqual(json.dumps(base["JOIN_CHECK"], sort_keys=True, default=str), json.dumps(mism["JOIN_CHECK"], sort_keys=True, default=str))
+        self.assertEqual({k: v for k, v in base.get("label_detail", {}).items()}, {k: v for k, v in mism.get("label_detail", {}).items()})
+
+    def test_S_mismatch_counts_and_first_diff_are_in_the_output(self):
+        r = self.run_an(self.BAD)
+        d = r["S_token_descriptive"]["nano"]
+        self.assertEqual(d["mismatch_groups_by_path_L_n"], {"nvlink|L4096|n16": 2, "tcp|L4096|n16": 2})
+        self.assertEqual(sorted(g["key"] for g in d["groups"]), [[4096, 16, 0, 5], [4096, 16, 0, 9]])
+        firsts = sorted(v for g in d["groups"] for v in g["first_diff_index"].values())
+        self.assertEqual(firsts, [3, 14])
+        toks = sorted(tuple(sorted(v)) for g in d["groups"] for v in g["first_diff_tokens"].values())
+        self.assertEqual(toks, [(3, 99), (14, 77)])
+        (pair, cells), = [(k, v) for k, v in d["pairs"].items()]
+        self.assertEqual(cells["S|L4096|n16"]["compared"], 16)
+        self.assertEqual(cells["S|L4096|n16"]["prefix16_mismatch"], 2)
+        self.assertEqual(sorted(cells["S|L4096|n16"]["first_diff_index"]), [3, 14])
+        self.assertEqual(sorted(m["path"] for m in d["boot_meta"].values()), ["nvlink", "tcp"])
+        self.assertIn("a31", r["S_token_descriptive"])                     # both models are reported (empty where the model has no boot)
+
+    def test_no_input_gives_a_fold_keep_or_hold_string_for_S(self):
+        """Scan: ratios in every zone, rounding flag on/off, with and without first-16 mismatches, a missing cell."""
+        base = {"x_mean_over_boots_s": 0.01, "rounding_blocks_label": False, "any_log_rounded_rep": False, "boots": {}}
+        real = A.s_summaries
+        for rn, ra in ((0.01, 0.02), (0.01, 0.9), (0.3, 0.3), (0.9, 9.4), (None, 0.02)):
+            for blocked in (False, True):
+                for bad in (None, self.BAD):
+                    def fake(boots, excluded=frozenset(), rn=rn, ra=ra, blocked=blocked):
+                        out = real(boots, excluded)
+                        for pth in L.PATHS:
+                            for cell in [L.S_CRIT_CELL] + list(L.S_REF_CELLS):
+                                for m, v in (("nano", rn), ("a31", ra)):
+                                    out[f"{m}|{pth}|L{cell[0]}|n{cell[1]}"] = dict(base, ratio_mean_over_boots=v, ratio_lo_mean_over_boots=v, ratio_hi_mean_over_boots=v,
+                                                                                    rounding_blocks_label=blocked)
+                        return out
+                    with tempfile.TemporaryDirectory() as t:
+                        ids = two_boots(Path(t))
+                        add_s_burst(t, ids, bad)
+                        with mock.patch.object(A, "s_summaries", fake):
+                            res = A.analyze(Path(t))
+                    s_labels = {k: v for k, v in res["labels"].items() if k.startswith("S")}
+                    self.assertTrue(s_labels)
+                    for k, v in s_labels.items():
+                        self.assertEqual(v, "DESCRIPTIVE_ONLY", (k, rn, ra, blocked))
+
+    def test_mutation_restoring_the_old_S_rule_is_caught_by_the_scan(self):
+        """Mutation: put the rev1 v7 rule back; the string check of the scan must see it (otherwise the scan above would pass vacuously)."""
+        def old(ratio_by_model, blocked=(), token_mismatch=()):
+            n, a = ratio_by_model.get("nano"), ratio_by_model.get("a31")
+            if n is None or a is None:
+                return "NOT_ADJUDICATED_missing_cell"
+            if token_mismatch:
+                return "UNRESOLVED_token_mismatch"
+            if n < L.S_FOLD_BELOW and a < L.S_FOLD_BELOW:
+                return "FOLD"
+            return "KEEP" if a >= L.S_KEEP_FROM and n < L.S_FOLD_BELOW else "INTERMEDIATE_neither_rule"
+        with mock.patch.object(A, "s_label", old):
+            outs = [A.s_label({"nano": 0.01, "a31": 0.02}), A.s_label({"nano": 0.01, "a31": 0.9}), A.s_label({"nano": 0.9, "a31": 9.4}), A.s_label({"nano": None, "a31": 1.0})]
+        self.assertTrue(all(any(w in o for w in self.WORDS) for o in outs))
+        self.assertEqual(A.s_label({"nano": 0.01, "a31": 0.02}), "DESCRIPTIVE_ONLY")           # the shipped function
+
+    def test_S_label_source_has_no_verdict_word_branch(self):
+        import inspect
+        src = inspect.getsource(A.s_label)
+        body = src.split('"""')[2]
+        self.assertEqual(body.strip(), "return S_LABEL")
 
 
 class StructuralHoldTest(unittest.TestCase):
@@ -890,7 +979,7 @@ class StructuralHoldTest(unittest.TestCase):
         self.assertFalse(h["structural_hold"] or h["measurement_anomaly"])
 
     def test_the_label_does_not_read_the_marker(self):
-        self.assertEqual(A.s_label({"nano": 0.89, "a31": 9.4}), "INTERMEDIATE_neither_rule")
+        self.assertEqual(A.s_label({"nano": 0.89, "a31": 9.4}), "DESCRIPTIVE_ONLY")
 
 
 class EndAtTcVariantTest(unittest.TestCase):
