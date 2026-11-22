@@ -1,0 +1,55 @@
+bytes [MB]: {'nano': {1024: 160.3, 2048: 177.1, 4096: 210.7, 8192: 277.8, 16384: 412.0, 32768: 680.4, 65536: 1217.3}, 'a31': {1024: 130.0, 2048: 260.0, 4096: 520.1, 8192: 1040.2, 16384: 2080.4, 32768: 4160.7, 65536: 8321.5}}
+
+v = 1.25 GB/s (10GbE upper bound); transfer ms = 14.0 + bytes/v ; ratio = transfer / measured prefill
+  L=  1024  nano:    142.3 ms  ratio  1.192   a31:    118.0 ms  ratio  2.052   a31-nano =    -24.2 ms
+  L=  2048  nano:    155.7 ms  ratio  0.671   a31:    222.0 ms  ratio  2.046   a31-nano =     66.4 ms
+  L=  4096  nano:    182.5 ms  ratio  0.402   a31:    430.1 ms  ratio  1.946   a31-nano =    247.5 ms
+  L=  8192  nano:    236.2 ms  ratio  0.265   a31:    846.1 ms  ratio  1.802   a31-nano =    609.9 ms
+  L= 16384  nano:    343.6 ms  ratio  0.191   a31:   1678.3 ms  ratio  1.501   a31-nano =   1334.7 ms
+  L= 32768  nano:    558.3 ms  ratio  0.150   a31:   3342.6 ms  ratio  1.115   a31-nano =   2784.3 ms
+  L= 65536  nano:    987.8 ms  ratio  0.126   a31:   6671.2 ms  ratio  0.738   a31-nano =   5683.4 ms
+
+v = 1.31 GB/s (measured TCP loopback); transfer ms = 14.0 + bytes/v ; ratio = transfer / measured prefill
+  L=  1024  nano:    136.4 ms  ratio  1.143   a31:    113.3 ms  ratio  1.970   a31-nano =    -23.1 ms
+  L=  2048  nano:    149.2 ms  ratio  0.643   a31:    212.5 ms  ratio  1.959   a31-nano =     63.3 ms
+  L=  4096  nano:    174.8 ms  ratio  0.385   a31:    411.0 ms  ratio  1.860   a31-nano =    236.2 ms
+  L=  8192  nano:    226.0 ms  ratio  0.254   a31:    808.0 ms  ratio  1.721   a31-nano =    582.0 ms
+  L= 16384  nano:    328.5 ms  ratio  0.182   a31:   1602.1 ms  ratio  1.433   a31-nano =   1273.6 ms
+  L= 32768  nano:    533.4 ms  ratio  0.143   a31:   3190.1 ms  ratio  1.064   a31-nano =   2656.7 ms
+  L= 65536  nano:    943.2 ms  ratio  0.120   a31:   6366.3 ms  ratio  0.704   a31-nano =   5423.1 ms
+
+v = 3.125 GB/s (25GbE upper bound); transfer ms = 14.0 + bytes/v ; ratio = transfer / measured prefill
+  L=  1024  nano:     65.3 ms  ratio  0.547   a31:     55.6 ms  ratio  0.967   a31-nano =     -9.7 ms
+  L=  2048  nano:     70.7 ms  ratio  0.305   a31:     97.2 ms  ratio  0.896   a31-nano =     26.5 ms
+  L=  4096  nano:     81.4 ms  ratio  0.179   a31:    180.4 ms  ratio  0.816   a31-nano =     99.0 ms
+  L=  8192  nano:    102.9 ms  ratio  0.115   a31:    346.9 ms  ratio  0.739   a31-nano =    244.0 ms
+  L= 16384  nano:    145.8 ms  ratio  0.081   a31:    679.7 ms  ratio  0.608   a31-nano =    533.9 ms
+  L= 32768  nano:    231.7 ms  ratio  0.062   a31:   1345.4 ms  ratio  0.449   a31-nano =   1113.7 ms
+  L= 65536  nano:    403.5 ms  ratio  0.051   a31:   2676.9 ms  ratio  0.296   a31-nano =   2273.3 ms
+
+v = 12.5 GB/s (100GbE upper bound); transfer ms = 14.0 + bytes/v ; ratio = transfer / measured prefill
+  L=  1024  nano:     26.8 ms  ratio  0.225   a31:     24.4 ms  ratio  0.424   a31-nano =     -2.4 ms
+  L=  2048  nano:     28.2 ms  ratio  0.121   a31:     34.8 ms  ratio  0.321   a31-nano =      6.6 ms
+  L=  4096  nano:     30.9 ms  ratio  0.068   a31:     55.6 ms  ratio  0.252   a31-nano =     24.8 ms
+  L=  8192  nano:     36.2 ms  ratio  0.041   a31:     97.2 ms  ratio  0.207   a31-nano =     61.0 ms
+  L= 16384  nano:     47.0 ms  ratio  0.026   a31:    180.4 ms  ratio  0.161   a31-nano =    133.5 ms
+  L= 32768  nano:     68.4 ms  ratio  0.018   a31:    346.9 ms  ratio  0.116   a31-nano =    278.4 ms
+  L= 65536  nano:    111.4 ms  ratio  0.014   a31:    679.7 ms  ratio  0.075   a31-nano =    568.3 ms
+
+v = 200.0 GB/s (NVLink-class); transfer ms = 14.0 + bytes/v ; ratio = transfer / measured prefill
+  L=  1024  nano:     14.8 ms  ratio  0.124   a31:     14.7 ms  ratio  0.255   a31-nano =     -0.2 ms
+  L=  2048  nano:     14.9 ms  ratio  0.064   a31:     15.3 ms  ratio  0.141   a31-nano =      0.4 ms
+  L=  4096  nano:     15.1 ms  ratio  0.033   a31:     16.6 ms  ratio  0.075   a31-nano =      1.5 ms
+  L=  8192  nano:     15.4 ms  ratio  0.017   a31:     19.2 ms  ratio  0.041   a31-nano =      3.8 ms
+  L= 16384  nano:     16.1 ms  ratio  0.009   a31:     24.4 ms  ratio  0.022   a31-nano =      8.3 ms
+  L= 32768  nano:     17.4 ms  ratio  0.005   a31:     34.8 ms  ratio  0.012   a31-nano =     17.4 ms
+  L= 65536  nano:     20.1 ms  ratio  0.003   a31:     55.6 ms  ratio  0.006   a31-nano =     35.5 ms
+
+speed at which transfer = recompute (measured prefill, delay 14 ms) [GB/s]:
+  L=  1024  nano:  1.523  a31:  2.989
+  L=  2048  nano:  0.812  a31:  2.752
+  L=  4096  nano:  0.479  a31:  2.513
+  L=  8192  nano:  0.317  a31:  2.283
+  L= 16384  nano:  0.230  a31:  1.884
+  L= 32768  nano:  0.183  a31:  1.395
+  L= 65536  nano:  0.155  a31:  0.922
