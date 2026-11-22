@@ -98,17 +98,61 @@ class LabelTest(unittest.TestCase):
 
     @staticmethod
     def cell(pt, lo, hi, mde):
-        return {"transfer_window_rel_increase": {"point": pt, "lo": lo, "hi": hi, "n_events": 16}, "mde_transfer": mde}
+        """rev1: the R label reads the lost-fraction interval (transfer_loss_fraction) and its sham-based MDE (mde_loss_fraction)."""
+        return {"transfer_loss_fraction": {"point": pt, "lo": lo, "hi": hi, "n_events": 10}, "mde_loss_fraction": mde,
+                "transfer_window_rel_increase": {"point": 0.5, "lo": 0.4, "hi": 0.6, "n_events": 10}, "mde_transfer": 0.5}   # window-increase fields are poisoned: must not matter
 
-    def test_r_label(self):
+    def test_r_label_rev1_loss_fraction(self):
         f = LabelTest.cell
-        self.assertEqual(A.r_label({"nano": f(0.01, -0.02, 0.05, 0.04), "a31": f(0.03, 0.0, 0.07, 0.04)}), "FOLD")
-        self.assertEqual(A.r_label({"nano": f(0.01, -0.02, 0.05, 0.04), "a31": f(0.25, 0.15, 0.35, 0.04)}), "KEEP")
-        self.assertTrue(A.r_label({"nano": f(0.01, -0.02, 0.05, 0.04), "a31": f(0.05, 0.0, 0.12, 0.04)}).startswith("INTERMEDIATE"))
-        self.assertTrue(A.r_label({"nano": f(0.01, -0.02, 0.05, 0.04), "a31": f(0.0, -0.1, 0.1, 0.11)}).startswith("UNRESOLVED"))   # MDE above the limit
-        self.assertTrue(A.r_label({"nano": f(0.01, -0.02, 0.05, None), "a31": f(0.0, -0.1, 0.05, 0.04)}).startswith("UNRESOLVED"))  # no placebo
-        # two models both below the line but 0.12 apart: not a fold (the difference rule)
-        self.assertTrue(A.r_label({"nano": f(-0.07, -0.1, -0.03, 0.04), "a31": f(0.05, 0.0, 0.09, 0.04)}).startswith("INTERMEDIATE"))
+        # both models' upper bound below 0.20 -> FOLD (point of a31 0.12 is fine, the UPPER bound is what is tested)
+        self.assertEqual(A.r_label({"nano": f(0.05, 0.0, 0.11, 0.04), "a31": f(0.12, 0.05, 0.19, 0.04)}), "FOLD")
+        # a31 upper bound 0.20 is not below 0.20
+        self.assertTrue(A.r_label({"nano": f(0.05, 0.0, 0.11, 0.04), "a31": f(0.12, 0.05, 0.20, 0.04)}).startswith("INTERMEDIATE"))
+        # a31 lower bound >= 0.50 and Nano upper bound < 0.20 -> KEEP; a31 lower bound 0.49 -> not
+        self.assertEqual(A.r_label({"nano": f(0.05, 0.0, 0.11, 0.04), "a31": f(0.7, 0.5, 0.9, 0.04)}), "KEEP")
+        self.assertTrue(A.r_label({"nano": f(0.05, 0.0, 0.11, 0.04), "a31": f(0.7, 0.49, 0.9, 0.04)}).startswith("INTERMEDIATE"))
+        # Nano upper bound not below 0.20 -> no KEEP even with a31 at 0.9
+        self.assertTrue(A.r_label({"nano": f(0.15, 0.1, 0.22, 0.04), "a31": f(0.9, 0.8, 1.0, 0.04)}).startswith("INTERMEDIATE"))
+        # MDE above half the fold line (0.10) or no placebo -> UNRESOLVED, never a fold
+        self.assertTrue(A.r_label({"nano": f(0.0, -0.1, 0.05, 0.04), "a31": f(0.0, -0.1, 0.05, 0.11)}).startswith("UNRESOLVED"))
+        self.assertTrue(A.r_label({"nano": f(0.0, -0.1, 0.05, None), "a31": f(0.0, -0.1, 0.05, 0.04)}).startswith("UNRESOLVED"))
+        self.assertTrue(A.r_label({"nano": f(0.0, -0.1, 0.05, 0.04)}).startswith("NOT_ADJUDICATED"))
+        # no difference rule any more: 0.0 vs 0.19 (both upper bounds < 0.20) folds
+        self.assertEqual(A.r_label({"nano": f(0.0, -0.05, 0.02, 0.04), "a31": f(0.15, 0.1, 0.19, 0.04)}), "FOLD")
+
+    def test_r_label_ignores_window_increase(self):
+        f = LabelTest.cell
+        c = f(0.05, 0.0, 0.11, 0.04)
+        c["transfer_window_rel_increase"] = {"point": 9.0, "lo": 8.0, "hi": 10.0, "n_events": 10}
+        c["mde_transfer"] = None
+        self.assertEqual(A.r_label({"nano": c, "a31": dict(c)}), "FOLD")
+
+    def test_r_label_detail_carries_the_descriptive_values(self):
+        d = A.r_label_detail({"nano": {"transfer_loss_fraction": {"point": 0.05}, "transfer_loss_ms": {"point": 0.3}, "transfer_window_rel_increase": {"point": 0.01}}})
+        self.assertEqual(d["nano"]["loss_ms"]["point"], 0.3)
+        self.assertEqual(d["nano"]["window_rel_increase"]["point"], 0.01)
+
+
+class SCellSummaryTest(unittest.TestCase):
+    @staticmethod
+    def rep(lat, pf, n=4):
+        return {"rep": 0, "n": n, "agg_mean_ms": None, "log_mean_ms": None,
+                "reqs": [{"i": i, "room": i, "rt": {"latency_s": lat, "prefill_s": pf}, "client_pf_s": None} for i in range(n)]}
+
+    def test_ratio_is_mean_latency_over_mean_prefill_and_solo_ratio_is_descriptive(self):
+        per_boot = {"b0": [self.rep(0.4, 1.8), self.rep(0.2, 1.0)], "b1": [self.rep(0.6, 2.0)]}
+        s = A.s_cell_summary(per_boot, {"b0": 0.16, "b1": 0.16}, {"b0": 0.45, "b1": 0.45})
+        self.assertAlmostEqual(s["boots"]["b0"]["ratio_mean"], 0.3 / 1.4)                    # ratio of means over all requests of the boot
+        self.assertAlmostEqual(s["boots"]["b1"]["ratio_mean"], 0.3)
+        self.assertAlmostEqual(s["ratio_mean_over_boots"], (0.3 / 1.4 + 0.3) / 2)
+        self.assertAlmostEqual(s["ratio_solo_prefill_mean_over_boots"], (0.3 / 0.45 + 0.6 / 0.45) / 2)
+        self.assertEqual(len(s["boots"]["b0"]["rep_ratios"]), 2)
+        self.assertEqual(s["rep_ratio_ci"]["n_events"], 3)
+        self.assertEqual(s["boots"]["b0"]["n_requests"], 8)
+
+    def test_old_two_argument_call_still_works(self):
+        s = A.s_cell_summary({"b0": [self.rep(0.4, 1.8)]}, {})
+        self.assertIsNone(s["ratio_solo_prefill_mean_over_boots"])
 
 
 # ------------------------------------------------------------------ synthetic raw directory ----------------------------------------------

@@ -66,6 +66,7 @@ OUT_S = XS.OUT_TOKENS                              # 16
 S_CELLS = ((4096, 1), (4096, 4), (4096, 16), (32768, 1), (32768, 4), (32768, 8))
 S_EXTRA_NANO = ((32768, 16),)                      # a31 cannot hold 16 x 32k (memory, see s_memory)
 S_REPS = {1: 5, 4: 3, 8: 2, 16: 2}
+S_REPS_CELL = {(4096, 16): 5}                       # rev1: the judging cell gets more repetitions (a rep = one burst of 16 x 4k; cheap: <= ~25 s per rep); see PREREG rev1 sec 7
 S_GAP_S = 2.0                                      # idle after every burst
 SHAPE_WARM = (4096, 4)                             # one discard burst: the batch-of-4 prefill shape (4 x 4096 = max_prefill_tokens)
 MAX_PREFILL_TOKENS = 16384                         # server default (boot log server_args)
@@ -74,6 +75,10 @@ MAX_PREFILL_TOKENS = 16384                         # server default (boot log se
 POOL_TOKENS_OBSERVED = {"nano": {"prefill": 1333344, "decode": 1964172}, "a31": {"prefill": 365069, "decode": 365069}}   # xfer_time boot facts
 DECODE_RESERVED_TOKENS = 512                       # server default num_reserved_decode_tokens (boot log server_args)
 MEM_USE_LIMIT = 0.85                               # a cell is registered only if n*(L+reserved) <= this fraction of the smaller pool
+
+
+def s_reps(L: int, n: int) -> int:
+    return S_REPS_CELL.get((L, n), S_REPS[n])
 
 
 def s_cells(model: str) -> list:
@@ -100,11 +105,15 @@ def r_len_ok(model: str) -> bool:
 
 # ---- analysis constants (xl_analyze) ---------------------------------------------------------------------------------
 BOOT_DISAGREE_FRAC = XS.BOOT_DISAGREE_FRAC
-R_FOLD_BELOW = 0.10                                # receiving side: upper CI of (window mean spacing / sham mean spacing - 1) below this -> fold
-R_RESOLVE_MAX = 0.10                               # ... and only if the sham-based minimum detectable increase is <= this (else UNRESOLVED, no fold)
-S_FOLD_BELOW, S_KEEP_FROM = 0.2, 0.5               # sending side: transfer(incl. wait) / prefill at (L=32768, n=8)
-S_CRIT_CELL = (32768, 8)
-S_REF_CELL = (4096, 16)                            # reference label only: a queue behind several simultaneous short transfers can build here
+# rev1 (user decision 2026-11-22): the receiving-side label input is the FRACTION OF THE TRANSFER'S OWN DURATION that decode lost (xl_analyze transfer_loss_fraction),
+# not the window-mean spacing increase (rev0).  Lost decode ms and the window-mean increase are reported next to it and are NOT label inputs.
+R_FOLD_BELOW_FRAC = 0.20                           # receiving side, per path, cell (L=32768, b=16): upper 95% bound of the lost fraction below this for BOTH models -> fold
+R_KEEP_FROM_FRAC = 0.50                            # ... a31 lower 95% bound >= this AND Nano upper bound < R_FOLD_BELOW_FRAC -> keep; anything else -> hold (INTERMEDIATE)
+R_RESOLVE_MAX_FRAC = 0.10                          # label only if the sham-based minimum detectable lost fraction (one-sided 95%, n events) is <= this (= half the fold line), else UNRESOLVED
+R_WINDOW_INCREASE_REF = 0.10                       # rev0 line, kept as a DESCRIPTIVE reference for the window-mean increase (not a label input)
+S_FOLD_BELOW, S_KEEP_FROM = 0.2, 0.5               # sending side: transfer(incl. wait) / prefill; point estimate (mean over boots of the boot ratio-of-means), rev0 rule kept
+S_CRIT_CELL = (4096, 16)                           # rev1: judging cell (rev0: (32768, 8))
+S_REF_CELLS = ((32768, 8), (32768, 16))            # reference labels only (the 16 x 32k cell exists for Nano only: a31 cannot hold it, s_memory)
 MIN_WINDOW_STEPS = 3                               # a transfer window shorter than this many baseline steps is padded (centered)
 CLOCK_SKEW_MAX_S = 0.5                             # server `start=` minus client t_send must lie in [0, this]; else window alignment falls back
 ARCH_GEOM = {"nano": (4, 27), "a31": (31, 0)}
@@ -131,7 +140,7 @@ def make_program(rng: random.Random, model: str, section_first: str) -> list:
         blocks = [{"L": L, "K": K_EVENTS} for L in rng.sample(list(R_LENGTHS), len(R_LENGTHS))]
         r_steps.append({"kind": "R_phase", "b": b, "blocks": blocks})
     cells = s_cells(model)
-    s_steps = [{"kind": "S_cell", "L": L, "n": n, "reps": S_REPS[n]} for (L, n) in rng.sample(cells, len(cells))]
+    s_steps = [{"kind": "S_cell", "L": L, "n": n, "reps": s_reps(L, n)} for (L, n) in rng.sample(cells, len(cells))]
     return steps + (s_steps + r_steps if section_first == "S" else r_steps + s_steps)
 
 
@@ -153,7 +162,8 @@ def make_plan() -> dict:
         gate.append(g)
     return {"job": JOB, "seed": SEED, "models": list(MODELS), "paths": list(PATHS), "gate": gate, "boots": boots,
             "registered": {"B_LIST": list(B_LIST), "R_LENGTHS": list(R_LENGTHS), "K_EVENTS": K_EVENTS, "OUT_LONG": OUT_LONG, "N_BG": N_BG,
-                           "S_CELLS": [list(c) for c in S_CELLS], "S_EXTRA_NANO": [list(c) for c in S_EXTRA_NANO], "S_REPS": S_REPS}}
+                           "S_CELLS": [list(c) for c in S_CELLS], "S_EXTRA_NANO": [list(c) for c in S_EXTRA_NANO], "S_REPS": S_REPS,
+                           "S_REPS_CELL": {f"{k[0]}x{k[1]}": v for k, v in S_REPS_CELL.items()}, "S_CRIT_CELL": list(S_CRIT_CELL)}}
 
 
 def sha(obj) -> str:
@@ -186,7 +196,7 @@ def plan_problems(plan: dict) -> list:
         if sorted((s["L"], s["n"]) for s in ss) != sorted(s_cells(b["model"])):
             out.append(f"{b['boot_id']}: S cells != registered for {b['model']}")
         for s in ss:
-            if s["reps"] != S_REPS[s["n"]]:
+            if s["reps"] != s_reps(s["L"], s["n"]):
                 out.append(f"{b['boot_id']}: S reps of n={s['n']} != registered")
             if not s_memory(b["model"], s["L"], s["n"])["fits"]:
                 out.append(f"{b['boot_id']}: S cell L={s['L']} n={s['n']} exceeds {MEM_USE_LIMIT} of the pool")
@@ -279,7 +289,7 @@ def s_rep_s(model: str, path: str, L: int, n: int) -> float:
 
 
 def s_cell_s(model: str, path: str, L: int, n: int) -> float:
-    return S_REPS[n] * s_rep_s(model, path, L, n)
+    return s_reps(L, n) * s_rep_s(model, path, L, n)
 
 
 def boot_time_s(model: str, path: str) -> dict:
@@ -296,7 +306,7 @@ def time_model() -> dict:
     run_s = sum(v["total_s"] for v in per.values()) * N_BLOCKS
     g = XS.gate_time_s()
     total_min = (run_s + g) / 60.0
-    n_req_s = {m: sum(S_REPS[n] * n for (_, n) in s_cells(m)) + 0 for m in MODELS}
+    n_req_s = {m: sum(s_reps(L_, n) * n for (L_, n) in s_cells(m)) + 0 for m in MODELS}
     n_req_r = len(B_LIST) * len(R_LENGTHS) * K_EVENTS + sum(B_LIST) * 0
     return {"per_boot_pair_min": {k: {kk: round(vv / 60, 2) for kk, vv in v.items()} for k, v in per.items()},
             "gate_min": round(g / 60, 2), "runner_total_min": round(total_min, 1), "hard_cap_min": hard_cap_min(round(total_min, 1)),

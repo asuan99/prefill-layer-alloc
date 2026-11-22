@@ -184,13 +184,22 @@ def s_section(boots: dict) -> dict:
     return cells
 
 
-def s_cell_summary(per_boot: dict, n1_by_boot: dict) -> dict:
-    """per_boot {boot: [rep dicts]}; n1_by_boot {boot: median latency_s of the n=1 cell of the same (model, path, L) in that boot}."""
+def s_cell_summary(per_boot: dict, n1_by_boot: dict, n1pf_by_boot: dict | None = None) -> dict:
+    """per_boot {boot: [rep dicts]}; n1_by_boot {boot: median latency_s of the n=1 cell of the same (model, path, L) in that boot}; n1pf_by_boot: the same for prefill_s.
+    Label input (rev0 rule kept): ratio_mean = mean(latency incl. queue wait) / mean(prefill_s) over ALL requests of the boot's cell (ratio of means), then the mean over boots.
+    prefill_s of a request = ITS OWN log line's forward_duration minus its transfer time (xl_analyze.parse_req_time_stats): the forward time of the prefill batch it ran in,
+    so requests batched together share it (k x single-request prefill for k batched requests).  Descriptive next to it: ratio_solo_prefill (same numerator, denominator =
+    the same boot's n=1 prefill median) and rep_ratio_ci (95% cluster bootstrap of the per-rep ratios, resampling reps within boots)."""
     out = {"boots": {}}
-    all_ratio = []
+    all_ratio, all_solo, rep_groups = [], [], []
     for bid, reps in per_boot.items():
         lat, pf, wait, mism = [], [], [], []
+        rep_ratios = []
         for r in reps:
+            rl = [q["rt"]["latency_s"] for q in r["reqs"] if q["rt"] and q["rt"]["latency_s"] is not None]
+            rp = [q["rt"]["prefill_s"] for q in r["reqs"] if q["rt"] and q["rt"]["prefill_s"] is not None]
+            if rl and rp:
+                rep_ratios.append((sum(rl) / len(rl)) / (sum(rp) / len(rp)))
             for q in r["reqs"]:
                 rt = q["rt"]
                 if rt and rt["latency_s"] is not None:
@@ -208,9 +217,17 @@ def s_cell_summary(per_boot: dict, n1_by_boot: dict) -> dict:
                              "inferred_wait_s": _q(wait), "log_vs_metric_max_rel_diff": max(mism) if mism else None}
         if ratio is not None:
             all_ratio.append(ratio)
+            solo = (n1pf_by_boot or {}).get(bid)
+            out["boots"][bid]["ratio_solo_prefill"] = (sum(lat) / len(lat)) / solo if solo else None
+            if solo:
+                all_solo.append(out["boots"][bid]["ratio_solo_prefill"])
+        out["boots"][bid]["rep_ratios"] = rep_ratios
+        rep_groups.append(rep_ratios)
     meds = [v["latency_s"]["median"] for v in out["boots"].values() if v["latency_s"]]
     out["boot_disagree"] = (max(meds) / min(meds) - 1) > L.BOOT_DISAGREE_FRAC if len(meds) >= 2 and min(meds) > 0 else None
     out["ratio_mean_over_boots"] = sum(all_ratio) / len(all_ratio) if all_ratio else None
+    out["ratio_solo_prefill_mean_over_boots"] = sum(all_solo) / len(all_solo) if all_solo else None
+    out["rep_ratio_ci"] = boot_ci(rep_groups)
     return out
 
 
@@ -426,20 +443,37 @@ def r_cell_summary(per_boot_recs: dict, b0_xfer_by_boot: dict) -> dict:
 
 
 def r_label(sum_by_model: dict) -> str:
-    """Registered label for one path at (L=32768, b=16) from {"nano": cell summary, "a31": cell summary}."""
+    """Registered label for one path at (L=32768, b=16) from {"nano": cell summary, "a31": cell summary} (rev1, user decision 2026-11-22).
+    Input = transfer_loss_fraction (decode time lost inside the transfer window / the transfer's own duration), per event, cluster bootstrap over boots, 95% interval
+    (rev0's way kept: the fold line is tested on the UPPER bound, the keep line on the LOWER bound).
+      FOLD         both models: upper bound < R_FOLD_BELOW_FRAC (0.20)
+      KEEP         a31 lower bound >= R_KEEP_FROM_FRAC (0.50) and Nano upper bound < R_FOLD_BELOW_FRAC
+      INTERMEDIATE anything else
+    A model without placebo windows, or whose sham-based minimum detectable fraction (mde_loss_fraction) exceeds R_RESOLVE_MAX_FRAC (0.10), makes the label UNRESOLVED.
+    Lost decode ms and the window-mean increase are in the cell summaries and in label_detail; they are not label inputs."""
     pts = {}
     for m, s in sum_by_model.items():
-        t, d = s["transfer_window_rel_increase"], s["mde_transfer"]
-        if t["point"] is None or d is None or d > L.R_RESOLVE_MAX:
+        f, d = s.get("transfer_loss_fraction"), s.get("mde_loss_fraction")
+        if not f or f["point"] is None or d is None or d > L.R_RESOLVE_MAX_FRAC:
             return "UNRESOLVED_not_foldable_(placebo_missing_or_MDE_above_limit)"
-        pts[m] = t
+        pts[m] = f
     if len(pts) < 2:
         return "NOT_ADJUDICATED_missing_cell"
-    if all(t["hi"] < L.R_FOLD_BELOW for t in pts.values()) and abs(pts["nano"]["point"] - pts["a31"]["point"]) < L.R_FOLD_BELOW:
+    if all(f["hi"] < L.R_FOLD_BELOW_FRAC for f in pts.values()):
         return "FOLD"
-    if any(t["lo"] > L.R_FOLD_BELOW for t in pts.values()):
+    if pts["a31"]["lo"] >= L.R_KEEP_FROM_FRAC and pts["nano"]["hi"] < L.R_FOLD_BELOW_FRAC:
         return "KEEP"
     return "INTERMEDIATE_neither_rule"
+
+
+def r_label_detail(sum_by_model: dict) -> dict:
+    """Descriptive values printed next to the R label (never label inputs): lost fraction (point, 95%), lost ms, window-mean increase, mde, arrival stall."""
+    out = {}
+    for m, s in sum_by_model.items():
+        out[m] = {"loss_fraction": s.get("transfer_loss_fraction"), "loss_ms": s.get("transfer_loss_ms"), "window_rel_increase": s.get("transfer_window_rel_increase"),
+                  "mde_loss_fraction": s.get("mde_loss_fraction"), "mde_loss_ms": s.get("mde_loss_ms"),
+                  "arrival_max_gap_ms_median": s.get("arrival_max_gap_ms_median"), "arrival_token_loss_ms_median": s.get("arrival_token_loss_ms_median")}
+    return out
 
 
 # ------------------------------------------------------------------ driver -------------------------------------------------------------
@@ -465,13 +499,16 @@ def analyze(raw: Path) -> dict:
     res = {"plan_sha": L.sha(plan), "skipped_boots": skipped, "per_request_log_lines": {k: v["n_log_lines"] for k, v in boots.items()},
            "S": {}, "R": {}, "labels": {}}
     cells = s_section(boots)
-    n1 = {}
+    n1, n1pf = {}, {}
     for (m, pth, L_, n), per_boot in cells.items():
         if n == 1:
             n1[(m, pth, L_)] = {bid: st.median([q["rt"]["latency_s"] for r in reps for q in r["reqs"] if q["rt"] and q["rt"]["latency_s"] is not None] or [float("nan")])
                                 for bid, reps in per_boot.items()}
+            n1pf[(m, pth, L_)] = {bid: st.median([q["rt"]["prefill_s"] for r in reps for q in r["reqs"] if q["rt"] and q["rt"]["prefill_s"] is not None] or [float("nan")])
+                                  for bid, reps in per_boot.items()}
     for (m, pth, L_, n), per_boot in sorted(cells.items()):
-        res["S"][f"{m}|{pth}|L{L_}|n{n}"] = s_cell_summary(per_boot, {k: v for k, v in n1.get((m, pth, L_), {}).items() if v == v})
+        res["S"][f"{m}|{pth}|L{L_}|n{n}"] = s_cell_summary(per_boot, {k: v for k, v in n1.get((m, pth, L_), {}).items() if v == v},
+                                                          {k: v for k, v in n1pf.get((m, pth, L_), {}).items() if v == v})
     rc = {}
     for bid, recs in rboot.items():
         m = boots[bid]["meta"]
@@ -480,22 +517,29 @@ def analyze(raw: Path) -> dict:
     for (m, pth, b, L_), per_boot in sorted(rc.items()):
         b0 = {bid: st.median([r["xfer_ms"] for r in rc.get((m, pth, 0, L_), {}).get(bid, []) if r.get("xfer_ms") is not None] or [float("nan")]) for bid in per_boot}
         res["R"][f"{m}|{pth}|b{b}|L{L_}"] = r_cell_summary(per_boot, {k: v for k, v in b0.items() if v == v})
+    res["label_detail"] = {}
     for pth in L.PATHS:
         if pth in invalid:
-            res["labels"][f"S|{pth}"] = res["labels"][f"R|{pth}"] = res["labels"][f"S_ref4k|{pth}"] = "INVALID_gate"
+            for k in ("S", "R"):
+                res["labels"][f"{k}|{pth}"] = "INVALID_gate"
+            for (L_, n_) in L.S_REF_CELLS:
+                res["labels"][f"S_ref{L_}x{n_}|{pth}"] = "INVALID_gate"
             continue
-        ratios = {}
-        for m in L.MODELS:
-            c = res["S"].get(f"{m}|{pth}|L{L.S_CRIT_CELL[0]}|n{L.S_CRIT_CELL[1]}")
-            ratios[m] = c["ratio_mean_over_boots"] if c else None
-        res["labels"][f"S|{pth}"] = s_label(ratios)
-        r4 = {}
-        for m in L.MODELS:
-            c4 = res["S"].get(f"{m}|{pth}|L{L.S_REF_CELL[0]}|n{L.S_REF_CELL[1]}")
-            r4[m] = c4["ratio_mean_over_boots"] if c4 else None
-        res["labels"][f"S_ref4k|{pth}"] = s_label(r4)                    # reference label (not the registered fold cell): where queue wait can show
+        def ratios_at(cell):
+            out = {}
+            for m in L.MODELS:
+                c = res["S"].get(f"{m}|{pth}|L{cell[0]}|n{cell[1]}")
+                out[m] = c["ratio_mean_over_boots"] if c else None
+            return out
+        res["labels"][f"S|{pth}"] = s_label(ratios_at(L.S_CRIT_CELL))
+        res["label_detail"][f"S|{pth}"] = {m: {k: (res["S"].get(f"{m}|{pth}|L{L.S_CRIT_CELL[0]}|n{L.S_CRIT_CELL[1]}") or {}).get(k)
+                                              for k in ("ratio_mean_over_boots", "ratio_solo_prefill_mean_over_boots", "rep_ratio_ci")} for m in L.MODELS}
+        for (L_, n_) in L.S_REF_CELLS:                                   # reference labels (not the registered cell)
+            res["labels"][f"S_ref{L_}x{n_}|{pth}"] = s_label(ratios_at((L_, n_)))
         cell = {m: res["R"].get(f"{m}|{pth}|b16|L32768") for m in L.MODELS}
         res["labels"][f"R|{pth}"] = r_label(cell) if all(cell.values()) else "NOT_ADJUDICATED_missing_cell"
+        if all(cell.values()):
+            res["label_detail"][f"R|{pth}"] = r_label_detail(cell)
     return res
 
 

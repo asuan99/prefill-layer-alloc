@@ -44,7 +44,7 @@ class PlanTest(unittest.TestCase):
             self.assertEqual(sorted(s["b"] for s in rs), [0, 8, 16])
             self.assertTrue(all(blk["K"] == L.K_EVENTS for s in rs for blk in s["blocks"]))
             n_s = sum(s["reps"] * s["n"] for s in ss)
-            self.assertEqual(n_s, 114 if b["model"] == "nano" else 82)
+            self.assertEqual(n_s, 162 if b["model"] == "nano" else 130)   # rev1 v2: the judging cell 4k x 16 has 5 reps (80 requests), Nano adds 32k x 16 x 2
             self.assertEqual(sum(blk["K"] for s in rs for blk in s["blocks"]), 3 * 2 * L.K_EVENTS)
             self.assertEqual(len(ss), 7 if b["model"] == "nano" else 6)
 
@@ -76,6 +76,29 @@ class PlanTest(unittest.TestCase):
         a31 = next(b for b in bad["boots"] if b["model"] == "a31")
         a31["program"].append({"kind": "S_cell", "L": 32768, "n": 16, "reps": 2})
         self.assertTrue(L.plan_problems(bad))
+
+    def test_rev1_judging_cells_and_reps(self):
+        """User decision 2026-11-22: the sending-side judging cell is 4k x 16 (rev0: 32k x 8); 32k x 8 and Nano 32k x 16 are reference cells; the judging cell gets 5 reps."""
+        self.assertEqual(L.S_CRIT_CELL, (4096, 16))
+        self.assertEqual(L.S_REF_CELLS, ((32768, 8), (32768, 16)))
+        self.assertIn(L.S_CRIT_CELL, L.S_CELLS)
+        for c in L.S_REF_CELLS:
+            self.assertIn(c, L.s_cells("nano"))
+        self.assertEqual(L.s_reps(4096, 16), 5)
+        self.assertEqual(L.s_reps(32768, 16), 2)                                   # same n, other length: the table value
+        self.assertEqual(L.s_reps(32768, 8), 2)
+        plan = L.make_plan()
+        for b in plan["boots"]:
+            self.assertEqual(next(s["reps"] for s in b["program"] if s["kind"] == "S_cell" and (s["L"], s["n"]) == (4096, 16)), 5)
+        bad = L.make_plan()
+        for s in bad["boots"][0]["program"]:
+            if s["kind"] == "S_cell" and (s["L"], s["n"]) == (4096, 16):
+                s["reps"] = 2                                                      # the old value is now a plan problem
+        self.assertTrue(L.plan_problems(bad))
+
+    def test_receiving_side_fold_lines_are_loss_fractions(self):
+        self.assertEqual((L.R_FOLD_BELOW_FRAC, L.R_KEEP_FROM_FRAC, L.R_RESOLVE_MAX_FRAC), (0.20, 0.50, 0.10))
+        self.assertEqual((L.S_FOLD_BELOW, L.S_KEEP_FROM), (0.2, 0.5))
 
     def test_prompts_are_distinct_across_roles(self):
         ids = {tuple(XS.make_prompt(128, f"bg{e}", i)[:20]) for e in (1, 2) for i in range(16)}

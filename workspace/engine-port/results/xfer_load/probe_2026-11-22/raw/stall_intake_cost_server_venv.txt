@@ -1,0 +1,13 @@
+0
+  import pynvml  # type: ignore[import]
+pydantic 2.13.4 python 3.12.16
+real GenerateReqInput importable
+L=   128 body=    1.0 kB  json.loads 0.01 ms  validate(mini) med 0.09 max 0.41 ms  validate(mini List[int] only) med 0.02 ms  validate(real, as FastAPI: from_attributes) med 0.10 max 0.12 ms  validate(real) only, no json: med 0.08 ms
+L=  1024 body=    7.4 kB  json.loads 0.09 ms  validate(mini) med 0.70 max 0.86 ms  validate(mini List[int] only) med 0.11 ms  validate(real, as FastAPI: from_attributes) med 0.71 max 0.73 ms  validate(real) only, no json: med 0.62 ms
+L=  4096 body=   29.4 kB  json.loads 0.37 ms  validate(mini) med 2.80 max 3.34 ms  validate(mini List[int] only) med 0.43 ms  validate(real, as FastAPI: from_attributes) med 2.85 max 2.90 ms  validate(real) only, no json: med 2.49 ms
+L=  8192 body=   58.7 kB  json.loads 0.73 ms  validate(mini) med 5.67 max 6.45 ms  validate(mini List[int] only) med 0.85 ms  validate(real, as FastAPI: from_attributes) med 5.78 max 5.92 ms  validate(real) only, no json: med 5.04 ms
+L= 16384 body=  117.3 kB  json.loads 1.46 ms  validate(mini) med 11.54 max 12.83 ms  validate(mini List[int] only) med 1.71 ms  validate(real, as FastAPI: from_attributes) med 11.67 max 11.73 ms  validate(real) only, no json: med 10.22 ms
+L= 32768 body=  234.5 kB  json.loads 2.92 ms  validate(mini) med 23.64 max 34.47 ms  validate(mini List[int] only) med 3.44 ms  validate(real, as FastAPI: from_attributes) med 23.71 max 24.08 ms  validate(real) only, no json: med 20.89 ms
+L= 65536 body=  468.8 kB  json.loads 5.88 ms  validate(mini) med 47.67 max 55.12 ms  validate(mini List[int] only) med 6.88 ms  validate(real, as FastAPI: from_attributes) med 48.24 max 48.39 ms  validate(real) only, no json: med 42.59 ms
+L=100000 body=  715.3 kB  json.loads 9.22 ms  validate(mini) med 73.77 max 82.20 ms  validate(mini List[int] only) med 10.81 ms  validate(real, as FastAPI: from_attributes) med 74.62 max 76.42 ms  validate(real) only, no json: med 65.78 ms
+L=200000 body= 1430.6 kB  json.loads 19.79 ms  validate(mini) med 163.92 max 170.45 ms  validate(mini List[int] only) med 23.45 ms  validate(real, as FastAPI: from_attributes) med 165.08 max 167.45 ms  validate(real) only, no json: med 146.72 ms
