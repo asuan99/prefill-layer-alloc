@@ -1,0 +1,32 @@
+{
+ "attempt": 0,
+ "boot_id": "XFER_gate_tcp",
+ "env_path_names": {
+  "MC_FORCE_TCP": "1"
+ },
+ "facts": {
+  "decode": {
+   "available_gpu_mem_gb": 22.71,
+   "context_len": 66560,
+   "cuda_graph_s": 42.1,
+   "load_weight_s": 13.91,
+   "max_mamba_cache_size": 64,
+   "max_running_requests": 64,
+   "max_total_num_tokens": 1964172,
+   "ready": true
+  },
+  "prefill": {
+   "available_gpu_mem_gb": 22.98,
+   "context_len": 66560,
+   "load_weight_s": 14.4,
+   "max_mamba_cache_size": 136,
+   "max_running_requests": 136,
+   "max_total_num_tokens": 1333344,
+   "ready": true
+  }
+ },
+ "mode": "disagg",
+ "model": "nano",
+ "path": "tcp",
+ "ready_reason": "READY"
+}

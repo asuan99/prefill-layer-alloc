@@ -1,0 +1,21 @@
+{
+ "attempt": 0,
+ "boot_id": "XFER_gate_unified",
+ "env_path_names": {},
+ "facts": {
+  "unified": {
+   "available_gpu_mem_gb": 22.71,
+   "context_len": 66560,
+   "cuda_graph_s": 46.78,
+   "load_weight_s": 29.4,
+   "max_mamba_cache_size": 64,
+   "max_running_requests": 64,
+   "max_total_num_tokens": 1964174,
+   "ready": true
+  }
+ },
+ "mode": "unified",
+ "model": "nano",
+ "path": null,
+ "ready_reason": "READY"
+}

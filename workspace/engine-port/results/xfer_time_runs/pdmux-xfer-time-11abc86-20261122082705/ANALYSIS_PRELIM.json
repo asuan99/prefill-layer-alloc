@@ -1,0 +1,1219 @@
+{
+ "boots": {
+  "XFER_b0_a31_nvlink": {
+   "block": 0,
+   "model": "a31",
+   "n_attempts": 1,
+   "partial": false,
+   "path": "nvlink",
+   "status": "OK"
+  },
+  "XFER_b0_a31_tcp": {
+   "block": 0,
+   "model": "a31",
+   "n_attempts": 1,
+   "partial": false,
+   "path": "tcp",
+   "status": "OK"
+  },
+  "XFER_b0_nano_nvlink": {
+   "block": 0,
+   "model": "nano",
+   "n_attempts": 1,
+   "partial": false,
+   "path": "nvlink",
+   "status": "OK"
+  },
+  "XFER_b0_nano_tcp": {
+   "block": 0,
+   "model": "nano",
+   "n_attempts": 1,
+   "partial": false,
+   "path": "tcp",
+   "status": "OK"
+  },
+  "XFER_b1_a31_nvlink": {
+   "block": 1,
+   "model": "a31",
+   "n_attempts": 1,
+   "partial": false,
+   "path": "nvlink",
+   "status": "OK"
+  },
+  "XFER_b1_a31_tcp": {
+   "block": 1,
+   "model": "a31",
+   "n_attempts": 1,
+   "partial": false,
+   "path": "tcp",
+   "status": "OK"
+  },
+  "XFER_b1_nano_nvlink": {
+   "block": 1,
+   "model": "nano",
+   "n_attempts": 1,
+   "partial": false,
+   "path": "nvlink",
+   "status": "OK"
+  },
+  "XFER_b1_nano_tcp": {
+   "block": 1,
+   "model": "nano",
+   "n_attempts": 1,
+   "partial": false,
+   "path": "tcp",
+   "status": "OK"
+  }
+ },
+ "cells": {
+  "a31|nvlink|1024": {
+   "L": 1024,
+   "boot_gap_frac": 0.01664026309984559,
+   "boots": {
+    "XFER_b0_a31_nvlink": {
+     "max_ms": 9.972844272851944,
+     "median_ms": 7.967543788254261,
+     "min_ms": 7.1814707480371,
+     "n_valid": 20,
+     "prefill_median_ms": 57.49918962828815,
+     "ratio": 0.13856793182237181
+    },
+    "XFER_b1_a31_nvlink": {
+     "max_ms": 11.568909045308828,
+     "median_ms": 7.837131852284074,
+     "min_ms": 6.738958414644003,
+     "n_valid": 20,
+     "prefill_median_ms": 57.561044581234455,
+     "ratio": 0.13615339869699075
+    }
+   },
+   "e2e_ms": 202.576145529747,
+   "model": "a31",
+   "partial_boot": false,
+   "path": "nvlink",
+   "prefill_ms": 57.54281836561859,
+   "prefill_resp_ms": 73.92055238597095,
+   "rate_GBps": 16.37039139236127,
+   "ratio_xfer_over_prefill": 0.13802933840455772,
+   "rep_ms": 7.942597148939967,
+   "status": "OK"
+  },
+  "a31|nvlink|16384": {
+   "L": 16384,
+   "boot_gap_frac": 0.01470355702029002,
+   "boots": {
+    "XFER_b0_a31_nvlink": {
+     "max_ms": 18.57374608516693,
+     "median_ms": 15.508042648434639,
+     "min_ms": 13.980861753225327,
+     "n_valid": 20,
+     "prefill_median_ms": 1123.9755540154874,
+     "ratio": 0.013797491051323125
+    },
+    "XFER_b1_a31_nvlink": {
+     "max_ms": 18.78091786056757,
+     "median_ms": 15.736066037788987,
+     "min_ms": 14.144075103104115,
+     "n_valid": 20,
+     "prefill_median_ms": 1128.0353502370417,
+     "ratio": 0.013949975977687455
+    }
+   },
+   "e2e_ms": 1324.3444513063878,
+   "model": "a31",
+   "partial_boot": false,
+   "path": "nvlink",
+   "prefill_ms": 1126.6201054677367,
+   "prefill_resp_ms": 1176.263447618112,
+   "rate_GBps": 133.69978305220684,
+   "ratio_xfer_over_prefill": 0.013811262550411017,
+   "rep_ms": 15.560046071186662,
+   "status": "OK"
+  },
+  "a31|nvlink|2048": {
+   "L": 2048,
+   "boot_gap_frac": 0.013075676810754843,
+   "boots": {
+    "XFER_b0_a31_nvlink": {
+     "max_ms": 10.584990959614515,
+     "median_ms": 8.83469544351101,
+     "min_ms": 7.228625938296318,
+     "n_valid": 20,
+     "prefill_median_ms": 109.2569821048528,
+     "ratio": 0.08086160969586771
+    },
+    "XFER_b1_a31_nvlink": {
+     "max_ms": 10.88048005476594,
+     "median_ms": 8.950215065851808,
+     "min_ms": 8.18323902785778,
+     "n_valid": 20,
+     "prefill_median_ms": 109.49283838272095,
+     "ratio": 0.08174247008345197
+    }
+   },
+   "e2e_ms": 258.54024663567543,
+   "model": "a31",
+   "partial_boot": false,
+   "path": "nvlink",
+   "prefill_ms": 109.3107454944402,
+   "prefill_resp_ms": 127.71203205920756,
+   "rate_GBps": 29.054815564395703,
+   "ratio_xfer_over_prefill": 0.08187863896973456,
+   "rep_ms": 8.950215065851808,
+   "status": "OK"
+  },
+  "a31|nvlink|32768": {
+   "L": 32768,
+   "boot_gap_frac": 0.05324773039669222,
+   "boots": {
+    "XFER_b0_a31_nvlink": {
+     "max_ms": 29.478940647095442,
+     "median_ms": 26.528404327109456,
+     "min_ms": 23.595505859702826,
+     "n_valid": 20,
+     "prefill_median_ms": 3020.1261623296887,
+     "ratio": 0.0087838728918019
+    },
+    "XFER_b1_a31_nvlink": {
+     "max_ms": 30.03648715093732,
+     "median_ms": 25.187240913510323,
+     "min_ms": 23.36334902793169,
+     "n_valid": 20,
+     "prefill_median_ms": 3020.0488986447453,
+     "ratio": 0.008340010959694447
+    }
+   },
+   "e2e_ms": 3275.2657141536474,
+   "model": "a31",
+   "partial_boot": false,
+   "path": "nvlink",
+   "prefill_ms": 3020.0488986447453,
+   "prefill_resp_ms": 3109.244741499424,
+   "rate_GBps": 163.47821644677785,
+   "ratio_xfer_over_prefill": 0.00842747962177159,
+   "rep_ms": 25.451400550082326,
+   "status": "OK"
+  },
+  "a31|nvlink|4096": {
+   "L": 4096,
+   "boot_gap_frac": 0.1061987979071732,
+   "boots": {
+    "XFER_b0_a31_nvlink": {
+     "max_ms": 12.387753929942846,
+     "median_ms": 10.482316603884101,
+     "min_ms": 8.643288165330887,
+     "n_valid": 20,
+     "prefill_median_ms": 222.47950546443462,
+     "ratio": 0.047115875154441114
+    },
+    "XFER_b1_a31_nvlink": {
+     "max_ms": 11.53759565204382,
+     "median_ms": 9.475979022681713,
+     "min_ms": 8.282748982310295,
+     "n_valid": 20,
+     "prefill_median_ms": 221.05866204947233,
+     "ratio": 0.042866354726063684
+    }
+   },
+   "model": "a31",
+   "partial_boot": false,
+   "path": "nvlink",
+   "status": "BOOT_DISAGREE"
+  },
+  "a31|nvlink|65536": {
+   "L": 65536,
+   "boot_gap_frac": 0.03117051660950149,
+   "boots": {
+    "XFER_b0_a31_nvlink": {
+     "max_ms": 48.4824338927865,
+     "median_ms": 46.768909553065896,
+     "min_ms": 43.665338307619095,
+     "n_valid": 20,
+     "prefill_median_ms": 9110.608125571162,
+     "ratio": 0.005133456395934477
+    },
+    "XFER_b1_a31_nvlink": {
+     "max_ms": 51.71955889090896,
+     "median_ms": 45.3551656100899,
+     "min_ms": 41.34352179244161,
+     "n_valid": 20,
+     "prefill_median_ms": 9115.714555839077,
+     "ratio": 0.004975492083726735
+    }
+   },
+   "e2e_ms": 9479.161974042654,
+   "model": "a31",
+   "partial_boot": false,
+   "path": "nvlink",
+   "prefill_ms": 9113.766216440126,
+   "prefill_resp_ms": 9275.250180391595,
+   "rate_GBps": 180.85360578427384,
+   "ratio_xfer_over_prefill": 0.0050486645589419565,
+   "rep_ms": 46.012348495423794,
+   "status": "OK"
+  },
+  "a31|nvlink|8192": {
+   "L": 8192,
+   "boot_gap_frac": 0.03267045430831485,
+   "boots": {
+    "XFER_b0_a31_nvlink": {
+     "max_ms": 15.456088818609715,
+     "median_ms": 12.551791733130813,
+     "min_ms": 10.24834904819727,
+     "n_valid": 20,
+     "prefill_median_ms": 472.4492318928242,
+     "ratio": 0.026567493152318652
+    },
+    "XFER_b1_a31_nvlink": {
+     "max_ms": 15.11961780488491,
+     "median_ms": 12.961864471435547,
+     "min_ms": 10.90615801513195,
+     "n_valid": 20,
+     "prefill_median_ms": 473.4853459522128,
+     "ratio": 0.027375429001648008
+    }
+   },
+   "e2e_ms": 646.4887002948672,
+   "model": "a31",
+   "partial_boot": false,
+   "path": "nvlink",
+   "prefill_ms": 473.316267831251,
+   "prefill_resp_ms": 507.18923355452716,
+   "rate_GBps": 82.06722039841019,
+   "ratio_xfer_over_prefill": 0.026778757957380925,
+   "rep_ms": 12.674821773543954,
+   "status": "OK"
+  },
+  "a31|tcp|1024": {
+   "L": 1024,
+   "boot_gap_frac": 0.00288589609556413,
+   "boots": {
+    "XFER_b0_a31_tcp": {
+     "max_ms": 130.0611780025065,
+     "median_ms": 110.68735807202756,
+     "min_ms": 102.42093494161963,
+     "n_valid": 20,
+     "prefill_median_ms": 57.5089305639267,
+     "ratio": 1.9246985987504661
+    },
+    "XFER_b1_a31_tcp": {
+     "max_ms": 131.56932778656483,
+     "median_ms": 110.36884505301714,
+     "min_ms": 102.30490285903215,
+     "n_valid": 20,
+     "prefill_median_ms": 57.38387396559119,
+     "ratio": 1.9233425251002931
+    }
+   },
+   "e2e_ms": 304.9621300306171,
+   "model": "a31",
+   "partial_boot": false,
+   "path": "tcp",
+   "prefill_ms": 57.476097252219915,
+   "prefill_resp_ms": 176.2067205272615,
+   "rate_GBps": 1.1762133456928159,
+   "ratio_xfer_over_prefill": 1.92330528392364,
+   "rep_ms": 110.54408154450357,
+   "status": "OK"
+  },
+  "a31|tcp|16384": {
+   "L": 16384,
+   "boot_gap_frac": 0.08784275193903468,
+   "boots": {
+    "XFER_b0_a31_tcp": {
+     "max_ms": 1757.1110473945737,
+     "median_ms": 1701.5881249681115,
+     "min_ms": 1510.7606216333807,
+     "n_valid": 20,
+     "prefill_median_ms": 1118.0072594434023,
+     "ratio": 1.5219830735403665
+    },
+    "XFER_b1_a31_tcp": {
+     "max_ms": 1632.121479138732,
+     "median_ms": 1564.1857446171343,
+     "min_ms": 1546.8174749985337,
+     "n_valid": 20,
+     "prefill_median_ms": 1118.4236609842628,
+     "ratio": 1.3985628158479595
+    }
+   },
+   "e2e_ms": 2895.350717473775,
+   "model": "a31",
+   "partial_boot": false,
+   "path": "tcp",
+   "prefill_ms": 1118.2790210004896,
+   "prefill_resp_ms": 2747.362117515877,
+   "rate_GBps": 1.3012037791277764,
+   "ratio_xfer_over_prefill": 1.4297038529597053,
+   "rep_ms": 1598.8078250084072,
+   "status": "OK"
+  },
+  "a31|tcp|2048": {
+   "L": 2048,
+   "boot_gap_frac": 0.03457802601755358,
+   "boots": {
+    "XFER_b0_a31_tcp": {
+     "max_ms": 264.41127015277743,
+     "median_ms": 215.82255489192903,
+     "min_ms": 210.16273042187095,
+     "n_valid": 20,
+     "prefill_median_ms": 108.51832246407866,
+     "ratio": 1.9888121193853676
+    },
+    "XFER_b1_a31_tcp": {
+     "max_ms": 227.13079815730453,
+     "median_ms": 208.60925852321088,
+     "min_ms": 199.84822580590844,
+     "n_valid": 20,
+     "prefill_median_ms": 108.60037663951516,
+     "ratio": 1.9208889046090716
+    }
+   },
+   "e2e_ms": 464.089959859848,
+   "model": "a31",
+   "partial_boot": false,
+   "path": "tcp",
+   "prefill_ms": 108.54342416860163,
+   "prefill_resp_ms": 333.452926017344,
+   "rate_GBps": 1.2131727001824988,
+   "ratio_xfer_over_prefill": 1.9748105890550223,
+   "rep_ms": 214.35270342044532,
+   "status": "OK"
+  },
+  "a31|tcp|32768": {
+   "L": 32768,
+   "boot_gap_frac": 0.05926222840007283,
+   "boots": {
+    "XFER_b0_a31_tcp": {
+     "max_ms": 3169.342284090817,
+     "median_ms": 3086.4212315063924,
+     "min_ms": 3006.8802288733423,
+     "n_valid": 20,
+     "prefill_median_ms": 2998.1091106310487,
+     "ratio": 1.0294559395994616
+    },
+    "XFER_b1_a31_tcp": {
+     "max_ms": 3369.920629542321,
+     "median_ms": 3269.3294314667583,
+     "min_ms": 3211.836924776435,
+     "n_valid": 20,
+     "prefill_median_ms": 2996.948959538713,
+     "ratio": 1.0908859228520094
+    }
+   },
+   "e2e_ms": 6433.382192859426,
+   "model": "a31",
+   "partial_boot": false,
+   "path": "tcp",
+   "prefill_ms": 2997.5032159127295,
+   "prefill_resp_ms": 6258.4944914560765,
+   "rate_GBps": 1.304069179633208,
+   "ratio_xfer_over_prefill": 1.064415740238698,
+   "rep_ms": 3190.589604433626,
+   "status": "OK"
+  },
+  "a31|tcp|4096": {
+   "L": 4096,
+   "boot_gap_frac": 0.055658066091970104,
+   "boots": {
+    "XFER_b0_a31_tcp": {
+     "max_ms": 414.2682757228613,
+     "median_ms": 391.4624049793929,
+     "min_ms": 370.00462878495455,
+     "n_valid": 20,
+     "prefill_median_ms": 221.3877853937447,
+     "ratio": 1.768220429519928
+    },
+    "XFER_b1_a31_tcp": {
+     "max_ms": 455.81913413479924,
+     "median_ms": 413.2504453882575,
+     "min_ms": 394.56271892413497,
+     "n_valid": 20,
+     "prefill_median_ms": 220.70799698121846,
+     "ratio": 1.8723854642359143
+    }
+   },
+   "e2e_ms": 771.9698350410908,
+   "model": "a31",
+   "partial_boot": false,
+   "path": "tcp",
+   "prefill_ms": 221.0161411203444,
+   "prefill_resp_ms": 638.8446530327201,
+   "rate_GBps": 1.2916482633732471,
+   "ratio_xfer_over_prefill": 1.8218530055173736,
+   "rep_ms": 402.6589209679514,
+   "status": "OK"
+  },
+  "a31|tcp|65536": {
+   "L": 65536,
+   "boot_gap_frac": 0.04304008728246327,
+   "boots": {
+    "XFER_b0_a31_tcp": {
+     "max_ms": 6825.368267949671,
+     "median_ms": 6202.016305876896,
+     "min_ms": 5983.2998011261225,
+     "n_valid": 20,
+     "prefill_median_ms": 9041.173031087965,
+     "ratio": 0.685974738515825
+    },
+    "XFER_b1_a31_tcp": {
+     "max_ms": 6706.199667882174,
+     "median_ms": 6468.951629009098,
+     "min_ms": 6099.356796126813,
+     "n_valid": 20,
+     "prefill_median_ms": 9037.999639986083,
+     "ratio": 0.7157503747166623
+    }
+   },
+   "e2e_ms": 15712.030109483749,
+   "model": "a31",
+   "partial_boot": false,
+   "path": "tcp",
+   "prefill_ms": 9040.177613962442,
+   "prefill_resp_ms": 15501.076282234862,
+   "rate_GBps": 1.3078957804538822,
+   "ratio_xfer_over_prefill": 0.703803578290269,
+   "rep_ms": 6362.509353086352,
+   "status": "OK"
+  },
+  "a31|tcp|8192": {
+   "L": 8192,
+   "boot_gap_frac": 0.06905063684082005,
+   "boots": {
+    "XFER_b0_a31_tcp": {
+     "max_ms": 889.1725409775972,
+     "median_ms": 827.3036188911647,
+     "min_ms": 754.0672961622477,
+     "n_valid": 20,
+     "prefill_median_ms": 469.8110045865178,
+     "ratio": 1.7609285666249501
+    },
+    "XFER_b1_a31_tcp": {
+     "max_ms": 816.3823410868645,
+     "median_ms": 773.8675703294575,
+     "min_ms": 766.9407222419977,
+     "n_valid": 20,
+     "prefill_median_ms": 469.18465849012136,
+     "ratio": 1.6493880529253306
+    }
+   },
+   "e2e_ms": 1423.881113063544,
+   "model": "a31",
+   "partial_boot": false,
+   "path": "tcp",
+   "prefill_ms": 469.6090838406235,
+   "prefill_resp_ms": 1285.7578366529197,
+   "rate_GBps": 1.307390926475695,
+   "ratio_xfer_over_prefill": 1.694219319666481,
+   "rep_ms": 795.6207825336605,
+   "status": "OK"
+  },
+  "nano|nvlink|1024": {
+   "L": 1024,
+   "boot_gap_frac": 0.01437748918801352,
+   "boots": {
+    "XFER_b0_nano_nvlink": {
+     "max_ms": 4.733244888484478,
+     "median_ms": 3.808191977441311,
+     "min_ms": 3.393419086933136,
+     "n_valid": 20,
+     "prefill_median_ms": 120.01574202440679,
+     "ratio": 0.03173077059063523
+    },
+    "XFER_b1_nano_nvlink": {
+     "max_ms": 4.628617782145739,
+     "median_ms": 3.754215780645609,
+     "min_ms": 3.4407167695462704,
+     "n_valid": 20,
+     "prefill_median_ms": 119.46290591731668,
+     "ratio": 0.03142578653865994
+    }
+   },
+   "e2e_ms": 316.69443543069065,
+   "model": "nano",
+   "partial_boot": false,
+   "path": "nvlink",
+   "prefill_ms": 119.87668625079095,
+   "prefill_resp_ms": 131.99188373982906,
+   "rate_GBps": 42.306854603067194,
+   "ratio_xfer_over_prefill": 0.03161240180795856,
+   "rep_ms": 3.789589973166585,
+   "status": "OK"
+  },
+  "nano|nvlink|16384": {
+   "L": 16384,
+   "boot_gap_frac": 0.03268010305943764,
+   "boots": {
+    "XFER_b0_nano_nvlink": {
+     "max_ms": 6.594221107661724,
+     "median_ms": 5.540172336623073,
+     "min_ms": 4.81233699247241,
+     "n_valid": 20,
+     "prefill_median_ms": 1803.7345940247178,
+     "ratio": 0.0030715008488367175
+    },
+    "XFER_b1_nano_nvlink": {
+     "max_ms": 6.504749413579702,
+     "median_ms": 5.364848533645272,
+     "min_ms": 4.88566979765892,
+     "n_valid": 20,
+     "prefill_median_ms": 1807.5758235063404,
+     "ratio": 0.0029679798013886494
+    }
+   },
+   "e2e_ms": 2032.822801033035,
+   "model": "nano",
+   "partial_boot": false,
+   "path": "nvlink",
+   "prefill_ms": 1806.6510257776827,
+   "prefill_resp_ms": 1845.4068780411035,
+   "rate_GBps": 76.04973875002713,
+   "ratio_xfer_over_prefill": 0.0029985287450741984,
+   "rep_ms": 5.417295033112168,
+   "status": "OK"
+  },
+  "nano|nvlink|2048": {
+   "L": 2048,
+   "boot_gap_frac": 0.04784716626182282,
+   "boots": {
+    "XFER_b0_nano_nvlink": {
+     "max_ms": 4.697016440331936,
+     "median_ms": 3.8624536246061325,
+     "min_ms": 3.475775010883808,
+     "n_valid": 20,
+     "prefill_median_ms": 231.49126139469445,
+     "ratio": 0.016685094725975933
+    },
+    "XFER_b1_nano_nvlink": {
+     "max_ms": 5.368638318032026,
+     "median_ms": 4.047261085361242,
+     "min_ms": 3.4785177558660507,
+     "n_valid": 20,
+     "prefill_median_ms": 233.32649562507868,
+     "ratio": 0.017345912964229295
+    }
+   },
+   "e2e_ms": 431.5324812196195,
+   "model": "nano",
+   "partial_boot": false,
+   "path": "nvlink",
+   "prefill_ms": 232.62376408092678,
+   "prefill_resp_ms": 246.755204629153,
+   "rate_GBps": 44.977747687503225,
+   "ratio_xfer_over_prefill": 0.016926757117696114,
+   "rep_ms": 3.937565954402089,
+   "status": "OK"
+  },
+  "nano|nvlink|32768": {
+   "L": 32768,
+   "boot_gap_frac": 0.05610147668387323,
+   "boots": {
+    "XFER_b0_nano_nvlink": {
+     "max_ms": 8.21097707375884,
+     "median_ms": 7.377329049631953,
+     "min_ms": 6.533936597406864,
+     "n_valid": 20,
+     "prefill_median_ms": 3742.1841374598444,
+     "ratio": 0.0019713965905054603
+    },
+    "XFER_b1_nano_nvlink": {
+     "max_ms": 12.463341001421213,
+     "median_ms": 7.791208103299141,
+     "min_ms": 6.820356007665396,
+     "n_valid": 20,
+     "prefill_median_ms": 3736.722578527406,
+     "ratio": 0.0020850378746525935
+    }
+   },
+   "e2e_ms": 4002.4205832742155,
+   "model": "nano",
+   "partial_boot": false,
+   "path": "nvlink",
+   "prefill_ms": 3740.1075647212565,
+   "prefill_resp_ms": 3811.8161207530648,
+   "rate_GBps": 89.815630176178,
+   "ratio_xfer_over_prefill": 0.0020255390845615156,
+   "rep_ms": 7.575734052807093,
+   "status": "OK"
+  },
+  "nano|nvlink|4096": {
+   "L": 4096,
+   "boot_gap_frac": 0.03858963057849148,
+   "boots": {
+    "XFER_b0_nano_nvlink": {
+     "max_ms": 9.656867943704128,
+     "median_ms": 4.231422208249569,
+     "min_ms": 3.593775909394026,
+     "n_valid": 20,
+     "prefill_median_ms": 456.1371768359095,
+     "ratio": 0.009276644007843672
+    },
+    "XFER_b1_nano_nvlink": {
+     "max_ms": 5.132230930030346,
+     "median_ms": 4.394711228087544,
+     "min_ms": 3.642010036855936,
+     "n_valid": 20,
+     "prefill_median_ms": 453.8063246291131,
+     "ratio": 0.009684111898791307
+    }
+   },
+   "e2e_ms": 657.8657091595232,
+   "model": "nano",
+   "partial_boot": false,
+   "path": "nvlink",
+   "prefill_ms": 455.0895835272968,
+   "prefill_resp_ms": 472.2676295787096,
+   "rate_GBps": 48.38136036518359,
+   "ratio_xfer_over_prefill": 0.00956756676817609,
+   "rep_ms": 4.354099975898862,
+   "status": "OK"
+  },
+  "nano|nvlink|65536": {
+   "L": 65536,
+   "boot_gap_frac": 0.11750035889521178,
+   "boots": {
+    "XFER_b0_nano_nvlink": {
+     "max_ms": 19.856291357427835,
+     "median_ms": 12.918968684971333,
+     "min_ms": 11.036980897188187,
+     "n_valid": 20,
+     "prefill_median_ms": 7891.377912834287,
+     "ratio": 0.0016370992274949007
+    },
+    "XFER_b1_nano_nvlink": {
+     "max_ms": 14.44701524451375,
+     "median_ms": 11.560594663023949,
+     "min_ms": 10.609387420117855,
+     "n_valid": 20,
+     "prefill_median_ms": 7900.46096406877,
+     "ratio": 0.0014632810307653485
+    }
+   },
+   "model": "nano",
+   "partial_boot": false,
+   "path": "nvlink",
+   "status": "BOOT_DISAGREE"
+  },
+  "nano|nvlink|8192": {
+   "L": 8192,
+   "boot_gap_frac": 0.04694901035039308,
+   "boots": {
+    "XFER_b0_nano_nvlink": {
+     "max_ms": 5.531257949769497,
+     "median_ms": 4.7133255284279585,
+     "min_ms": 4.209671635180712,
+     "n_valid": 20,
+     "prefill_median_ms": 895.1410839799792,
+     "ratio": 0.0052654554826950355
+    },
+    "XFER_b1_nano_nvlink": {
+     "max_ms": 6.250002887099981,
+     "median_ms": 4.934611497446895,
+     "min_ms": 4.390181042253971,
+     "n_valid": 20,
+     "prefill_median_ms": 893.7349682673812,
+     "ratio": 0.005521336495329556
+    }
+   },
+   "e2e_ms": 1107.6527158729732,
+   "model": "nano",
+   "partial_boot": false,
+   "path": "nvlink",
+   "prefill_ms": 894.2149905487895,
+   "prefill_resp_ms": 921.2680300697684,
+   "rate_GBps": 58.44998726227623,
+   "ratio_xfer_over_prefill": 0.005314384135491061,
+   "rep_ms": 4.752201959490776,
+   "status": "OK"
+  },
+  "nano|tcp|1024": {
+   "L": 1024,
+   "boot_gap_frac": 0.006237811428505227,
+   "boots": {
+    "XFER_b0_nano_tcp": {
+     "max_ms": 159.05048279091716,
+     "median_ms": 131.0427833814174,
+     "min_ms": 124.80571866035461,
+     "n_valid": 20,
+     "prefill_median_ms": 119.33642416261137,
+     "ratio": 1.0980954415296924
+    },
+    "XFER_b1_nano_tcp": {
+     "max_ms": 151.75243886187673,
+     "median_ms": 130.23043051362038,
+     "min_ms": 125.97177876159549,
+     "n_valid": 20,
+     "prefill_median_ms": 119.17368485592306,
+     "ratio": 1.0927784155626685
+    }
+   },
+   "e2e_ms": 442.1469625085592,
+   "model": "nano",
+   "partial_boot": false,
+   "path": "tcp",
+   "prefill_ms": 119.26892912015319,
+   "prefill_resp_ms": 257.92995747178793,
+   "rate_GBps": 1.2245156355469005,
+   "ratio_xfer_over_prefill": 1.0977698676726477,
+   "rep_ms": 130.92983653768897,
+   "status": "OK"
+  },
+  "nano|tcp|16384": {
+   "L": 16384,
+   "boot_gap_frac": 0.006335333398560304,
+   "boots": {
+    "XFER_b0_nano_tcp": {
+     "max_ms": 372.68116418272257,
+     "median_ms": 324.30749223567545,
+     "min_ms": 317.14848103001714,
+     "n_valid": 20,
+     "prefill_median_ms": 1803.9164633955806,
+     "ratio": 0.17977966209434063
+    },
+    "XFER_b1_nano_tcp": {
+     "max_ms": 365.54057290777564,
+     "median_ms": 326.36208832263947,
+     "min_ms": 317.19324830919504,
+     "n_valid": 20,
+     "prefill_median_ms": 1802.7860515285283,
+     "ratio": 0.18103206869496621
+    }
+   },
+   "e2e_ms": 2353.1509386375546,
+   "model": "nano",
+   "partial_boot": false,
+   "path": "tcp",
+   "prefill_ms": 1803.3662342932075,
+   "prefill_resp_ms": 2166.0467742476612,
+   "rate_GBps": 1.2660317108854993,
+   "ratio_xfer_over_prefill": 0.18044784396264774,
+   "rep_ms": 325.41354885324836,
+   "status": "OK"
+  },
+  "nano|tcp|2048": {
+   "L": 2048,
+   "boot_gap_frac": 0.03709498373086897,
+   "boots": {
+    "XFER_b0_nano_tcp": {
+     "max_ms": 174.06469490379095,
+     "median_ms": 141.64601592347026,
+     "min_ms": 135.31359657645226,
+     "n_valid": 20,
+     "prefill_median_ms": 231.987576931715,
+     "ratio": 0.610575867022239
+    },
+    "XFER_b1_nano_tcp": {
+     "max_ms": 161.1656453460455,
+     "median_ms": 146.9003725796938,
+     "min_ms": 140.4285430908203,
+     "n_valid": 20,
+     "prefill_median_ms": 231.9658836349845,
+     "ratio": 0.6332843876768207
+    }
+   },
+   "e2e_ms": 571.9614855479449,
+   "model": "nano",
+   "partial_boot": false,
+   "path": "tcp",
+   "prefill_ms": 231.98291705921292,
+   "prefill_resp_ms": 387.4400034546852,
+   "rate_GBps": 1.2175265571416871,
+   "ratio_xfer_over_prefill": 0.6270340094931361,
+   "rep_ms": 145.46117861755192,
+   "status": "OK"
+  },
+  "nano|tcp|32768": {
+   "L": 32768,
+   "boot_gap_frac": 0.0021907406673333553,
+   "boots": {
+    "XFER_b0_nano_tcp": {
+     "max_ms": 633.7159471586347,
+     "median_ms": 549.7871509287506,
+     "min_ms": 528.0634798109531,
+     "n_valid": 20,
+     "prefill_median_ms": 3724.1923245601356,
+     "ratio": 0.14762587509324884
+    },
+    "XFER_b1_nano_tcp": {
+     "max_ms": 591.824634000659,
+     "median_ms": 548.5853427089751,
+     "min_ms": 518.1703269481659,
+     "n_valid": 20,
+     "prefill_median_ms": 3724.644989473745,
+     "ratio": 0.14728526994098426
+    }
+   },
+   "e2e_ms": 4534.454827662557,
+   "model": "nano",
+   "partial_boot": false,
+   "path": "tcp",
+   "prefill_ms": 3724.547500954941,
+   "prefill_resp_ms": 4343.096877448261,
+   "rate_GBps": 1.2403162735628592,
+   "ratio_xfer_over_prefill": 0.1472891250731324,
+   "rep_ms": 548.5853427089751,
+   "status": "OK"
+  },
+  "nano|tcp|4096": {
+   "L": 4096,
+   "boot_gap_frac": 0.012551607734257014,
+   "boots": {
+    "XFER_b0_nano_tcp": {
+     "max_ms": 195.96437131986022,
+     "median_ms": 172.51275922171772,
+     "min_ms": 164.64701294898987,
+     "n_valid": 20,
+     "prefill_median_ms": 453.79635808058083,
+     "ratio": 0.38015456966511074
+    },
+    "XFER_b1_nano_tcp": {
+     "max_ms": 186.4641043357551,
+     "median_ms": 170.3742879908532,
+     "min_ms": 164.85215909779072,
+     "n_valid": 20,
+     "prefill_median_ms": 453.99596611969173,
+     "ratio": 0.3752770965060417
+    }
+   },
+   "e2e_ms": 823.3245611190796,
+   "model": "nano",
+   "partial_boot": false,
+   "path": "tcp",
+   "prefill_ms": 453.92983220517635,
+   "prefill_resp_ms": 637.9923140630126,
+   "rate_GBps": 1.2322619859715216,
+   "ratio_xfer_over_prefill": 0.3766037981602617,
+   "rep_ms": 170.95169890671968,
+   "status": "OK"
+  },
+  "nano|tcp|65536": {
+   "L": 65536,
+   "boot_gap_frac": 0.0068805900865304285,
+   "boots": {
+    "XFER_b0_nano_tcp": {
+     "max_ms": 1041.3890462368727,
+     "median_ms": 979.32636924088,
+     "min_ms": 956.0294640250504,
+     "n_valid": 20,
+     "prefill_median_ms": 7869.226889917627,
+     "ratio": 0.12445013759809527
+    },
+    "XFER_b1_nano_tcp": {
+     "max_ms": 1017.2109897248447,
+     "median_ms": 972.634072881192,
+     "min_ms": 934.051011223346,
+     "n_valid": 20,
+     "prefill_median_ms": 7867.541206534952,
+     "ratio": 0.1236261809564214
+    }
+   },
+   "e2e_ms": 9149.013579823077,
+   "model": "nano",
+   "partial_boot": false,
+   "path": "tcp",
+   "prefill_ms": 7868.041992885992,
+   "prefill_resp_ms": 8950.572667643428,
+   "rate_GBps": 1.249868479941778,
+   "ratio_xfer_over_prefill": 0.12378361305592066,
+   "rep_ms": 973.9346655551344,
+   "status": "OK"
+  },
+  "nano|tcp|8192": {
+   "L": 8192,
+   "boot_gap_frac": 0.02560041470838263,
+   "boots": {
+    "XFER_b0_nano_tcp": {
+     "max_ms": 246.15925969555974,
+     "median_ms": 220.1622724533081,
+     "min_ms": 214.58011819049716,
+     "n_valid": 20,
+     "prefill_median_ms": 891.6339280549437,
+     "ratio": 0.24692002572578353
+    },
+    "XFER_b1_nano_tcp": {
+     "max_ms": 262.25393218919635,
+     "median_ms": 225.79851793125272,
+     "min_ms": 214.37267400324345,
+     "n_valid": 20,
+     "prefill_median_ms": 890.0836501270533,
+     "ratio": 0.25368235659538463
+    }
+   },
+   "e2e_ms": 1321.3250394910574,
+   "model": "nano",
+   "partial_boot": false,
+   "path": "tcp",
+   "prefill_ms": 891.1799727939069,
+   "prefill_resp_ms": 1134.6976566128433,
+   "rate_GBps": 1.2478318981878929,
+   "ratio_xfer_over_prefill": 0.24978008466018,
+   "rep_ms": 222.59900905191898,
+   "status": "OK"
+  }
+ },
+ "crosscheck_metric_vs_e2e": {
+  "a31|1024": {
+   "decode_e2e_diff_ms": 102.38598450087011,
+   "metric_diff_ms": 102.6014843955636,
+   "prefill_resp_diff_ms": 102.28616814129055
+  },
+  "a31|16384": {
+   "decode_e2e_diff_ms": 1571.0062661673874,
+   "metric_diff_ms": 1583.2477789372206,
+   "prefill_resp_diff_ms": 1571.098669897765
+  },
+  "a31|2048": {
+   "decode_e2e_diff_ms": 205.5497132241726,
+   "metric_diff_ms": 205.40248835459352,
+   "prefill_resp_diff_ms": 205.74089395813644
+  },
+  "a31|32768": {
+   "decode_e2e_diff_ms": 3158.1164787057787,
+   "metric_diff_ms": 3165.1382038835436,
+   "prefill_resp_diff_ms": 3149.2497499566525
+  },
+  "a31|65536": {
+   "decode_e2e_diff_ms": 6232.868135441095,
+   "metric_diff_ms": 6316.497004590929,
+   "prefill_resp_diff_ms": 6225.826101843268
+  },
+  "a31|8192": {
+   "decode_e2e_diff_ms": 777.3924127686769,
+   "metric_diff_ms": 782.9459607601166,
+   "prefill_resp_diff_ms": 778.5686030983925
+  },
+  "nano|1024": {
+   "decode_e2e_diff_ms": 125.45252707786858,
+   "metric_diff_ms": 127.14024656452239,
+   "prefill_resp_diff_ms": 125.93807373195887
+  },
+  "nano|16384": {
+   "decode_e2e_diff_ms": 320.3281376045197,
+   "metric_diff_ms": 319.9962538201362,
+   "prefill_resp_diff_ms": 320.63989620655775
+  },
+  "nano|2048": {
+   "decode_e2e_diff_ms": 140.4290043283254,
+   "metric_diff_ms": 141.52361266314983,
+   "prefill_resp_diff_ms": 140.6847988255322
+  },
+  "nano|32768": {
+   "decode_e2e_diff_ms": 532.0342443883419,
+   "metric_diff_ms": 541.009608656168,
+   "prefill_resp_diff_ms": 531.280756695196
+  },
+  "nano|4096": {
+   "decode_e2e_diff_ms": 165.45885195955634,
+   "metric_diff_ms": 166.59759893082082,
+   "prefill_resp_diff_ms": 165.724684484303
+  },
+  "nano|8192": {
+   "decode_e2e_diff_ms": 213.6723236180842,
+   "metric_diff_ms": 217.8468070924282,
+   "prefill_resp_diff_ms": 213.42962654307485
+  }
+ },
+ "fits": {
+  "a31|nvlink": {
+   "effective_rate_GBps": 217.79671870059641,
+   "intercept_ms": 7.193519406362142,
+   "k_bytes_per_token": 126976,
+   "n_cells": 6,
+   "per_boot": {
+    "XFER_b0_a31_nvlink": {
+     "intercept_ms": 7.318189132145083,
+     "n": 7,
+     "r2": 0.9970522880494409,
+     "slope_ms_per_token": 0.0005952754380872801
+    },
+    "XFER_b1_a31_nvlink": {
+     "intercept_ms": 7.292079018032842,
+     "n": 7,
+     "r2": 0.9971124319577681,
+     "slope_ms_per_token": 0.0005725509800028639
+    }
+   },
+   "r2": 0.9968127186690581,
+   "s_bytes": 0,
+   "slope_ms_per_token": 0.0005830023553961482,
+   "status": "OK"
+  },
+  "a31|tcp": {
+   "effective_rate_GBps": 1.3095792461515745,
+   "intercept_ms": 9.38700046390295,
+   "k_bytes_per_token": 126976,
+   "n_cells": 7,
+   "per_boot": {
+    "XFER_b0_a31_tcp": {
+     "intercept_ms": 42.36451001307955,
+     "n": 7,
+     "r2": 0.9993835128603193,
+     "slope_ms_per_token": 0.0941094828762792
+    },
+    "XFER_b1_a31_tcp": {
+     "intercept_ms": -7.251390431279788,
+     "n": 7,
+     "r2": 0.9998383814415305,
+     "slope_ms_per_token": 0.09888135655608615
+    }
+   },
+   "r2": 0.9999954125548487,
+   "s_bytes": 0,
+   "slope_ms_per_token": 0.09695938628619914,
+   "status": "OK"
+  },
+  "nano|nvlink": {
+   "effective_rate_GBps": 142.1663790313022,
+   "intercept_ms": 3.7319642220582088,
+   "intercept_over_state_time": 3.696034097125712,
+   "k_bytes_per_token": 16384,
+   "n_cells": 6,
+   "per_boot": {
+    "XFER_b0_nano_nvlink": {
+     "intercept_ms": 3.492720985795832,
+     "n": 7,
+     "r2": 0.989501441341854,
+     "slope_ms_per_token": 0.0001384320905310386
+    },
+    "XFER_b1_nano_nvlink": {
+     "intercept_ms": 3.7672506851390346,
+     "n": 7,
+     "r2": 0.9954200629136172,
+     "slope_ms_per_token": 0.00011900756717163208
+    }
+   },
+   "r2": 0.9920423611366109,
+   "s_bytes": 143548416,
+   "slope_ms_per_token": 0.00011524525075223709,
+   "status": "OK"
+  },
+  "nano|tcp": {
+   "effective_rate_GBps": 1.2521411519577785,
+   "intercept_ms": 116.60356117391038,
+   "intercept_over_state_time": 1.0171071299782188,
+   "k_bytes_per_token": 16384,
+   "n_cells": 7,
+   "per_boot": {
+    "XFER_b0_nano_tcp": {
+     "intercept_ms": 114.8452177983655,
+     "n": 7,
+     "r2": 0.9998618152243907,
+     "slope_ms_per_token": 0.013186425925786333
+    },
+    "XFER_b1_nano_tcp": {
+     "intercept_ms": 117.59217437115853,
+     "n": 7,
+     "r2": 0.999918425749134,
+     "slope_ms_per_token": 0.013054717429949842
+    }
+   },
+   "r2": 0.9999143619814883,
+   "s_bytes": 143548416,
+   "slope_ms_per_token": 0.013084786786523936,
+   "status": "OK"
+  }
+ },
+ "fold_rule": {
+  "nvlink": {
+   "boot_intervals": [
+    "FOLD",
+    "FOLD"
+   ],
+   "boot_ratios": [
+    0.0087838728918019,
+    0.008340010959694447
+   ],
+   "cell_status": "OK",
+   "decision": "FOLD"
+  },
+  "tcp": {
+   "boot_intervals": [
+    "KEEP",
+    "KEEP"
+   ],
+   "boot_ratios": [
+    1.0294559395994616,
+    1.0908859228520094
+   ],
+   "cell_status": "OK",
+   "decision": "KEEP"
+  }
+ },
+ "gate": {
+  "invalid_paths": [],
+  "paths": {
+   "nvlink": {
+    "mismatch": [],
+    "missing": [],
+    "n": 10,
+    "n_equal": 10,
+    "status": "PASS"
+   },
+   "tcp": {
+    "mismatch": [],
+    "missing": [],
+    "n": 10,
+    "n_equal": 10,
+    "status": "PASS"
+   }
+  },
+  "reference_boot": "XFER_gate_unified",
+  "unified_attempts": [
+   {
+    "attempt": 0,
+    "invalid_lengths": [],
+    "n_done": 10,
+    "reason": "",
+    "status": "OK"
+   }
+  ]
+ },
+ "invalid_request_counts": {
+  "XFER_b0_a31_nvlink": {
+   "n_invalid": 0,
+   "n_meas_records": 140
+  },
+  "XFER_b0_a31_tcp": {
+   "n_invalid": 0,
+   "n_meas_records": 140
+  },
+  "XFER_b0_nano_nvlink": {
+   "n_invalid": 0,
+   "n_meas_records": 140
+  },
+  "XFER_b0_nano_tcp": {
+   "n_invalid": 0,
+   "n_meas_records": 140
+  },
+  "XFER_b1_a31_nvlink": {
+   "n_invalid": 0,
+   "n_meas_records": 140
+  },
+  "XFER_b1_a31_tcp": {
+   "n_invalid": 0,
+   "n_meas_records": 140
+  },
+  "XFER_b1_nano_nvlink": {
+   "n_invalid": 0,
+   "n_meas_records": 140
+  },
+  "XFER_b1_nano_tcp": {
+   "n_invalid": 0,
+   "n_meas_records": 140
+  }
+ },
+ "plan_sha": "4ce23ec91880b20d06fe53329eeb34e383a470d8449484a0198dad2a49068058",
+ "slope_ratio_a31_over_nano": {
+  "nvlink": {
+   "expected": 7.75,
+   "ratio": 5.058797231041915,
+   "rel_dev": -0.34725197018814
+  },
+  "tcp": {
+   "expected": 7.75,
+   "ratio": 7.410085305024452,
+   "rel_dev": -0.043859960642006146
+  }
+ },
+ "xpath_token_mismatch": []
+}

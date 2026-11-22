@@ -1,0 +1,33 @@
+{
+ "attempt": 0,
+ "boot_id": "XFER_b1_a31_nvlink",
+ "env_path_names": {
+  "MC_INTRANODE_NVLINK": "1",
+  "SGLANG_MOONCAKE_CUSTOM_MEM_POOL": "INTRA_NODE_NVLINK"
+ },
+ "facts": {
+  "decode": {
+   "available_gpu_mem_gb": 22.83,
+   "context_len": 66560,
+   "cuda_graph_s": 39.54,
+   "load_weight_s": 0.05,
+   "max_mamba_cache_size": 64,
+   "max_running_requests": 64,
+   "max_total_num_tokens": 365069,
+   "ready": true
+  },
+  "prefill": {
+   "available_gpu_mem_gb": 23.1,
+   "context_len": 66560,
+   "load_weight_s": 0.06,
+   "max_mamba_cache_size": 64,
+   "max_running_requests": 64,
+   "max_total_num_tokens": 365069,
+   "ready": true
+  }
+ },
+ "mode": "disagg",
+ "model": "a31",
+ "path": "nvlink",
+ "ready_reason": "READY"
+}

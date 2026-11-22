@@ -1,0 +1,29 @@
+{
+ "invalid_paths": [],
+ "paths": {
+  "nvlink": {
+   "mismatch": [],
+   "missing": [],
+   "n": 10,
+   "n_equal": 10,
+   "status": "PASS"
+  },
+  "tcp": {
+   "mismatch": [],
+   "missing": [],
+   "n": 10,
+   "n_equal": 10,
+   "status": "PASS"
+  }
+ },
+ "reference_boot": "XFER_gate_unified",
+ "unified_attempts": [
+  {
+   "attempt": 0,
+   "invalid_lengths": [],
+   "n_done": 10,
+   "reason": "",
+   "status": "OK"
+  }
+ ]
+}
