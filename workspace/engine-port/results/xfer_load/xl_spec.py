@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Registered constants, plan, command builders and time model of the KV 전달 시간 (부하) Job (PREREG_XFER_LOAD rev0, NOT SEALED).
+"""Registered constants, plan, command builders and time model of the KV 전달 시간 (부하) Job (PREREG_XFER_LOAD rev0 -> rev1 DRAFT, NOT SEALED).
+rev1 draft (2026-11-22, after probe_2026-11-22/, reference values only): QUIET_S constant replaced by quiet_s() (D1), SHAM_PER_EVENT 3 -> 2, K_EVENTS 8 -> K_EVENTS (D2),
+step model from the probe (decode-log step at b = 8 / 16 and cuda-graph padding).
 
 One Job on 2 x A100, public PD disaggregation (prefill on GPU 0, decode on GPU 1), the same dual-send client as xfer_time.
 Two sections per boot, both on the same boot (model x path):
@@ -42,16 +44,21 @@ OUT_WARM = XS.OUT_TOKENS
 # ---- R: receiving-side load -----------------------------------------------------------------------------------------
 B_LIST = (0, 8, 16)                                # background decode streams; 0 = reference without background
 R_LENGTHS = (4096, 32768)
-K_EVENTS = 8                                       # long requests per (boot, b, length)
+K_EVENTS = 5                                       # long requests per (boot, b, length) [rev0: 8; rev1 draft: probe sham sd <= 1.6% -> MDE(n=10) <= 1.4%, see PREREG rev1 sec 10]
 OUT_LONG = 128                                     # output tokens of the long request (post-join window ~ 100 steps)
 BG_LEN = 128                                       # background prompt tokens (short input)
 N_BG = 4000                                        # background output tokens (ignore_eos); epoch = N_BG tokens
 NEED_TOK = 1000                                    # an epoch is renewed at an event boundary when the leading stream has <= this many left
 RAMP_STAGGER_S = 0.15                              # between background launches (their own transfers are small; never inside an event)
 SETTLE_S = 3.0                                     # after the last background first token, before the first event
-QUIET_S = 3.5                                      # between the end of one long request and the next send (sham windows live here)
-SHAM_PER_EVENT = 3                                 # quiet-interval windows of the event's own length per event
-SHAM_SPAN_S = (2.5, 0.2)                           # sham windows lie in [t_send - 2.5 s, t_send - 0.2 s]
+QUIET_LEAD_S = 0.4                                 # analysis: quiet interval starts this long after the previous long request's last token (xl_analyze.r_boot)
+QUIET_TAIL_S = 0.2                                 # ... and ends this long before the next send (SHAM_SPAN_S[1])
+QUIET_MARGIN_S = 0.3                               # client overhead between events (scrapes, thread start/join, json writes) is not counted in the quiet interval
+XFER_MARGIN = 1.25                                 # expected transfer time (xt_spec model) x this = the longest sham window the quiet interval must hold (D1)
+SHAM_PER_EVENT = 2                                 # quiet-interval windows of the event's own length per event, for the transfer window AND for the join window [rev0: 3]
+SHAM_SPAN_S = (None, QUIET_TAIL_S)                 # sham windows lie in [previous last token + QUIET_LEAD_S, t_send - QUIET_TAIL_S] (rev0 text said "t_send - 2.5 s": the code never used it)
+QUIET_B0_S = 1.0                                   # b = 0 has no background streams: no sham windows, a short gap only
+ARRIVAL_WIN_S = (0.05, 0.30)                       # rev1 descriptive: window [t_send - 0.05, t_send + 0.30] = the decode-side arrival of a long request: a DELIVERY-path stall of the bg streams (probe: 32k ~ 50-77 ms silence, then a burst, no token loss; 4k <= 1 step)
 ABORT_TIMEOUT_S = 25.0                             # after POST /abort_request, bg streams must end within this; else drain naturally
 
 # ---- S: sending-side load -------------------------------------------------------------------------------------------
@@ -216,25 +223,49 @@ def s_expect(model: str, path: str, L: int, n: int) -> dict:
 
 
 # ---- time model (minutes; first-principles from xt_spec constants, NOT measurements) ------------------------------------------------
-STEP_S = {"nano": 0.0125, "a31": 0.010}            # decode step at b ~ 1 (xt_spec DECODE16_S / 16)
-STEP_PER_B_S = 0.0004                              # assumed growth per concurrent stream [unmeasured]
+CUDA_GRAPH_BS = (1, 2, 4, 8, 12, 16, 24, 32, 40, 48, 56, 64)   # decode cuda_graph_bs (boot log server_args); a batch of b runs in the next graph size >= b
+STEP_S = {"nano": 0.0121, "a31": 0.0057}            # decode step = STEP_S + STEP_PER_G_S * graph_size.  nano: probe 2026-11-22 decode-log medians 14.19 ms (b=8), 16.29 (b=16),
+STEP_PER_G_S = {"nano": 0.00026, "a31": 0.000518}    #   15.08 (9 -> graph 12), 17.73 (17 -> graph 24); fit residual <= 0.6 ms.  a31 (probe, b=8 -> 9.85 ms, 9 -> graph 12 -> 11.92 ms; b=16 is an extrapolation)
 CLIENT_S = 0.3                                     # per event: scrape x2, thread start/join, json writes
 CAP_FACTOR = 1.3                                   # hard cap = ceil(runner estimate x this)
 
 
+def graph_size(b: int) -> int:
+    return next((g for g in CUDA_GRAPH_BS if g >= b), b)
+
+
 def step_s(model: str, b: int) -> float:
-    return STEP_S[model] + STEP_PER_B_S * b
+    return STEP_S[model] + STEP_PER_G_S[model] * graph_size(b)
+
+
+def join_window_s(model: str, b: int) -> float:
+    """Expected length of the join window [first token, last token] of the long request: OUT_LONG steps at batch b + 1."""
+    return OUT_LONG * step_s(model, b + 1)
+
+
+def sham_window_max_s(model: str, path: str, L: int, b: int) -> float:
+    """Longest window the quiet interval has to hold SHAM_PER_EVENT copies of: the transfer window (>= 3 steps, expected transfer time x XFER_MARGIN) or the join window."""
+    w_x = max(MIN_WINDOW_STEPS * step_s(model, b), XFER_MARGIN * XS.xfer_s(model, path, L))
+    return max(w_x, join_window_s(model, b))
+
+
+def quiet_s(model: str, path: str, L: int, b: int) -> float:
+    """Idle time between the end of one long request and the next send (D1, rev1): the quiet interval [last token + QUIET_LEAD_S, next send - QUIET_TAIL_S] must hold
+    SHAM_PER_EVENT non-overlapping windows of the longest registered window length (transfer or join) for THIS (model, path, L, b)."""
+    if b == 0:
+        return QUIET_B0_S
+    return QUIET_LEAD_S + SHAM_PER_EVENT * sham_window_max_s(model, path, L, b) + QUIET_TAIL_S + QUIET_MARGIN_S
 
 
 def r_event_s(model: str, path: str, L: int, b: int) -> float:
-    return XS.prefill_s(model, L) + XS.xfer_s(model, path, L) + OUT_LONG * step_s(model, b + 1) + QUIET_S + CLIENT_S
+    return XS.prefill_s(model, L) + XS.xfer_s(model, path, L) + OUT_LONG * step_s(model, b + 1) + quiet_s(model, path, L, b) + CLIENT_S
 
 
 def r_phase_s(model: str, path: str, b: int) -> float:
     ev = sum(K_EVENTS * r_event_s(model, path, L, b) for L in R_LENGTHS)
     if b == 0:
         return ev
-    ramp = b * RAMP_STAGGER_S + 1.0 + SETTLE_S + 1.0
+    ramp = b * RAMP_STAGGER_S + 1.0 + SETTLE_S + 1.0 + max(quiet_s(model, path, L_, b) for L_ in R_LENGTHS)      # rev1: the first event of an epoch also waits quiet_s
     usable_s = (N_BG - NEED_TOK) * step_s(model, b)
     n_epochs = max(1, -(-ev // usable_s))
     return ev + n_epochs * ramp
@@ -268,8 +299,8 @@ def time_model() -> dict:
     n_req_s = {m: sum(S_REPS[n] * n for (_, n) in s_cells(m)) + 0 for m in MODELS}
     n_req_r = len(B_LIST) * len(R_LENGTHS) * K_EVENTS + sum(B_LIST) * 0
     return {"per_boot_pair_min": {k: {kk: round(vv / 60, 2) for kk, vv in v.items()} for k, v in per.items()},
-            "gate_min": round(g / 60, 2), "runner_total_min": round(total_min, 1), "hard_cap_min": hard_cap_min(total_min),
-            "gpu_hours_expected_2gpu": round(2 * total_min / 60, 2), "gpu_hours_at_cap_2gpu": round(2 * hard_cap_min(total_min) / 60, 2),
+            "gate_min": round(g / 60, 2), "runner_total_min": round(total_min, 1), "hard_cap_min": hard_cap_min(round(total_min, 1)),
+            "gpu_hours_expected_2gpu": round(2 * total_min / 60, 2), "gpu_hours_at_cap_2gpu": round(2 * hard_cap_min(round(total_min, 1)) / 60, 2),
             "long_requests_per_boot": {"R": n_req_r, "S": n_req_s}}
 
 

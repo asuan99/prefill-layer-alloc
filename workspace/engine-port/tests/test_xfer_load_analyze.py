@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ENG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -114,17 +115,20 @@ class LabelTest(unittest.TestCase):
 T0 = 1000.0
 
 
-def bg_chunks(stalls, step=0.010, n=4000):
-    """Cumulative-token chunks; every stall (t_start, extra_s) shifts all later tokens by extra_s (the stall is inside the window)."""
+def bg_chunks(stalls, step=0.010, n=4000, drift=0.0):
+    """Cumulative-token chunks; every stall (t_start, extra_s) shifts all later tokens by extra_s (the stall is inside the window).
+    drift: relative step growth per 1000 tokens (the decode step grows with the context; probe 2026-11-22)."""
     out = []
+    base_t = T0
     for i in range(1, n + 1):
-        t = T0 + step * i
+        base_t += step * (1.0 + drift * i / 1000.0)
+        t = base_t
         t += sum(e for (s, e) in stalls if t >= s)
         out.append([int(t * 1e9), i])
     return out
 
 
-def make_raw(root: Path, stall_s=0.03, add_warm=False, add_shape_warm=False):
+def make_raw(root: Path, stall_s=0.03, add_warm=False, add_shape_warm=False, arrival_s=0.0, drift=0.0):
     plan = L.make_plan()
     (root).mkdir(parents=True, exist_ok=True)
     (root / "plan.json").write_text(json.dumps({"plan_sha": L.sha(plan), "plan": plan}))
@@ -135,7 +139,7 @@ def make_raw(root: Path, stall_s=0.03, add_warm=False, add_shape_warm=False):
     events, log = [], []
     # one epoch of b=8, six events spaced 5 s apart; window of each = 0.1 s starting 1.0 s after the send; 0.03 s extra delay inside it
     t_sends = [T0 + 3.0 + 5.0 * i for i in range(6)]
-    stalls = [(ts + 1.0, stall_s) for ts in t_sends]
+    stalls = [(ts + 1.0, stall_s) for ts in t_sends] + ([(ts + 0.02, arrival_s) for ts in t_sends] if arrival_s else [])
     events.append({"kind": "BG_EPOCH_START", "b": 8, "epoch": 1, "settled": True, "t_ns": int((T0 + 0.5) * 1e9), "t_ramp_start_ns": int(T0 * 1e9)})
     for i, ts in enumerate(t_sends):
         room = 9000 + i
@@ -160,7 +164,7 @@ def make_raw(root: Path, stall_s=0.03, add_warm=False, add_shape_warm=False):
     (bd / "prefill.log").write_text("\n".join(log) + "\n")
     with gzip.open(bd / "bg" / "bg_b8_e1.jsonl.gz", "wt") as fh:
         for i in range(8):
-            fh.write(json.dumps({"i": i, "epoch": 1, "room": i, "rec": {}, "chunks": bg_chunks(stalls)}) + "\n")
+            fh.write(json.dumps({"i": i, "epoch": 1, "room": i, "rec": {}, "chunks": bg_chunks(stalls, drift=drift)}) + "\n")
     return b["boot_id"]
 
 
@@ -185,6 +189,43 @@ class EndToEndTest(unittest.TestCase):
     def test_no_stall_gives_zero(self):
         _, r = self.run_an(stall_s=0.0)
         self.assertLess(abs(r["R"]["nano|nvlink|b8|L32768"]["transfer_window_rel_increase"]["point"]), 0.02)
+
+    def test_arrival_delay_is_reported_but_does_not_enter_the_transfer_value(self):
+        """rev1: the decode-side arrival stall of a long request (probe: 32k ~ 50-77 ms at t_send) is a separate descriptive number; the transfer window is later."""
+        _, r0 = self.run_an(stall_s=0.0)
+        _, r1 = self.run_an(stall_s=0.0, arrival_s=0.06)
+        c0, c1 = r0["R"]["nano|nvlink|b8|L32768"], r1["R"]["nano|nvlink|b8|L32768"]
+        self.assertLess(abs(c0["arrival_token_loss_ms_median"]), 3.0)
+        self.assertAlmostEqual(c1["arrival_token_loss_ms_median"], 60.0, delta=4.0)
+        self.assertAlmostEqual(c1["arrival_max_gap_ms_median"], 70.0, delta=6.0)          # 10 ms step + the 60 ms shift
+        self.assertLess(c0["arrival_max_gap_ms_median"], 15.0)
+        self.assertEqual(c1["arrival_n"], 6)
+        self.assertAlmostEqual(c1["transfer_window_rel_increase"]["point"], c0["transfer_window_rel_increase"]["point"], delta=0.02)
+        self.assertAlmostEqual(c1["join_window_rel_increase"]["point"], c0["join_window_rel_increase"]["point"], delta=0.02)
+
+    def test_drift_corrected_baseline_removes_the_step_growth_with_context(self):
+        """rev1 (D2): a31 steps grew 7% per 12 s in the probe.  With a constant epoch baseline, late events read as a positive 'effect'; the fit step = a + c*N removes it."""
+        _, r0 = self.run_an(stall_s=0.0, drift=0.08)               # 8% step growth per 1000 tokens, no stall anywhere
+        c = r0["R"]["nano|nvlink|b8|L32768"]
+        self.assertLess(abs(c["transfer_window_rel_increase"]["point"]), 0.01)
+        self.assertLess(abs(c["join_window_rel_increase"]["point"]), 0.01)
+        self.assertLess(c["placebo_sd"], 0.01)
+        with mock.patch.object(A, "quiet_fit", lambda curves, quiet, **kw: A.epoch_quiet_base(curves, quiet)):     # mutation: constant baseline
+            _, r1 = self.run_an(stall_s=0.0, drift=0.08)
+        c1 = r1["R"]["nano|nvlink|b8|L32768"]
+        self.assertGreater(max(abs(c1["transfer_window_rel_increase"]["point"]), c1["placebo_sd"]), 0.03)       # the old estimator is biased / noisy by drift
+
+    def test_loss_in_ms_and_as_fraction_of_the_transfer(self):
+        """rev1: the 0.1 s window holds a 0.03 s extra delay -> 10-30 ms lost of a 100 ms transfer, placebo loss ~0; no stall -> ~0."""
+        _, r = self.run_an()
+        c = r["R"]["nano|nvlink|b8|L32768"]
+        self.assertGreater(c["transfer_loss_ms"]["point"], 10.0)                     # <= 30 ms: the interpolated token curve spreads the first part of the stall over the ramp before the window
+        self.assertLess(c["transfer_loss_ms"]["point"], 31.0)
+        self.assertAlmostEqual(c["transfer_loss_fraction"]["point"], c["transfer_loss_ms"]["point"] / 100.0, delta=0.01)
+        self.assertLess(c["placebo_loss_ms_sd"], 1.0)
+        self.assertLess(c["mde_loss_fraction"], 0.05)
+        _, r0 = self.run_an(stall_s=0.0)
+        self.assertLess(abs(r0["R"]["nano|nvlink|b8|L32768"]["transfer_loss_ms"]["point"]), 1.0)
 
     def test_s_cell_ratio_from_log(self):
         _, r = self.run_an()

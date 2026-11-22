@@ -133,7 +133,7 @@ class Base(unittest.TestCase):
         self.addCleanup(self.fake.close)
         for p in (mock.patch.object(XS, "PREFILL_PORT", self.fake.pp), mock.patch.object(XS, "DECODE_PORT", self.fake.dp),
                   mock.patch.object(L, "N_BG", 60), mock.patch.object(L, "NEED_TOK", 15), mock.patch.object(L, "RAMP_STAGGER_S", 0.0),
-                  mock.patch.object(L, "SETTLE_S", 0.0), mock.patch.object(L, "QUIET_S", 0.0), mock.patch.object(L, "S_GAP_S", 0.0),
+                  mock.patch.object(L, "SETTLE_S", 0.0), mock.patch.object(L, "quiet_s", lambda *a, **k: 0.0), mock.patch.object(L, "S_GAP_S", 0.0),
                   mock.patch.object(L, "OUT_LONG", 6), mock.patch.object(L, "OUT_S", 4)):
             p.start()
             self.addCleanup(p.stop)
@@ -276,6 +276,22 @@ class BootAttemptTest(Base):
         self.assertEqual(sum(1 for e in evs if e["kind"] == "R_event"), 8)
         # every event ran while all background streams were alive on both sides
         self.assertTrue(all(e["bg_alive_before"] and e["bg_alive_after"] for e in evs if e["kind"] == "R_event" and not e["error"]))
+
+    def test_quiet_interval_is_sized_for_the_next_event_and_the_epoch_start_gets_one(self):
+        """D1 (rev1): the idle time after an event is quiet_s(next event's length); the first event of an epoch also waits quiet_s (its sham windows need room)."""
+        calls, slept = [], []
+        orig_sleep = self.ctx.sleep
+
+        def q(model, path, L_, b):
+            calls.append((model, path, L_, b))
+            return 7.5 if L_ == 96 else 5.5
+        self.ctx.sleep = lambda s: (slept.append(s), orig_sleep(s))[1]
+        with mock.patch.object(L, "N_BG", 5000), mock.patch.object(L, "quiet_s", q):
+            r, bdir, evs = self.run_attempt(program=[{"kind": "R_phase", "b": 2, "blocks": [{"L": 64, "K": 2}, {"L": 96, "K": 2}]}])
+        self.assertEqual(r["status"], "OK", r)
+        self.assertEqual([c[2] for c in calls], [64, 64, 96, 96, 96])           # epoch start (event 0), then after events 0..3 for events 1, 2, 3, 3(last)
+        self.assertTrue(all(c[3] == 2 and c[0] == "nano" and c[1] == "tcp" for c in calls))
+        self.assertEqual([s for s in slept if s in (5.5, 7.5)], [5.5, 5.5, 7.5, 7.5, 7.5])
 
     def test_error_in_one_step_is_void_not_fatal(self):
         f2 = Fake(fail_len=96)

@@ -42,10 +42,10 @@ class PlanTest(unittest.TestCase):
             rs = [s for s in b["program"] if s["kind"] == "R_phase"]
             ss = [s for s in b["program"] if s["kind"] == "S_cell"]
             self.assertEqual(sorted(s["b"] for s in rs), [0, 8, 16])
-            self.assertTrue(all(blk["K"] == 8 for s in rs for blk in s["blocks"]))
+            self.assertTrue(all(blk["K"] == L.K_EVENTS for s in rs for blk in s["blocks"]))
             n_s = sum(s["reps"] * s["n"] for s in ss)
             self.assertEqual(n_s, 114 if b["model"] == "nano" else 82)
-            self.assertEqual(sum(blk["K"] for s in rs for blk in s["blocks"]), 48)
+            self.assertEqual(sum(blk["K"] for s in rs for blk in s["blocks"]), 3 * 2 * L.K_EVENTS)
             self.assertEqual(len(ss), 7 if b["model"] == "nano" else 6)
 
     def test_extra_cell_only_for_nano(self):
@@ -121,10 +121,49 @@ class TimeModelTest(unittest.TestCase):
         base = L.time_model()["runner_total_min"]
         old = L.K_EVENTS, L.S_EXTRA_NANO
         try:
-            L.K_EVENTS, L.S_EXTRA_NANO = 6, ()
-            self.assertLess(L.time_model()["runner_total_min"], base - 15)
+            L.K_EVENTS, L.S_EXTRA_NANO = 4, ()
+            self.assertLess(L.time_model()["runner_total_min"], base - 10)
         finally:
             L.K_EVENTS, L.S_EXTRA_NANO = old
+
+
+class QuietIntervalTest(unittest.TestCase):
+    """D1 (rev1): the quiet interval holds SHAM_PER_EVENT sham windows of the longest registered window for every (model, path, L, b)."""
+
+    def test_quiet_holds_the_sham_windows_everywhere(self):
+        for m in L.MODELS:
+            for pth in L.PATHS:
+                for L_ in L.R_LENGTHS:
+                    for b in L.B_LIST:
+                        if b == 0:
+                            self.assertEqual(L.quiet_s(m, pth, L_, 0), L.QUIET_B0_S)
+                            continue
+                        span = L.quiet_s(m, pth, L_, b) - L.QUIET_LEAD_S - L.QUIET_TAIL_S                  # the analyzer's sham span
+                        self.assertGreaterEqual(span, L.SHAM_PER_EVENT * L.XFER_MARGIN * XS.xfer_s(m, pth, L_), (m, pth, L_, b))
+                        self.assertGreaterEqual(span, L.SHAM_PER_EVENT * L.join_window_s(m, b), (m, pth, L_, b))
+                        self.assertGreaterEqual(span, L.SHAM_PER_EVENT * L.MIN_WINDOW_STEPS * L.step_s(m, b), (m, pth, L_, b))
+
+    def test_the_registered_failure_case_a31_tcp_32k_fits(self):
+        """rev0: quiet 3.5 s (about 2.9 s of span) < 3.2 s transfer -> no sham window.  rev1: the span holds two transfer-length windows."""
+        w = XS.xfer_s("a31", "tcp", 32768)
+        self.assertGreater(w, 3.0)
+        self.assertGreaterEqual(L.quiet_s("a31", "tcp", 32768, 16) - L.QUIET_LEAD_S - L.QUIET_TAIL_S, 2 * w)
+
+    def test_the_join_window_also_fits_twice_for_every_cell(self):
+        """probe 2026-11-22: with rev0 spacing only 4 of 6 events had a 32k join sham (< 5 values -> no sd)."""
+        for m in L.MODELS:
+            for b in (8, 16):
+                self.assertGreaterEqual(L.quiet_s(m, "nvlink", 32768, b) - L.QUIET_LEAD_S - L.QUIET_TAIL_S, 2 * L.join_window_s(m, b))
+
+    def test_step_model_reproduces_the_probe_decode_log_medians(self):
+        """Reference values (probe 2026-11-22, decode-log medians, not a measurement of the Job): b=8 14.19 ms, 9 -> graph 12 15.08, 16 16.29, 17 -> graph 24 17.73."""
+        for b, ms in ((8, 14.19), (9, 15.08), (16, 16.29), (17, 17.73)):
+            self.assertAlmostEqual(L.step_s("nano", b) * 1e3, ms, delta=0.7)
+        self.assertEqual([L.graph_size(b) for b in (1, 8, 9, 16, 17)], [1, 8, 12, 16, 24])
+
+    def test_rev1_budget_is_below_rev0(self):
+        self.assertLess(L.time_model()["runner_total_min"], 111.9)           # rev0 runner estimate (PREREG rev0 sec 13)
+        self.assertEqual(L.K_EVENTS, 5)
 
 
 if __name__ == "__main__":

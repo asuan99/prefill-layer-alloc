@@ -486,7 +486,7 @@ def _run_R_phase(ctx, boot, attempt, seq, st, bdir, emit, void, mark, pool):
     bg, epoch, n_ev = None, 0, 0
     mark("R_phase_start", b=b)
 
-    def renew():
+    def renew(L_next):
         nonlocal bg, epoch
         if bg is not None:
             info = bg.stop()
@@ -502,21 +502,23 @@ def _run_R_phase(ctx, boot, attempt, seq, st, bdir, emit, void, mark, pool):
         emit({"kind": "BG_EPOCH_START", "b": b, "epoch": epoch, "settled": ok, "tokens_parsed": all(x["chunks"] and x["chunks"][0][1] >= 0 for x in bg.recs), "t_ns": ctx.now_ns(), "t_ramp_start_ns": bg.t_ramp_start_ns})
         if not ok:
             raise StepVoid("background streams did not settle")
+        ctx.sleep(L.quiet_s(boot["model"], boot["path"], L_next, b))   # D1: the epoch's first event also gets a quiet interval that holds its sham windows
 
+    seq_L = [blk["L"] for blk in st["blocks"] for _ in range(blk["K"])]      # event lengths in order: the quiet interval after event i is sized for event i+1
     try:
         if b:
-            renew()
+            renew(seq_L[0])
         for blk in st["blocks"]:
             for k in range(blk["K"]):
                 if b and (not bg.live() or max(bg.counts(), default=0) > L.N_BG - L.NEED_TOK):
-                    renew()
+                    renew(blk["L"])
                 rec = run_event(ctx, boot, attempt, seq, blk["L"], b, k, bg)
                 rec["epoch"] = bg.epoch if bg else 0
                 emit(rec)
                 if rec["error"]:
                     void(f"R b={b} L={blk['L']} k={k}", rec["error"])
                 n_ev += 1
-                ctx.sleep(L.QUIET_S)
+                ctx.sleep(L.quiet_s(boot["model"], boot["path"], seq_L[min(n_ev, len(seq_L) - 1)], b))
     except StepVoid as e:
         void(f"R b={b}", str(e))
     finally:

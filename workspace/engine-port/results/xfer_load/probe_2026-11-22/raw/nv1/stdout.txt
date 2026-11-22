@@ -1,0 +1,18 @@
+MARK ready {'why': 'READY', 'boot_s': 111.0}
+MARK warm_start {}
+MARK warm_end {}
+MARK S_start {}
+MARK S_end {}
+MARK P3_start {'b': 8}
+MARK P3_end {'b': 8, 'abort': {'abort_sent': True, 'abort_status': 200, 'ended_s': 0.03864875389263034, 'drained_naturally': False}}
+MARK P3_start {'b': 16}
+MARK P3_end {'b': 16, 'abort': {'abort_sent': True, 'abort_status': 200, 'ended_s': 0.04702895972877741, 'drained_naturally': False}}
+MARK P4_start {'b': 8}
+MARK P4_end {'b': 8}
+MARK P4_start {'b': 16}
+MARK P4_end {'b': 16}
+MARK P2_pool_burst_start {}
+MARK P2_pool_burst_end {}
+MARK P2_abort_inflight_start {}
+MARK P2_abort_inflight_end {'status': {'decode': 200, 'prefill': 200}}
+MARK end {'alive': [True, True]}

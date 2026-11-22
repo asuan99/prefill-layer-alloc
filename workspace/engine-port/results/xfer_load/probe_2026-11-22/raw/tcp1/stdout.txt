@@ -1,0 +1,14 @@
+MARK ready {'why': 'READY', 'boot_s': 81.0}
+MARK warm_start {}
+MARK warm_end {}
+MARK S_start {}
+MARK S_end {}
+MARK ARRIVAL_start {}
+MARK ARRIVAL_end {}
+MARK P4_start {'b': 8}
+MARK P4_end {'b': 8}
+MARK P4_start {'b': 16}
+MARK P4_end {'b': 16}
+MARK P2_pool_burst_start {}
+MARK P2_pool_burst_end {}
+MARK end {'alive': [True, True]}

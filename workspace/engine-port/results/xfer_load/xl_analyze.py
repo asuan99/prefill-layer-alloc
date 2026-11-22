@@ -254,30 +254,86 @@ def r_event_windows(ev: dict, rt: dict | None) -> dict:
             "t_dec_end": (ev["t_dec_end_ns"] / 1e9) if ev.get("t_dec_end_ns") else None}
 
 
-def r_event_contrasts(w: dict, curves: list, q_lo: float, base_step: float, seed: int) -> dict:
-    """Event and placebo contrasts of one long request (relative to the epoch's quiet baseline step)."""
-    out = {"transfer": None, "join": None, "placebo_transfer": [], "placebo_join": []}
+def r_event_contrasts(w: dict, curves: list, q_lo: float, base_step, seed: int) -> dict:
+    """Event and placebo contrasts of one long request, relative to the epoch's quiet baseline.  base_step: a float (constant baseline step) or a callable
+    base(lo, hi) -> predicted step over that window (rev1: drift-corrected, see quiet_fit)."""
+    out = {"transfer": None, "join": None, "placebo_transfer": [], "placebo_join": [], "arrival_token_loss_ms": None, "arrival_max_gap_ms": None}
+    bf = base_step if callable(base_step) else (lambda lo, hi: base_step)
     if w["t_q"] is None or base_step is None:
         return out
-    lo, hi = pad_window(w["t_q"], w["t_c"], base_step)
+    ref = bf(w["t_send"] - 0.5, w["t_send"])
+    a0, a1 = w["t_send"] - L.ARRIVAL_WIN_S[0], w["t_send"] + L.ARRIVAL_WIN_S[1]     # descriptive only (never a label input): decode-side arrival of the long request
+    sa = window_step(curves, a0, a1)
+    out["arrival_token_loss_ms"] = ((1.0 - bf(a0, a1) / sa) * (a1 - a0) * 1e3) if sa else None     # (window length - tokens made x baseline step): decode time actually lost
+    gaps = []
+    for cv in curves:                                                                             # delivery gap: longest silence of a stream inside the window (probe: 32k ~ 50-77 ms,
+        tt = [t for t in cv[0] if a0 <= t <= a1]                                                  # tokens then arrive as a burst -> no token loss: a delivery-path stall, not a decode stall)
+        gaps.append(max([y - x for x, y in zip(tt, tt[1:])] or [0.0]) * 1e3)
+    out["arrival_max_gap_ms"] = st.median(gaps) if gaps else None
+    lo, hi = pad_window(w["t_q"], w["t_c"], ref)
     s = window_step(curves, lo, hi)
-    out["transfer"] = (s / base_step - 1) if s else None
+    out["transfer"] = (s / bf(lo, hi) - 1) if s else None
     out["w_transfer"] = hi - lo
+    # rev1, descriptive: decode time lost inside the transfer window in ms (window length x (1 - baseline/step)); and as a fraction of the transfer's own duration.
+    # The relative increase of a window padded to >= 3 steps is diluted when the transfer is shorter than the window (NVLink: 3.7 ms in 43 ms), the fraction is not.
+    out["transfer_loss_ms"] = ((1.0 - bf(lo, hi) / s) * (hi - lo) * 1e3) if s else None
+    out["transfer_ms_window"] = (w["t_c"] - w["t_q"]) * 1e3
+    out["placebo_loss_ms"] = []
     q_hi = w["t_send"] - L.SHAM_SPAN_S[1]
     for (a, b_) in sham_windows(q_lo, q_hi, hi - lo, L.SHAM_PER_EVENT):
         ss = window_step(curves, a, b_)
         if ss:
-            out["placebo_transfer"].append(ss / base_step - 1)
+            out["placebo_transfer"].append(ss / bf(a, b_) - 1)
+            out["placebo_loss_ms"].append((1.0 - bf(a, b_) / ss) * (b_ - a) * 1e3)
     if w["t_dec_first"] and w["t_dec_end"]:
         js = window_step(curves, w["t_dec_first"], w["t_dec_end"])
-        out["join"] = (js / base_step - 1) if js else None
+        out["join"] = (js / bf(w["t_dec_first"], w["t_dec_end"]) - 1) if js else None
         wj = w["t_dec_end"] - w["t_dec_first"]
         out["w_join"] = wj
         for (a, b_) in sham_windows(q_lo, q_hi, wj, L.SHAM_PER_EVENT):
             ss = window_step(curves, a, b_)
             if ss:
-                out["placebo_join"].append(ss / base_step - 1)
+                out["placebo_join"].append(ss / bf(a, b_) - 1)
     return out
+
+
+def quiet_fit(curves, quiet: list, wlen: float = 0.25, min_pts: int = 6):
+    """Drift-corrected baseline of one epoch (rev1, D2).  The background streams advance in lockstep and the decode step grows with the context they have built
+    (probe 2026-11-22: Nano +0.5% per 45 s, a31 +7% per 12 s).  Fit step = a + c * N (N = mean cumulative token index over the streams) on wlen-second windows inside the
+    quiet intervals; the baseline of a window is the fit at that window's mean N.  Falls back to the constant pooled step when there are fewer than min_pts windows or
+    no spread in N.  Returns a callable base(lo, hi) -> seconds per token, or None if no data."""
+    pooled = epoch_quiet_base(curves, quiet)
+    if pooled is None:
+        return None
+    xs, ys = [], []
+    for lo, hi in quiet:
+        t = lo
+        while t + wlen <= hi:
+            s = window_step(curves, t, t + wlen)
+            ns = [n_at(cv, t + wlen / 2) for cv in curves]
+            if s and all(n is not None for n in ns):
+                xs.append(sum(ns) / len(ns))
+                ys.append(s)
+            t += wlen
+    c = 0.0
+    a0 = pooled
+    if len(xs) >= min_pts and max(xs) - min(xs) > 50:
+        mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+        sxx = sum((x - mx) ** 2 for x in xs)
+        if sxx > 0:
+            c = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx
+            a0 = my - c * mx
+
+    def base(lo, hi):
+        ns = [n_at(cv, (lo + hi) / 2) for cv in curves]
+        ns = [n for n in ns if n is not None]
+        if not ns or c == 0.0:
+            return pooled
+        v = a0 + c * (sum(ns) / len(ns))
+        return v if v > 0 else pooled
+    base.slope_s_per_token = c
+    base.pooled = pooled
+    return base
 
 
 def epoch_quiet_base(curves, quiet: list):
@@ -318,18 +374,25 @@ def r_boot(events: list, bg: dict, rts: dict) -> list:
         pre = []
         for e in evs:
             w = r_event_windows(e, rts.get(e["room"]))
-            q_lo = (prev_end + 0.4) if prev_end is not None else None
+            q_lo = (prev_end + L.QUIET_LEAD_S) if prev_end is not None else None
             if q_lo is not None:
                 quiet.append((q_lo, w["t_send"] - L.SHAM_SPAN_S[1]))
             pre.append((e, w, q_lo))
             prev_end = w["t_dec_end"] if w["t_dec_end"] else prev_end
-        base = epoch_quiet_base(curves, quiet) if (curves and quiet) else None
+        base_all = quiet_fit(curves, quiet) if (curves and quiet) else None
+        q_of = {id(p[0]): (p[2], p[1]["t_send"] - L.SHAM_SPAN_S[1]) for p in pre if p[2] is not None}
         for i, (e, w, q_lo) in enumerate(pre):
-            rec = {"b": b, "L": e["L"], "k": e["k"], "epoch": ep, "xfer_ms": e["kv_xfer_ms"] if e.get("kv_xfer_count") == 1 else None,
+            # leave-one-quiet-out (rev1): the baseline used for an event and for its own sham windows is fitted WITHOUT that event's quiet interval
+            # (otherwise the sham windows are in-sample for the fit and their spread is understated); one interval -> the all-epoch fit
+            own = q_of.get(id(e))
+            others = [q for q in quiet if q != own]
+            base = (quiet_fit(curves, others) if (curves and others and own is not None) else None) or base_all
+            rec = {"b": b, "L": e["L"], "k": e["k"], "epoch": ep, "arrival_token_loss_ms": None, "arrival_max_gap_ms": None, "xfer_ms": e["kv_xfer_ms"] if e.get("kv_xfer_count") == 1 else None,
                    "window_source": w["source"], "error": e.get("error"), "bg_alive_both": e.get("bg_alive_before") and e.get("bg_alive_after")}
             if b > 0 and curves and base and q_lo is not None and not e.get("error") and rec["bg_alive_both"]:
                 rec.update(r_event_contrasts(w, curves, q_lo, base, seed=e["seq"]))
-                rec["base_step_ms"] = base * 1e3
+                rec["base_step_ms"] = (base(w["t_send"] - 0.5, w["t_send"]) if callable(base) else base) * 1e3
+                rec["base_drift_pct_per_1000_tokens"] = (100.0 * base.slope_s_per_token * 1000.0 / base.pooled) if callable(base) else 0.0
             out.append(rec)
     return out
 
@@ -347,7 +410,17 @@ def r_cell_summary(per_boot_recs: dict, b0_xfer_by_boot: dict) -> dict:
         v = [r["xfer_ms"] for r in recs if r.get("xfer_ms") is not None]
         xf[bid] = {"n": len(v), "median_ms": st.median(v) if v else None, "vs_b0": (st.median(v) / b0_xfer_by_boot[bid] if v and b0_xfer_by_boot.get(bid) else None)}
     n_tr = tr["n_events"]
-    return {"transfer_window_rel_increase": tr, "join_window_rel_increase": jn, "placebo_n": len(plc), "placebo_sd": sd, "mde_transfer": mde(sd, n_tr),
+    loss = boot_ci([[r["transfer_loss_ms"] for r in recs if r.get("transfer_loss_ms") is not None] for recs in per_boot_recs.values()])
+    lossf = boot_ci([[r["transfer_loss_ms"] / r["transfer_ms_window"] for r in recs if r.get("transfer_loss_ms") is not None and r.get("transfer_ms_window")] for recs in per_boot_recs.values()])
+    plms = [x for recs in per_boot_recs.values() for r in recs for x in r.get("placebo_loss_ms", [])]
+    sdms = st.pstdev(plms) if len(plms) >= 5 else None
+    tms = [r["transfer_ms_window"] for recs in per_boot_recs.values() for r in recs if r.get("transfer_ms_window")]
+    mde_ms = mde(sdms, loss["n_events"])
+    arr = [r["arrival_token_loss_ms"] for recs in per_boot_recs.values() for r in recs if r.get("arrival_token_loss_ms") is not None]
+    arg = [r["arrival_max_gap_ms"] for recs in per_boot_recs.values() for r in recs if r.get("arrival_max_gap_ms") is not None]
+    return {"transfer_loss_ms": loss, "transfer_loss_fraction": lossf, "placebo_loss_ms_sd": sdms, "mde_loss_ms": mde_ms,
+            "mde_loss_fraction": (mde_ms / st.median(tms)) if (mde_ms is not None and tms) else None,
+            "arrival_token_loss_ms_median": st.median(arr) if arr else None, "arrival_max_gap_ms_median": st.median(arg) if arg else None, "arrival_n": len(arr), "transfer_window_rel_increase": tr, "join_window_rel_increase": jn, "placebo_n": len(plc), "placebo_sd": sd, "mde_transfer": mde(sd, n_tr),
             "placebo_join_n": len(plj), "placebo_join_sd": sdj, "mde_join": mde(sdj, jn["n_events"]), "xfer": xf,
             "window_sources": sorted({r["window_source"] for recs in per_boot_recs.values() for r in recs})}
 
