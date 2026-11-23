@@ -1,0 +1,57 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>전달 측정 결과와 방향</title>
+<style>body{font-family:sans-serif;max-width:920px;margin:2em auto;line-height:1.65;padding:0 16px}table{border-collapse:collapse;margin:.6em 0}td,th{border:1px solid #999;padding:4px 8px;vertical-align:top}.n{color:#555;font-size:.92em}</style></head><body>
+<h1>전달 측정 두 Job의 결과와 다음 방향 (2026-11-23)</h1>
+<p class="n">정본 아님, 새 판정 0. 수치의 근거는 두 감사 판정서다: <code>workspace/engine-port/results/xfer_time/VERDICT_xfer_time_r1_2026-11-22.html</code>, <code>workspace/engine-port/results/xfer_load/VERDICT_xfer_load_r1_2026-11-23.html</code>. 두 Job은 서로 다른 노드에서 돌았으므로 수치를 서로 빼거나 나누지 않는다. "해석"이라고 적은 문장은 감사를 거치지 않은 메인 세션의 읽기다.</p>
+
+<h2>1. 물은 것</h2>
+<p>사용자 견해(2026-11-22): 선점된 요청을 다른 GPU로 옮기는 일이 hybrid의 차별점이다. 이를 확인하려고 요청 하나를 GPU 사이에서 옮길 때 드는 비용을 세 조각으로 나눠 쟀다.</p>
+<table><tr><th>조각</th><th>뜻</th><th>잰 Job</th></tr>
+<tr><td>옮기는 시간</td><td>보내는 GPU에서 받는 GPU로 상태(KV, Mamba state)를 보내는 시간</td><td>전달 시간 Job(혼자), 부하 Job의 보내는 쪽(동시 16건)</td></tr>
+<tr><td>받는 동안의 방해</td><td>전달이 진행되는 동안 받는 GPU에서 돌던 decode가 잃는 시간</td><td>부하 Job의 받는 쪽</td></tr>
+<tr><td>얹고 있는 비용</td><td>긴 요청이 합류한 뒤 같은 배치의 다른 요청이 매 step 느려지는 양</td><td>부하 Job의 식 대조</td></tr></table>
+<p>대조 모델 a31은 Nano 골격의 Mamba 27층을 attention으로 바꾼 dummy 가중치 변형이다. 모든 값은 A100 2장 한 노드, 공개 SGLang 분리 모드 한정이다.</p>
+
+<h2>2. 나온 것</h2>
+<table><tr><th>조각</th><th>hybrid (Nano)</th><th>attention형 (a31)</th><th>상태</th></tr>
+<tr><td>옮기는 시간 ÷ prefill, 32k, 같은 노드 NVLink</td><td>(8k 이상에서 1% 미만)</td><td>0.0088 / 0.0083</td><td>감사 완료, 등록 라벨 "접음"</td></tr>
+<tr><td>옮기는 시간 ÷ prefill, 32k, 같은 노드 TCP loopback</td><td>0.147</td><td>1.03 / 1.09</td><td>감사 완료, a31 셀 "유지"</td></tr>
+<tr><td>받는 동안 잃은 decode 시간, 32k·배경 16건, NVLink</td><td>0.39 ms (전달 시간의 5.1%)</td><td>2.75 ms (10.2%)</td><td>감사 1회, 등록 라벨 "접음". Nano 값은 전달 자체로 분해되지 않음</td></tr>
+<tr><td>같은 항목, TCP</td><td colspan="2">판정 불능 (한 부팅의 배경 전체 멈춤과 세션 사망)</td><td>감사 1회</td></tr>
+<tr><td>얹고 있는 비용: 32k와 4k 합류의 토큰 간격 차, 배경 8건</td><td>0.32 ms (식 0.23)</td><td>2.17 ms (식 1.79)</td><td>값 확인. 측정 ÷ 식 1.2–1.4</td></tr>
+<tr><td>같은 항목, 배경 16건</td><td>0.59 ms</td><td>3.99 ms</td><td>값 확인. 측정 ÷ 식 2.2–2.6, 원인 귀속 불가</td></tr>
+<tr><td>보내는 쪽 4k·동시 16건, 전달 ÷ 혼자 prefill, NVLink</td><td>0.0174</td><td>0.0732</td><td>기술값(판정 없음)</td></tr></table>
+
+<h3>세 가지로 줄이면</h3>
+<ol>
+<li><b>같은 노드 NVLink에서는 옮기는 일 자체가 두 모델 모두 작다.</b> 32k 요청의 전달은 prefill의 1% 미만이고, 받는 쪽이 잃는 시간은 요청당 한 번 0.4 ms와 2.8 ms다. 모델 사이 차이는 있으나(절대값 약 7배) 한 번 치르는 ms 단위 비용이다. (해석) 이 크기로는 "옮길지 말지"를 가르는 규칙이 모델에 따라 달라지기 어렵다.</li>
+<li><b>차이가 계속 남는 곳은 얹고 있는 비용이다.</b> 32k 요청 하나가 합류하면 같은 배치의 요청들은 매 step 느려지고, 그 양은 a31이 Nano의 약 7배다(식의 예측 7.8배, 측정 6.8–6.9배). 한 번이 아니라 그 요청이 끝날 때까지 매 step 치른다. 조성에 따른 차이는 식이 말한 방향과 크기 등급대로 나왔다.</li>
+<li><b>동시 요청에서 출력이 부팅마다 갈린다(hybrid만).</b> 4k 요청 16건을 동시에 보내면 Nano 출력의 앞 16토큰이 부팅 쌍별로 80건 중 9–24건 갈린다. 원인은 모른다. 정책 서빙 비교를 하려면 먼저 풀어야 한다.</li>
+</ol>
+
+<h3>말하면 안 되는 것</h3>
+<ul>
+<li>"같은 노드에서는 모델 차이가 없다" — 차이는 있다. 작다는 것도 a31 32k 이상, Nano 8k 이상에서만이다.</li>
+<li>"차별점은 노드 간에서만 남는다" — 노드 간은 재지 않았다. TCP loopback은 실제 망이 아니다.</li>
+<li>"식에 배경 건수 항이 빠져 있다" — 배경 건수와 cuda graph 크기가 함께 바뀌었고 두 점뿐이다.</li>
+<li>"state 전달은 정확하다/깨진다" — 어느 쪽도 근거가 없다.</li>
+<li>선점에 대한 문장 — 잰 것은 prefill이 끝난 시점의 전달이지 실행 중인 요청을 끊어 옮긴 것이 아니다.</li>
+</ul>
+
+<h2>3. 방향별 검토</h2>
+<table><tr><th>방향</th><th>내용</th><th>지금 결과가 말하는 것</th><th>비용</th><th>권고</th></tr>
+<tr><td>가. 출력 불일치 원인 대조</td><td>통합 서버(전달 없음)에서 같은 4k·16 묶음을 2회 이상 돌려 부팅 간 불일치율을 본다</td><td>통합에서도 같은 비율이면 수치 차, 0이면 분리 경로 문제. 어느 쪽이든 뒤의 모든 서빙 비교의 전제</td><td>GPU 1장, 부팅 2–3회의 짧은 Job. 판정 규칙을 먼저 적는다</td><td><b>1순위</b></td></tr>
+<tr><td>나. 긴 입력 도착 시 멈춤이 ITL 지표에 주는 영향</td><td>기존 원자료로 확인(CPU). 입력 1k 토큰당 약 1.25 ms 동안 HTTP 쪽이 멈추는 현상이 과거 긴 입력 측정의 ITL p95에 얼마나 들어갔는지</td><td>부하 Job에서도 60–70 ms 도착 멈춤이 보였다. 평가 지표(요청 ITL p95 goodput)의 신뢰도 문제</td><td>GPU 0</td><td><b>1순위(병행)</b></td></tr>
+<tr><td>다. 길이 등급 배치의 서빙 비교</td><td>긴 요청을 어느 decode GPU에 얹을지: 받는 쪽 상태를 안 보는 고정 길이 규칙 대 상태를 보는 입장, 두 모델</td><td>결과 2가 이 방향을 지지하는 유일한 근거다. hybrid는 얹어도 기존 요청이 거의 안 느려지므로 고정 규칙으로 충분하고, attention형은 상태를 봐야 한다는 가설. 서빙 측정은 0</td><td>큼: 겸용 서버가 분리 decode를 받는 구성, 정확성 전제(가), trace·도착률 규칙</td><td>가·나 뒤에 설계. 본 기여 후보</td></tr>
+<tr><td>라. 식 대조 격자</td><td>배경 건수와 cuda graph 크기를 따로 움직여(예: 12건과 15건은 같은 graph 16) 측정 ÷ 식 배수의 원인을 가른다. 서버 쪽 step 시각으로</td><td>배경 16건에서 식의 2.2–2.6배. 방향 다의 "상태를 보는 입장"이 쓸 비용 식의 정확도에 직결</td><td>작음: 부팅 수 회. 가와 한 Job에 묶을 수 있다</td><td>가와 묶어 진행 검토</td></tr>
+<tr><td>마. 받는 쪽 라벨 굳히기</td><td>NVLink 블록 4번 이상 재측정, TCP 재측정</td><td>절대값이 0.4와 2.8 ms라 라벨이 바뀌어도 방향이 달라지지 않는다</td><td>Job 1개</td><td>하지 않음</td></tr>
+<tr><td>바. 노드 간 이전</td><td>실제 망(노드 2개)에서 전달 시간</td><td>TCP loopback에서 a31 32k는 전달이 prefill과 같은 크기, Nano는 0.147. 식의 바이트 차이(약 6배)가 느린 경로에서 드러난다는 암시뿐</td><td>기판이 없다(다중 노드 구성 필요)</td><td>보류. 식 외삽으로만 언급</td></tr>
+<tr><td>사. 옮기는 일을 기여에서 내림</td><td>"이전"을 차별점으로 내세우지 않고 "얹고 있는 비용의 조성 차이"로 서술을 옮긴다</td><td>결과 1과 2가 함께 가리키는 쪽</td><td>서술 결정</td><td>사용자 결정 필요</td></tr></table>
+
+<h2>4. 권고 순서</h2>
+<ol>
+<li>나(CPU, 기존 자료)를 먼저 한다. GPU가 필요 없고 지표 신뢰도를 정한다.</li>
+<li>가 + 라를 한 Job으로 묶는다. 전달이 없는 통합 서버 부팅과, 배경 건수·graph 크기 격자를 같은 노드에서 잰다. 접는 기준과 읽는 규칙은 실행 전에 적는다.</li>
+<li>그 결과로 다(서빙 비교)를 설계할지, 사(서술 이동)만 하고 비용 모델로 돌아갈지를 정한다.</li>
+</ol>
+<p class="n">마와 바는 방향을 가르는 값에 비해 비용이 커서 뒤로 둔다.</p>
+</body></html>
