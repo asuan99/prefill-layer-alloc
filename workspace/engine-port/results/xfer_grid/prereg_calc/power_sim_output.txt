@@ -1,0 +1,45 @@
+GRID: a31, bootstrap B=300, 60 simulations per row; pred diff = 1.79 ms
+  rows: truth x event sd x (boots, events per cell) x rule variant; 'registered' = CHOICE-7 on (zero clause must exclude a share-sized change), 'literal' = design text only (contains 0)
+  background-count driven (linear in sd 0.15 boots 2 K  5 registered -> 가르지 못함 57/60, 배경 건수 쪽 3/60
+  background-count driven (linear in sd 0.15 boots 2 K  5 literal    -> 가르지 못함 57/60, 배경 건수 쪽 3/60
+  background-count driven (linear in sd 0.15 boots 2 K 10 registered -> 가르지 못함 60/60
+  background-count driven (linear in sd 0.15 boots 2 K 10 literal    -> 가르지 못함 60/60
+  background-count driven (linear in sd 0.15 boots 4 K  5 registered -> 가르지 못함 60/60
+  background-count driven (linear in sd 0.15 boots 4 K  5 literal    -> 가르지 못함 60/60
+  background-count driven (linear in sd 0.30 boots 2 K  5 registered -> 가르지 못함 47/60, 배경 건수 쪽 13/60
+  background-count driven (linear in sd 0.30 boots 2 K  5 literal    -> 가르지 못함 34/60, 배경 건수 쪽 26/60
+  background-count driven (linear in sd 0.30 boots 2 K 10 registered -> 가르지 못함 35/60, 배경 건수 쪽 25/60
+  background-count driven (linear in sd 0.30 boots 2 K 10 literal    -> 가르지 못함 35/60, 배경 건수 쪽 25/60
+  background-count driven (linear in sd 0.30 boots 4 K  5 registered -> 가르지 못함 42/60, 배경 건수 쪽 18/60
+  background-count driven (linear in sd 0.30 boots 4 K  5 literal    -> 가르지 못함 42/60, 배경 건수 쪽 18/60
+  graph-size driven (steps +0.5 at 1 sd 0.15 boots 2 K  5 registered -> 가르지 못함 59/60, graph 크기 쪽 1/60
+  graph-size driven (steps +0.5 at 1 sd 0.15 boots 2 K  5 literal    -> graph 크기 쪽 40/60, 가르지 못함 20/60
+  graph-size driven (steps +0.5 at 1 sd 0.15 boots 2 K 10 registered -> 가르지 못함 42/60, graph 크기 쪽 18/60
+  graph-size driven (steps +0.5 at 1 sd 0.15 boots 2 K 10 literal    -> graph 크기 쪽 46/60, 가르지 못함 14/60
+  graph-size driven (steps +0.5 at 1 sd 0.15 boots 4 K  5 registered -> 가르지 못함 33/60, graph 크기 쪽 27/60
+  graph-size driven (steps +0.5 at 1 sd 0.15 boots 4 K  5 literal    -> graph 크기 쪽 44/60, 가르지 못함 16/60
+  graph-size driven (steps +0.5 at 1 sd 0.30 boots 2 K  5 registered -> 가르지 못함 60/60
+  graph-size driven (steps +0.5 at 1 sd 0.30 boots 2 K  5 literal    -> graph 크기 쪽 44/60, 가르지 못함 16/60
+  graph-size driven (steps +0.5 at 1 sd 0.30 boots 2 K 10 registered -> 가르지 못함 60/60
+  graph-size driven (steps +0.5 at 1 sd 0.30 boots 2 K 10 literal    -> graph 크기 쪽 41/60, 가르지 못함 19/60
+  graph-size driven (steps +0.5 at 1 sd 0.30 boots 4 K  5 registered -> 가르지 못함 60/60
+  graph-size driven (steps +0.5 at 1 sd 0.30 boots 4 K  5 literal    -> graph 크기 쪽 42/60, 가르지 못함 18/60
+  no change with b (m = 1.7)         sd 0.15 boots 2 K  5 registered -> 재현 안 됨 52/60, 가르지 못함 8/60
+  no change with b (m = 1.7)         sd 0.15 boots 2 K  5 literal    -> 재현 안 됨 52/60, 가르지 못함 8/60
+  no change with b (m = 1.7)         sd 0.15 boots 2 K 10 registered -> 재현 안 됨 57/60, 가르지 못함 3/60
+  no change with b (m = 1.7)         sd 0.15 boots 2 K 10 literal    -> 재현 안 됨 57/60, 가르지 못함 3/60
+  no change with b (m = 1.7)         sd 0.15 boots 4 K  5 registered -> 재현 안 됨 55/60, 가르지 못함 5/60
+  no change with b (m = 1.7)         sd 0.15 boots 4 K  5 literal    -> 재현 안 됨 55/60, 가르지 못함 5/60
+  no change with b (m = 1.7)         sd 0.30 boots 2 K  5 registered -> 재현 안 됨 58/60, 가르지 못함 2/60
+  no change with b (m = 1.7)         sd 0.30 boots 2 K  5 literal    -> 재현 안 됨 58/60, 가르지 못함 2/60
+  no change with b (m = 1.7)         sd 0.30 boots 2 K 10 registered -> 재현 안 됨 55/60, 가르지 못함 5/60
+  no change with b (m = 1.7)         sd 0.30 boots 2 K 10 literal    -> 재현 안 됨 55/60, 가르지 못함 5/60
+  no change with b (m = 1.7)         sd 0.30 boots 4 K  5 registered -> 재현 안 됨 57/60, 가르지 못함 3/60
+  no change with b (m = 1.7)         sd 0.30 boots 4 K  5 literal    -> 재현 안 됨 57/60, 가르지 못함 3/60
+
+MM: 3 boots per mode, 80 prompts, fragile fraction f (each boot takes one of two outputs with prob 1/2); 60 simulations
+  truth: same fragility 0.20 / 0.20               -> 전달 없이도 생김 33/60, 전달 없이도 생김 + 같은 크기 27/60
+  truth: same fragility 0.10 / 0.10               -> 전달 없이도 생김 + 같은 크기 33/60, 전달 없이도 생김 27/60
+  truth: disaggregated doubled 0.20 / 0.40        -> 전달 없이도 생김 58/60, 전달 없이도 생김 + 같은 크기 2/60
+  truth: unified none, disaggregated 0.20         -> 분리 모드에서만 57/60, 가르지 못함 3/60
+  truth: unified none, disaggregated 0.05         -> 가르지 못함 54/60, 분리 모드에서만 6/60
