@@ -1,0 +1,58 @@
+{
+ "a31|XLOAD_b0_a31_tcp": {
+  "n_sham": 10,
+  "n_events": 5,
+  "sham_sd_ms": 4.486542461673577,
+  "mde_ms": 4.277736019002117,
+  "mde_fraction": 0.0015565439168606222
+ },
+ "a31|XLOAD_b1_a31_tcp": {
+  "n_sham": 6,
+  "n_events": 3,
+  "sham_sd_ms": 1144.2785786364798,
+  "mde_ms": 1929.0966725787864,
+  "mde_fraction": 0.6488974787236158
+ },
+ "a31|both_boots_as_sealed": {
+  "n_sham": 16,
+  "n_events": 8,
+  "sham_sd_ms": 752.4389198137377,
+  "mde_ms": 504.1217928409536,
+  "mde_fraction": 0.18083336466337846
+ },
+ "a31|both_boots_without_stalled_epoch": {
+  "n_sham": 14,
+  "n_events": 7,
+  "sham_sd_ms": 5.036260789863886,
+  "mde_ms": 3.6985542343993334,
+  "mde_fraction": 0.0013457964842057565
+ },
+ "nano|XLOAD_b0_nano_tcp": {
+  "n_sham": 10,
+  "n_events": 5,
+  "sham_sd_ms": 0.250694178033715,
+  "mde_ms": 0.2390267169630046,
+  "mde_fraction": 0.0005067366541501961
+ },
+ "nano|XLOAD_b1_nano_tcp": {
+  "n_sham": 10,
+  "n_events": 5,
+  "sham_sd_ms": 0.2322769286864281,
+  "mde_ms": 0.2214666177157896,
+  "mde_fraction": 0.0004872265102520861
+ },
+ "nano|both_boots_as_sealed": {
+  "n_sham": 20,
+  "n_events": 10,
+  "sham_sd_ms": 0.24170175935437457,
+  "mde_ms": 0.14010133596964994,
+  "mde_fraction": 0.00029840927852236193
+ },
+ "nano|both_boots_without_stalled_epoch": {
+  "n_sham": 20,
+  "n_events": 10,
+  "sham_sd_ms": 0.24170175935437457,
+  "mde_ms": 0.14010133596964994,
+  "mde_fraction": 0.00029840927852236193
+ }
+}

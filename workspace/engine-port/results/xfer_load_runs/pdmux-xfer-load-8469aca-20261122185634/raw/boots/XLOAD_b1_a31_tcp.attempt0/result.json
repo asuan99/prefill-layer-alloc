@@ -1,0 +1,89 @@
+{
+ "attempt": 0,
+ "boot_id": "XLOAD_b1_a31_tcp",
+ "n_done": 10,
+ "reason": "",
+ "status": "OK",
+ "void_steps": [
+  {
+   "reason": "RuntimeError: POST /generate -> 500: b'{\"object\":\"error\",\"message\":\"Prefill transfer failed for request rank=0 req.rid=\\'56673d9e86db4412b683644c84e70d7f\\' req.bootstrap_room=1147827830767092276 with exception KVTr",
+   "step": "R b=16 L=32768 k=4"
+  },
+  {
+   "reason": "RuntimeError: POST /generate -> 500: b'{\"object\":\"error\",\"message\":\"Prefill transfer failed for request rank=0 req.rid=\\'5ca0aa8632ca4b30958bf9ef29c18913\\' req.bootstrap_room=80841289202978571 with exception KVTran",
+   "step": "R b=16 L=4096 k=0"
+  },
+  {
+   "reason": "RuntimeError: POST /generate -> 500: b'{\"object\":\"error\",\"message\":\"Prefill transfer failed for request rank=0 req.rid=\\'f23e4a651daa41a5a45d296b8c7b2771\\' req.bootstrap_room=121700972873896265 with exception KVTra",
+   "step": "R b=16 L=4096 k=1"
+  },
+  {
+   "reason": "background streams did not settle",
+   "step": "R b=16"
+  },
+  {
+   "reason": "RuntimeError: POST /generate -> 500: b'{\"object\":\"error\",\"message\":\"Prefill transfer failed for request rank=0 req.rid=\\'22e16e1d568b4d52938655bacc253270\\' req.bootstrap_room=297752432635891300 with exception KVTra",
+   "step": "R b=0 L=32768 k=0"
+  },
+  {
+   "reason": "RuntimeError: POST /generate -> 500: b'{\"object\":\"error\",\"message\":\"Prefill transfer failed for request rank=0 req.rid=\\'3aa4c981f9de4867b672659b5368c0f7\\' req.bootstrap_room=586923930319229605 with exception KVTra",
+   "step": "R b=0 L=32768 k=1"
+  },
+  {
+   "reason": "RuntimeError: POST /generate -> 500: b'{\"object\":\"error\",\"message\":\"Prefill transfer failed for request rank=0 req.rid=\\'42b22c4a1ade4fc6bc3eed3b84a0cd31\\' req.bootstrap_room=775242254190178204 with exception KVTra",
+   "step": "R b=0 L=32768 k=2"
+  },
+  {
+   "reason": "RuntimeError: POST /generate -> 500: b'{\"object\":\"error\",\"message\":\"Prefill transfer failed for request rank=0 req.rid=\\'cab382da2574404dbfae0de39f3b8591\\' req.bootstrap_room=463090324430891367 with exception KVTra",
+   "step": "R b=0 L=32768 k=3"
+  },
+  {
+   "reason": "RuntimeError: POST /generate -> 500: b'{\"object\":\"error\",\"message\":\"Prefill transfer failed for request rank=0 req.rid=\\'95757c56dd5741d4b53bce2b03d8f01a\\' req.bootstrap_room=154579089717234816 with exception KVTra",
+   "step": "R b=0 L=32768 k=4"
+  },
+  {
+   "reason": "RuntimeError: POST /generate -> 500: b'{\"object\":\"error\",\"message\":\"Prefill transfer failed for request rank=0 req.rid=\\'b0cc28fcde06458580c60b22a9f28177\\' req.bootstrap_room=995269346697819940 with exception KVTra",
+   "step": "R b=0 L=4096 k=0"
+  },
+  {
+   "reason": "RuntimeError: POST /generate -> 500: b'{\"object\":\"error\",\"message\":\"Prefill transfer failed for request rank=0 req.rid=\\'d4c73611d23d40ce881c3729ad365cd9\\' req.bootstrap_room=888566800905745393 with exception KVTra",
+   "step": "R b=0 L=4096 k=1"
+  },
+  {
+   "reason": "RuntimeError: POST /generate -> 500: b'{\"object\":\"error\",\"message\":\"Prefill transfer failed for request rank=0 req.rid=\\'1eb4090b2e03478bb1bbf624abf17820\\' req.bootstrap_room=78577856699451471 with exception KVTran",
+   "step": "R b=0 L=4096 k=2"
+  },
+  {
+   "reason": "RuntimeError: POST /generate -> 500: b'{\"object\":\"error\",\"message\":\"Prefill transfer failed for request rank=0 req.rid=\\'87c2fc20150b4f10ab4b00ff597f1848\\' req.bootstrap_room=926430782023412284 with exception KVTra",
+   "step": "R b=0 L=4096 k=3"
+  },
+  {
+   "reason": "RuntimeError: POST /generate -> 500: b'{\"object\":\"error\",\"message\":\"Prefill transfer failed for request rank=0 req.rid=\\'5a288574a9364e91b29a971edc21a61e\\' req.bootstrap_room=894771677217465682 with exception KVTra",
+   "step": "R b=0 L=4096 k=4"
+  },
+  {
+   "reason": "rep 0: RuntimeError: POST /generate -> 500: b'{\"object\":\"error\",\"message\":\"Prefill transfer failed for request rank=0 req.rid=\\'4e5f38fb222b47f69e588db56b16d97d\\' req.bootstrap_room=123807231029469210 with exception KVTra",
+   "step": "S L=32768 n=8"
+  },
+  {
+   "reason": "rep 0: RuntimeError: POST /generate -> 500: b'{\"object\":\"error\",\"message\":\"Prefill transfer failed for request rank=0 req.rid=\\'7df5a2b99ca746dd81fff7d9a53c3065\\' req.bootstrap_room=200245527688848373 with exception KVTra",
+   "step": "S L=4096 n=16"
+  },
+  {
+   "reason": "rep 0: RuntimeError: POST /generate -> 500: b'{\"object\":\"error\",\"message\":\"Prefill transfer failed for request rank=0 req.rid=\\'0d3409d81ed846e1adab2b0e20e560c3\\' req.bootstrap_room=517116953625760808 with exception KVTra",
+   "step": "S L=4096 n=4"
+  },
+  {
+   "reason": "rep 0: RuntimeError: POST /generate -> 500: b'{\"object\":\"error\",\"message\":\"Prefill transfer failed for request rank=0 req.rid=\\'8ac1a6a392a74d76a42fe632aa675ca8\\' req.bootstrap_room=196157938568545188 with exception KVTra",
+   "step": "S L=4096 n=1"
+  },
+  {
+   "reason": "rep 0: RuntimeError: POST /generate -> 500: b'{\"object\":\"error\",\"message\":\"Prefill transfer failed for request rank=0 req.rid=\\'2da3a28951fb4601bd444f2f1bb0333d\\' req.bootstrap_room=92363384097423097 with exception KVTran",
+   "step": "S L=32768 n=4"
+  },
+  {
+   "reason": "rep 0: RuntimeError: POST /generate -> 500: b'{\"object\":\"error\",\"message\":\"Prefill transfer failed for request rank=0 req.rid=\\'8c8349688c054ccc9ca5f7153fbdaa60\\' req.bootstrap_room=639155261291397528 with exception KVTra",
+   "step": "S L=32768 n=1"
+  }
+ ]
+}

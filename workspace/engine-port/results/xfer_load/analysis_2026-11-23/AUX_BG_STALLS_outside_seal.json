@@ -1,0 +1,335 @@
+[
+ {
+  "boot": "XLOAD_b0_a31_nvlink",
+  "b": 8,
+  "epoch": 1,
+  "stall_start_mono_s": 2829607.005,
+  "stall_s": 1.366,
+  "n_streams": 8,
+  "events_in_epoch": [
+   {
+    "L": 32768,
+    "k": 0,
+    "t_send_minus_stall_start_s": -27.958,
+    "stall_in_join_window": false,
+    "error": false
+   },
+   {
+    "L": 32768,
+    "k": 1,
+    "t_send_minus_stall_start_s": -18.278,
+    "stall_in_join_window": false,
+    "error": false
+   },
+   {
+    "L": 32768,
+    "k": 2,
+    "t_send_minus_stall_start_s": -8.525,
+    "stall_in_join_window": false,
+    "error": false
+   }
+  ]
+ },
+ {
+  "boot": "XLOAD_b0_nano_tcp",
+  "b": 8,
+  "epoch": 3,
+  "stall_start_mono_s": 2830578.407,
+  "stall_s": 5.873,
+  "n_streams": 8,
+  "events_in_epoch": [
+   {
+    "L": 32768,
+    "k": 3,
+    "t_send_minus_stall_start_s": -5.733,
+    "stall_in_join_window": true,
+    "error": false
+   }
+  ]
+ },
+ {
+  "boot": "XLOAD_b0_nano_tcp",
+  "b": 8,
+  "epoch": 3,
+  "stall_start_mono_s": 2830613.588,
+  "stall_s": 0.883,
+  "n_streams": 8,
+  "events_in_epoch": [
+   {
+    "L": 32768,
+    "k": 3,
+    "t_send_minus_stall_start_s": -40.914,
+    "stall_in_join_window": false,
+    "error": false
+   }
+  ]
+ },
+ {
+  "boot": "XLOAD_b0_nano_tcp",
+  "b": 16,
+  "epoch": 1,
+  "stall_start_mono_s": 2830294.861,
+  "stall_s": 0.215,
+  "n_streams": 16,
+  "events_in_epoch": [
+   {
+    "L": 4096,
+    "k": 0,
+    "t_send_minus_stall_start_s": -29.159,
+    "stall_in_join_window": false,
+    "error": false
+   },
+   {
+    "L": 4096,
+    "k": 1,
+    "t_send_minus_stall_start_s": -19.444,
+    "stall_in_join_window": false,
+    "error": false
+   },
+   {
+    "L": 4096,
+    "k": 2,
+    "t_send_minus_stall_start_s": -9.724,
+    "stall_in_join_window": false,
+    "error": false
+   },
+   {
+    "L": 4096,
+    "k": 3,
+    "t_send_minus_stall_start_s": 0.004,
+    "stall_in_join_window": false,
+    "error": false
+   }
+  ]
+ },
+ {
+  "boot": "XLOAD_b0_nano_tcp",
+  "b": 16,
+  "epoch": 3,
+  "stall_start_mono_s": 2830384.789,
+  "stall_s": 1.629,
+  "n_streams": 16,
+  "events_in_epoch": [
+   {
+    "L": 32768,
+    "k": 2,
+    "t_send_minus_stall_start_s": -15.409,
+    "stall_in_join_window": false,
+    "error": false
+   },
+   {
+    "L": 32768,
+    "k": 3,
+    "t_send_minus_stall_start_s": -1.902,
+    "stall_in_join_window": false,
+    "error": false
+   },
+   {
+    "L": 32768,
+    "k": 4,
+    "t_send_minus_stall_start_s": 11.593,
+    "stall_in_join_window": false,
+    "error": false
+   }
+  ]
+ },
+ {
+  "boot": "XLOAD_b1_a31_tcp",
+  "b": 8,
+  "epoch": 4,
+  "stall_start_mono_s": 2832332.399,
+  "stall_s": 0.245,
+  "n_streams": 8,
+  "events_in_epoch": [
+   {
+    "L": 32768,
+    "k": 3,
+    "t_send_minus_stall_start_s": -7.66,
+    "stall_in_join_window": false,
+    "error": false
+   },
+   {
+    "L": 32768,
+    "k": 4,
+    "t_send_minus_stall_start_s": 8.92,
+    "stall_in_join_window": false,
+    "error": false
+   }
+  ]
+ },
+ {
+  "boot": "XLOAD_b1_a31_tcp",
+  "b": 8,
+  "epoch": 4,
+  "stall_start_mono_s": 2832344.168,
+  "stall_s": 0.205,
+  "n_streams": 8,
+  "events_in_epoch": [
+   {
+    "L": 32768,
+    "k": 3,
+    "t_send_minus_stall_start_s": -19.43,
+    "stall_in_join_window": false,
+    "error": false
+   },
+   {
+    "L": 32768,
+    "k": 4,
+    "t_send_minus_stall_start_s": -2.849,
+    "stall_in_join_window": false,
+    "error": false
+   }
+  ]
+ },
+ {
+  "boot": "XLOAD_b1_a31_tcp",
+  "b": 8,
+  "epoch": 4,
+  "stall_start_mono_s": 2832350.448,
+  "stall_s": 0.808,
+  "n_streams": 8,
+  "events_in_epoch": [
+   {
+    "L": 32768,
+    "k": 3,
+    "t_send_minus_stall_start_s": -25.709,
+    "stall_in_join_window": false,
+    "error": false
+   },
+   {
+    "L": 32768,
+    "k": 4,
+    "t_send_minus_stall_start_s": -9.129,
+    "stall_in_join_window": false,
+    "error": false
+   }
+  ]
+ },
+ {
+  "boot": "XLOAD_b1_a31_tcp",
+  "b": 8,
+  "epoch": 4,
+  "stall_start_mono_s": 2832351.69,
+  "stall_s": 0.909,
+  "n_streams": 8,
+  "events_in_epoch": [
+   {
+    "L": 32768,
+    "k": 3,
+    "t_send_minus_stall_start_s": -26.952,
+    "stall_in_join_window": false,
+    "error": false
+   },
+   {
+    "L": 32768,
+    "k": 4,
+    "t_send_minus_stall_start_s": -10.372,
+    "stall_in_join_window": false,
+    "error": false
+   }
+  ]
+ },
+ {
+  "boot": "XLOAD_b1_a31_tcp",
+  "b": 16,
+  "epoch": 1,
+  "stall_start_mono_s": 2832382.301,
+  "stall_s": 4.369,
+  "n_streams": 16,
+  "events_in_epoch": [
+   {
+    "L": 32768,
+    "k": 0,
+    "t_send_minus_stall_start_s": -8.97,
+    "stall_in_join_window": false,
+    "error": false
+   },
+   {
+    "L": 32768,
+    "k": 1,
+    "t_send_minus_stall_start_s": 7.974,
+    "stall_in_join_window": false,
+    "error": false
+   }
+  ]
+ },
+ {
+  "boot": "XLOAD_b1_nano_tcp",
+  "b": 8,
+  "epoch": 3,
+  "stall_start_mono_s": 2833777.635,
+  "stall_s": 0.27,
+  "n_streams": 8,
+  "events_in_epoch": [
+   {
+    "L": 32768,
+    "k": 3,
+    "t_send_minus_stall_start_s": -18.689,
+    "stall_in_join_window": false,
+    "error": false
+   },
+   {
+    "L": 32768,
+    "k": 4,
+    "t_send_minus_stall_start_s": -6.649,
+    "stall_in_join_window": false,
+    "error": false
+   }
+  ]
+ },
+ {
+  "boot": "XLOAD_b1_nano_tcp",
+  "b": 8,
+  "epoch": 3,
+  "stall_start_mono_s": 2833783.324,
+  "stall_s": 0.323,
+  "n_streams": 8,
+  "events_in_epoch": [
+   {
+    "L": 32768,
+    "k": 3,
+    "t_send_minus_stall_start_s": -24.378,
+    "stall_in_join_window": false,
+    "error": false
+   },
+   {
+    "L": 32768,
+    "k": 4,
+    "t_send_minus_stall_start_s": -12.338,
+    "stall_in_join_window": false,
+    "error": false
+   }
+  ]
+ },
+ {
+  "boot": "XLOAD_b1_nano_tcp",
+  "b": 16,
+  "epoch": 3,
+  "stall_start_mono_s": 2833637.287,
+  "stall_s": 0.701,
+  "n_streams": 16,
+  "events_in_epoch": [
+   {
+    "L": 4096,
+    "k": 2,
+    "t_send_minus_stall_start_s": -20.766,
+    "stall_in_join_window": false,
+    "error": false
+   },
+   {
+    "L": 4096,
+    "k": 3,
+    "t_send_minus_stall_start_s": -11.043,
+    "stall_in_join_window": false,
+    "error": false
+   },
+   {
+    "L": 4096,
+    "k": 4,
+    "t_send_minus_stall_start_s": -1.296,
+    "stall_in_join_window": true,
+    "error": false
+   }
+  ]
+ }
+]
