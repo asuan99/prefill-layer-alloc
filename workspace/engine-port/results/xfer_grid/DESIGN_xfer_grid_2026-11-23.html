@@ -26,7 +26,7 @@ th{background:#eee}code{background:#f1f1f1;padding:1px 4px;border-radius:3px}.no
 <p>앞 Job의 하네스(<code>xl_runner</code> 받는 쪽 구간, 보내는 쪽 묶음, 출력 토큰 기록)를 그대로 쓰고 계획만 바꾼다. 서버 인자는 앞 Job과 같다(bfloat16, flashinfer, radix OFF, piecewise OFF, temperature 0, 분리 모드는 mooncake·노드 안 NVLink). TCP 경로는 넣지 않는다(두 물음 모두 경로와 무관하고, 앞 Job의 TCP 부팅에서 배경 전체 멈춤과 세션 사망이 있었다).</p>
 <table>
 <tr><th>부팅</th><th>모드</th><th>횟수</th><th>하는 일</th><th>부팅당 어림</th></tr>
-<tr><td>U</td><td>Nano 통합 서버(전달 없음, GPU 1장)</td><td>3</td><td>불일치 구간</td><td>약 9분</td></tr>
+<tr><td>U</td><td>Nano 통합 서버(전달 없음, GPU 1장 — 분리 모드의 decode가 도는 GPU에 올린다)</td><td>3</td><td>불일치 구간</td><td>약 9분</td></tr>
 <tr><td>D</td><td>Nano 분리 모드·NVLink</td><td>3 (그중 2개는 뒤에 격자 구간을 이어서)</td><td>불일치 구간 (+ 격자 구간 15분)</td><td>9분 / 25분</td></tr>
 <tr><td>G</td><td>a31 분리 모드·NVLink</td><td>2</td><td>격자 구간</td><td>약 15분</td></tr>
 <tr><td>gate</td><td colspan="3">앞 Job과 같은 Nano 통합 대 분리 토큰 일치 검사</td><td>약 6분</td></tr>
@@ -73,6 +73,7 @@ th{background:#eee}code{background:#f1f1f1;padding:1px 4px;border-radius:3px}.no
 <ul>
 <li>배경 전체 멈춤 필터를 사전등록에 넣는다(앞 Job은 필터가 없어 한 에폭이 TCP 라벨을 미결로 만들었다).</li>
 <li>전달 세션이 죽은 부팅은 OK로 두지 않고 다시 부팅한다(앞 Job 러너의 설계 공백).</li>
+<li>긴 요청 도착 창의 전달 멈춤(입력 1k 토큰당 약 1.25 ms, HTTP 쪽)은 앞 Job처럼 서술값으로 따로 두고 판정 창에서 뺀다. 서버 step 시각을 주 값으로 쓰는 이유이기도 하다.</li>
 <li>출력 토큰 전체와 prefill 묶음 구성(어느 요청이 같은 forward에 들어갔는지)을 요청별로 남긴다.</li>
 </ul>
 
@@ -84,6 +85,7 @@ th{background:#eee}code{background:#f1f1f1;padding:1px 4px;border-radius:3px}.no
 </ul>
 
 <h2>7. 절차와 사용자 결정</h2>
+<p class="note"><b>결정(사용자 2026-11-23)</b>: 아래 세 항목 모두 권고대로 — 격자에 Nano 포함, 통합 모드 arm은 같은 Job, logprob 반복 포함. 같은 Job에 두는 이유는 요청이 묶이는 시점(호스트 CPU·도착 간격 흔들림)이 노드마다 달라 불일치율 차이를 전달 탓과 가를 수 없게 되기 때문이다(가설). 통합은 서버 1개, 분리는 2개라 CPU 조건이 완전히 같지는 않다(공시).</p>
 <p>순서: 위 확인 2건(Workspace, 참고값) → 하네스 수정·CPU 시험 → 사전등록 → 하네스 감사 1회 → 봉인 → <code>launch.sh</code> dry-run → 승인 → 제출 → <code>fetch.sh</code> 회수 → 분석 → 결과 감사 1회.</p>
 <table>
 <tr><th>정할 것</th><th>권고</th><th>다른 선택</th></tr>
