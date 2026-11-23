@@ -1,0 +1,36 @@
+{
+ "a31": {
+  "event_sd_within_cell_pooled_ms": 0.1378598863576547,
+  "n_events": 40,
+  "n_cells": 8,
+  "event_sd_by_L": {
+   "4096": 0.022054800577440834,
+   "32768": 0.19371185380502726
+  },
+  "boot_to_boot_sd_of_cell_mean_ms_rms": 0.010288272638245109,
+  "n_boot_pairs": 4,
+  "diff32_4k_by_boot_b": {
+   "XLOAD_b0_a31_nvlink|b8": 2.163,
+   "XLOAD_b0_a31_nvlink|b16": 3.97,
+   "XLOAD_b1_a31_nvlink|b8": 2.173,
+   "XLOAD_b1_a31_nvlink|b16": 4.002
+  }
+ },
+ "nano": {
+  "event_sd_within_cell_pooled_ms": 0.03347031150442697,
+  "n_events": 40,
+  "n_cells": 8,
+  "event_sd_by_L": {
+   "4096": 0.017703988130976987,
+   "32768": 0.04389865953152759
+  },
+  "boot_to_boot_sd_of_cell_mean_ms_rms": 0.01891505297478334,
+  "n_boot_pairs": 4,
+  "diff32_4k_by_boot_b": {
+   "XLOAD_b0_nano_nvlink|b8": 0.317,
+   "XLOAD_b0_nano_nvlink|b16": 0.615,
+   "XLOAD_b1_nano_nvlink|b8": 0.319,
+   "XLOAD_b1_nano_nvlink|b16": 0.565
+  }
+ }
+}

@@ -46,8 +46,7 @@ MM_SAME_SIZE_MAX_ABS_DIFF = G.MM_DISAGG_ONLY_MIN_FRAC
 # Switches of the grid conservative choices.  They are True in the registered analysis; the tests turn each one off to show that the rule it guards changes a label
 # (a test that still passes with the rule broken would not be a test).
 TOTAL_MUST_RESOLVE = True        # CHOICE-6
-CONFLICT_BLOCKS = True           # design: two boots pointing different ways -> 가르지 못함
-ZERO_CLAUSE_NARROW = True        # CHOICE-7
+CONFLICT_BLOCKS = True           # CHOICE-11 (rev0.1): the two boots' boundary shares on opposite sides (one >= 2/3, the other <= 1/3) -> 가르지 못함
 
 
 # =============================================================== parsers (decode log, unified log, prefill batch lines) ====================
@@ -351,21 +350,29 @@ def increments(m: dict) -> dict:
     d = {"8->11": m[11] - m[8], "11->12": m[12] - m[11], "12->15": m[15] - m[12], "15->16": m[16] - m[15], "16->23": m[23] - m[16]}
     d["total"] = m[23] - m[8]
     d["16-8"] = m[16] - m[8]
+    d["boundary"] = d["11->12"] + d["15->16"]
     return d
 
 
+SHARE_LO = 1.0 / 3.0                                    # boundary share at or below this (whole interval) -> 배경 건수 쪽
+SHARE_HI = G.SHARE_MIN                                  # boundary share at or above this (whole interval) -> graph 크기 쪽
+
+
 def grid_intervals(cells_by_boot: dict, pred_ms: float, seed: int = 1, B: int = G.N_BOOT) -> dict:
-    """cells_by_boot = {boot: {(b, L): [values]}}.  Boots with every b complete (both lengths, >= MIN_EVENTS_CELL) are used; point = mean over boots; 95 % interval by resampling
-    EVENTS within each (boot, b, length) cell (design: boot-level intervals are impossible with 2 boots); per-boot values are returned next to it."""
+    """cells_by_boot = {boot: {(b, L): [values]}}.  Boots with every b complete (both lengths, >= MIN_EVENTS_CELL) are used; point = mean over boots.  The 95 % intervals come from a
+    bootstrap that resamples EVENTS with replacement inside every (boot, b, length) cell (boots are kept fixed: with 2 boots a boot-level resample is impossible), recomputes the
+    boot means of the multiples, the increments, the total T and the boundary share s = B / T (B = [m12 - m11] + [m16 - m15]) from the SAME resample, and takes the 2.5-97.5 %
+    percentiles.  s is taken over draws with T > 0 only (the label already requires T's interval to exclude 0).  Per-boot values (incl. each boot's s) are returned next to it."""
     mb = {bid: mult_by_boot(c, pred_ms) for bid, c in cells_by_boot.items()}
     ok = sorted(bid for bid, m in mb.items() if all(v is not None for v in m.values()))
     if not ok:
         return {"n_boots": 0, "boots": [], "incomplete_boots": sorted(mb)}
     per_boot = {bid: increments(mb[bid]) for bid in ok}
-    keys = list(INC_NAMES) + ["total", "16-8"]
+    keys = list(INC_NAMES) + ["total", "16-8", "boundary"]
     point = {k: sum(per_boot[bid][k] for bid in ok) / len(ok) for k in keys}
     rng = random.Random(seed)
     draws = {k: [] for k in keys}
+    s_draws = []
     lo_L, hi_L = min(G.R_LENGTHS), max(G.R_LENGTHS)
     for _ in range(B):
         ms = []
@@ -378,13 +385,20 @@ def grid_intervals(cells_by_boot: dict, pred_ms: float, seed: int = 1, B: int = 
                 rc = sum(rng.choice(c) for _ in c) / len(c)
                 m[b] = (ra - rc) / pred_ms
             ms.append(increments(m))
+        avg = {k: sum(x[k] for x in ms) / len(ms) for k in keys}
         for k in keys:
-            draws[k].append(sum(x[k] for x in ms) / len(ms))
+            draws[k].append(avg[k])
+        if avg["total"] > 0:
+            s_draws.append(avg["boundary"] / avg["total"])
     inc = {}
     for k in keys:
-        s = sorted(draws[k])
-        inc[k] = {"point": point[k], "lo": s[int(G.CI_Q[0] * B)], "hi": s[min(B - 1, int(G.CI_Q[1] * B))], "by_boot": [per_boot[bid][k] for bid in ok]}
-    return {"n_boots": len(ok), "boots": ok, "incomplete_boots": sorted(set(mb) - set(ok)), "mult_by_boot": {bid: mb[bid] for bid in sorted(mb)}, "inc": inc,
+        d = sorted(draws[k])
+        inc[k] = {"point": point[k], "lo": d[int(G.CI_Q[0] * B)], "hi": d[min(B - 1, int(G.CI_Q[1] * B))], "by_boot": [per_boot[bid][k] for bid in ok]}
+    sd = sorted(s_draws)
+    s_by_boot = [(per_boot[bid]["boundary"] / per_boot[bid]["total"]) if per_boot[bid]["total"] > 0 else None for bid in ok]
+    share = {"point": (point["boundary"] / point["total"]) if point["total"] > 0 else None, "by_boot": s_by_boot,
+             "lo": sd[int(G.CI_Q[0] * len(sd))] if len(sd) >= 20 else None, "hi": sd[min(len(sd) - 1, int(G.CI_Q[1] * len(sd)))] if len(sd) >= 20 else None, "n_draws": len(sd)}
+    return {"n_boots": len(ok), "boots": ok, "incomplete_boots": sorted(set(mb) - set(ok)), "mult_by_boot": {bid: mb[bid] for bid in sorted(mb)}, "inc": inc, "share": share,
             "mult_point": {b: sum(mb[bid][b] for bid in ok) / len(ok) for b in G.B_GRID}}
 
 
@@ -392,47 +406,33 @@ def _contains0(x: dict) -> bool:
     return x["lo"] <= 0 <= x["hi"]
 
 
-def _conflict(x: dict) -> bool:
-    """CI excludes 0 but the boots do not both lie on the CI's side (a zero counts as disagreeing): the two boots point different ways."""
-    if _contains0(x):
-        return False
-    s = 1 if x["point"] > 0 else -1
-    return any(v * s <= 0 for v in x["by_boot"])
-
-
 def grid_label(gi: dict) -> dict:
-    """The design's 2/3 rule.  Order: (1) b=8 vs b=16 interval contains 0 -> 재현 안 됨; (2) fewer than two complete boots, or the b=16-b=8 interval excludes 0 with the boots
-    pointing different ways -> 가르지 못함; (3) CHOICE-6: the TOTAL change (b=8 -> b=23) must be positive and its interval exclude 0, else 가르지 못함 (the 2/3 denominator is not
-    resolved); (4) any interval that excludes 0 with the two boots pointing different ways -> 가르지 못함 (design: 두 부팅의 방향이 다르면 가르지 못함); (5) the 2/3 share of the
-    registered group >= SHARE_MIN of the total (point values) AND CHOICE-7: every interval of the other group contains 0 AND lies inside +-(1 - SHARE_MIN) * total / (number of
-    intervals of that group) -- 'contains 0' must also exclude a share-sized change -- else 가르지 못함."""
+    """rev0.1 rule (main-session decision 2026-11-23, replaces the design's two-group 'contains 0' clauses).  T = m(23) - m(8); B = [m(12)-m(11)] + [m(16)-m(15)]; s = B / T.
+    Order: (1) fewer than two complete boots -> 가르지 못함; (2) the b=8 vs b=16 interval contains 0 -> 재현 안 됨; (3) CHOICE-6: T > 0 and T's interval excludes 0, else 가르지 못함;
+    (4) CHOICE-11: a boot with T <= 0, or the boots' s on opposite sides (one >= 2/3 and the other <= 1/3) -> 가르지 못함; (5) the WHOLE bootstrap interval of s >= 2/3 -> graph 크기 쪽,
+    the WHOLE interval <= 1/3 -> 배경 건수 쪽, else 가르지 못함 (CHOICE-12 = this order).  Linear in b gives s = 2/15; steps only at the boundaries give s = 1."""
     if gi.get("n_boots", 0) < 2:
         return {"label": LABEL_UNRESOLVED, "reason": "fewer than 2 boots complete in every (b, length) cell"}
-    inc = gi["inc"]
+    inc, sh = gi["inc"], gi["share"]
     if _contains0(inc["16-8"]):
         return {"label": LABEL_NOT_REPRODUCED, "reason": "b=8 vs b=16 multiple difference interval contains 0"}
-    if CONFLICT_BLOCKS and _conflict(inc["16-8"]):
-        return {"label": LABEL_UNRESOLVED, "reason": "b=16 - b=8: the two boots point different ways"}
     tot = inc["total"]
     if TOTAL_MUST_RESOLVE and (tot["point"] <= 0 or _contains0(tot)):
         return {"label": LABEL_UNRESOLVED, "reason": "total change (b=8 -> b=23) not resolved above 0"}
-    bad = [k for k in INC_NAMES if _conflict(inc[k])] if CONFLICT_BLOCKS else []
-    if bad:
-        return {"label": LABEL_UNRESOLVED, "reason": f"intervals with the two boots pointing different ways: {bad}"}
-    within = [k for k in INC_NAMES if INC_KIND[k] == "within"]
-    bound = [k for k in INC_NAMES if INC_KIND[k] == "boundary"]
-    sw = sum(inc[k]["point"] for k in within) / tot["point"]
-    sb = sum(inc[k]["point"] for k in bound) / tot["point"]
-
-    def small(keys):
-        lim = (1 - G.SHARE_MIN) * tot["point"] / len(keys)
-        return all(_contains0(inc[k]) and (not ZERO_CLAUSE_NARROW or (inc[k]["lo"] >= -lim and inc[k]["hi"] <= lim)) for k in keys)
-    info = {"share_within": sw, "share_boundary": sb}
-    if sw >= G.SHARE_MIN and small(bound):
-        return {"label": LABEL_BG, "reason": "within-graph share >= 2/3 and both boundary intervals ~ 0", **info}
-    if sb >= G.SHARE_MIN and small(within):
-        return {"label": LABEL_GRAPH, "reason": "boundary share >= 2/3 and all three within-graph intervals ~ 0", **info}
-    return {"label": LABEL_UNRESOLVED, "reason": "neither group carries >= 2/3 with the other group resolved to ~ 0", **info}
+    if sh["lo"] is None or sh["point"] is None:
+        return {"label": LABEL_UNRESOLVED, "reason": "boundary share not defined (total change not positive in enough draws)"}
+    info = {"share": sh["point"], "share_lo": sh["lo"], "share_hi": sh["hi"], "share_by_boot": sh["by_boot"]}
+    if CONFLICT_BLOCKS:
+        v = sh["by_boot"]
+        if any(x is None for x in v):
+            return {"label": LABEL_UNRESOLVED, "reason": "a boot has a non-positive total change", **info}
+        if any(x >= SHARE_HI for x in v) and any(x <= SHARE_LO for x in v):
+            return {"label": LABEL_UNRESOLVED, "reason": "the two boots' boundary shares lie on opposite sides (one >= 2/3, the other <= 1/3)", **info}
+    if sh["lo"] >= SHARE_HI:
+        return {"label": LABEL_GRAPH, "reason": "whole boundary-share interval >= 2/3", **info}
+    if sh["hi"] <= SHARE_LO:
+        return {"label": LABEL_BG, "reason": "whole boundary-share interval <= 1/3", **info}
+    return {"label": LABEL_UNRESOLVED, "reason": "boundary-share interval is not wholly on one side of 1/3 or 2/3", **info}
 
 
 # =============================================================== raw loading =============================================================

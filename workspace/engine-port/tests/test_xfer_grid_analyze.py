@@ -311,9 +311,18 @@ def mk_cells(m, pred, rng, e4=0.5, sd=0.02, sd_b=None, shift=None, nb=5):
     return out
 
 
-BG_PROFILE = {8: 1.2, 11: 1.9, 12: 1.9, 15: 2.6, 16: 2.6, 23: 3.6}              # background-count driven: the boundary pairs (11 -> 12, 15 -> 16) add nothing
-GRAPH_PROFILE = {8: 1.2, 11: 1.2, 12: 2.0, 15: 2.0, 16: 2.9, 23: 2.9}              # graph-size driven: steps only across the boundary pairs
+RISE = 1.02                                                       # earlier Job, a31 NVLink: the 32k - 4k step difference rose 2.17 -> 3.99 ms from b = 8 to 16 = 1.02 x the formula value
+BG_PROFILE = {b: 1.2 + (RISE / 8) * (b - 8) for b in G.B_GRID}     # linear in b: boundary share s = 2/15
+GRAPH_PROFILE = {8: 1.2, 11: 1.2, 12: 1.2 + RISE / 2, 15: 1.2 + RISE / 2, 16: 1.2 + RISE, 23: 1.2 + RISE}      # steps only across the boundary pairs: s = 1
 FLAT_PROFILE = {b: 1.5 for b in G.B_GRID}
+_SIG = RISE / 19                                                   # mixed: sigma per b plus a step beta = 5.5 sigma at each boundary -> s = 1/2 and the rise 8 -> 16 is RISE
+MIXED_PROFILE = {b: 1.2 + _SIG * (b - 8) + 5.5 * _SIG * ((b >= 12) + (b >= 16)) for b in G.B_GRID}
+
+
+def crafted(share=(0.9, 0.95, 0.85), by_boot=(0.9, 0.9), total=(1.0, 0.5, 1.5), c16=(1.0, 0.5, 1.5)):
+    """A grid_intervals-shaped dict for the label rule alone: share = (point, lo, hi), total / 16-8 = (point, lo, hi)."""
+    mk = lambda t: {"point": t[0], "lo": t[1], "hi": t[2], "by_boot": [t[0], t[0]]}  # noqa: E731
+    return {"n_boots": 2, "inc": {"total": mk(total), "16-8": mk(c16)}, "share": {"point": share[0], "lo": share[1], "hi": share[2], "by_boot": list(by_boot), "n_draws": 1000}}
 
 
 class GridLabelTest(unittest.TestCase):
@@ -325,87 +334,94 @@ class GridLabelTest(unittest.TestCase):
         gi = A.grid_intervals(cells, self.pred, B=600)
         return gi, A.grid_label(gi)
 
-    def test_background_count_side(self):
-        gi, lab = self.gl([BG_PROFILE] * 2, sd=0.25)
+    def test_background_count_side_linear_in_b(self):
+        gi, lab = self.gl([BG_PROFILE] * 2, sd=0.1)
         self.assertEqual(lab["label"], A.LABEL_BG, lab)
-        self.assertGreaterEqual(lab["share_within"], 2 / 3)
-        with mock.patch.object(G, "SHARE_MIN", 0.99):                              # mutation: a stricter share -> no verdict
+        self.assertAlmostEqual(gi["share"]["point"], 2 / 15, delta=0.05)
+        self.assertLessEqual(gi["share"]["hi"], 1 / 3)
+        with mock.patch.object(A, "SHARE_LO", 0.05):                                   # mutation: a lower 1/3 line -> the same interval is no longer wholly below it
             self.assertEqual(A.grid_label(gi)["label"], A.LABEL_UNRESOLVED)
 
-    def test_graph_size_side(self):
-        gi, lab = self.gl([GRAPH_PROFILE] * 2, sd=0.12)
+    def test_graph_size_side_steps_at_the_boundaries(self):
+        gi, lab = self.gl([GRAPH_PROFILE] * 2, sd=0.1)
         self.assertEqual(lab["label"], A.LABEL_GRAPH, lab)
-        self.assertGreaterEqual(lab["share_boundary"], 2 / 3)
-        with mock.patch.object(G, "SHARE_MIN", 0.99):
+        self.assertAlmostEqual(gi["share"]["point"], 1.0, delta=0.25)
+        with mock.patch.object(A, "SHARE_HI", 1.5):                                    # mutation: an unreachable 2/3 line
             self.assertEqual(A.grid_label(gi)["label"], A.LABEL_UNRESOLVED)
+
+    def test_half_and_half_gets_no_label(self):
+        gi, lab = self.gl([MIXED_PROFILE] * 2, sd=0.1)
+        self.assertAlmostEqual(gi["share"]["point"], 0.5, delta=0.08)
+        self.assertEqual(lab["label"], A.LABEL_UNRESOLVED, lab)
+        with mock.patch.object(A, "SHARE_LO", gi["share"]["hi"] + 0.01):                                   # mutation: a 1/3 line moved above the true share -> a (wrong) background-count label
+            self.assertEqual(A.grid_label(gi)["label"], A.LABEL_BG)
+        with mock.patch.object(A, "SHARE_HI", gi["share"]["lo"] - 0.01):                                    # ... a 2/3 line moved below it -> a (wrong) graph label
+            self.assertEqual(A.grid_label(gi)["label"], A.LABEL_GRAPH)
 
     def test_the_two_sides_are_not_interchangeable(self):
-        _, bg = self.gl([BG_PROFILE] * 2, sd=0.25)
-        _, gr = self.gl([GRAPH_PROFILE] * 2, sd=0.12)
-        self.assertNotEqual(bg["label"], gr["label"])
+        self.assertNotEqual(self.gl([BG_PROFILE] * 2, sd=0.1)[1]["label"], self.gl([GRAPH_PROFILE] * 2, sd=0.1)[1]["label"])
 
     def test_not_reproduced(self):
         gi, lab = self.gl([FLAT_PROFILE] * 2, sd=0.15)
         self.assertEqual(lab["label"], A.LABEL_NOT_REPRODUCED, lab)
-        shifted = [{b: 1.5 + 0.1 * i for i, b in enumerate(G.B_GRID)}] * 2           # a clear rise instead -> the label goes away
-        self.assertNotEqual(self.gl(shifted, sd=0.15)[1]["label"], A.LABEL_NOT_REPRODUCED)
+        rising = [{b: 1.5 + 0.1 * i for i, b in enumerate(G.B_GRID)}] * 2
+        self.assertNotEqual(self.gl(rising, sd=0.15)[1]["label"], A.LABEL_NOT_REPRODUCED)
 
-    def test_unresolved_when_the_total_change_is_not_resolved_CHOICE6(self):
-        prof = {8: 1.2, 11: 1.9, 12: 1.9, 15: 2.6, 16: 2.6, 23: 2.0}                    # up to b = 16, then down: the total is positive but its interval contains 0
-        gi, lab = self.gl([prof] * 2, sd=0.01, sd_b={23: 2.0})
-        self.assertGreater(gi["inc"]["total"]["point"], 0)
-        self.assertTrue(gi["inc"]["total"]["lo"] <= 0)
-        self.assertEqual(lab["label"], A.LABEL_UNRESOLVED, lab)
-        self.assertIn("total change", lab["reason"])
-        with mock.patch.object(A, "TOTAL_MUST_RESOLVE", False):                       # mutation: the 2/3 denominator is used although it is not resolved -> a verdict appears
-            self.assertEqual(A.grid_label(gi)["label"], A.LABEL_BG)
+    def test_total_change_must_be_resolved_CHOICE6(self):
+        gi = crafted(share=(0.9, 0.8, 0.95), total=(0.3, -0.1, 0.7))                  # T's interval contains 0 although s's interval is wholly >= 2/3
+        self.assertEqual(A.grid_label(gi)["label"], A.LABEL_UNRESOLVED)
+        self.assertIn("total change", A.grid_label(gi)["reason"])
+        with mock.patch.object(A, "TOTAL_MUST_RESOLVE", False):                        # mutation: the share is used although its denominator is not resolved
+            self.assertEqual(A.grid_label(gi)["label"], A.LABEL_GRAPH)
+        gi2 = crafted(share=(0.9, 0.8, 0.95), total=(-0.5, -0.9, -0.1))                # a resolved but NEGATIVE total
+        self.assertEqual(A.grid_label(gi2)["label"], A.LABEL_UNRESOLVED)
 
-    def test_opposite_boot_directions_block_the_verdict(self):
-        a = dict(BG_PROFILE)
-        b = dict(BG_PROFILE)
-        b.update({15: 2.25, 16: 2.3, 23: 3.3})                                           # boot b: the 12 -> 15 increment is +0.3 instead of +0.7 ... and 12->15 of boot a is large
-        a.update({12: 1.5, 15: 2.65, 16: 2.7, 23: 3.7})
-        b[12], b[15] = 1.95, 1.55                                                        # boot b: 12 -> 15 is NEGATIVE (-0.4), boot a: +1.15
-        rng = random.Random(7)
-        cells = {"b0": mk_cells(a, self.pred, rng, sd=0.01), "b1": mk_cells(b, self.pred, rng, sd=0.01)}
-        gi = A.grid_intervals(cells, self.pred, B=600)
-        inc = gi["inc"]["12->15"]
-        self.assertTrue(inc["lo"] > 0 and min(inc["by_boot"]) < 0, inc)                  # the CI excludes 0 although one boot goes the other way
+    def test_boots_on_opposite_sides_block_the_label_CHOICE11(self):
+        gi = crafted(share=(0.8, 0.7, 0.9), by_boot=(0.95, 0.2))
         lab = A.grid_label(gi)
         self.assertEqual(lab["label"], A.LABEL_UNRESOLVED)
-        self.assertIn("different ways", lab["reason"])
-        with mock.patch.object(A, "CONFLICT_BLOCKS", False):                             # mutation: ignoring the boot directions changes the reason / label
-            self.assertNotIn("different ways", A.grid_label(gi).get("reason", ""))
+        self.assertIn("opposite sides", lab["reason"])
+        with mock.patch.object(A, "CONFLICT_BLOCKS", False):                            # mutation: the interval alone decides
+            self.assertEqual(A.grid_label(gi)["label"], A.LABEL_GRAPH)
+        self.assertEqual(A.grid_label(crafted(share=(0.8, 0.7, 0.9), by_boot=(0.95, 0.5)))["label"], A.LABEL_GRAPH)      # boots 0.95 and 0.5: not opposite
+        self.assertEqual(A.grid_label(crafted(share=(0.8, 0.7, 0.9), by_boot=(0.95, None)))["label"], A.LABEL_UNRESOLVED)  # a boot with no positive total
 
-    def test_zero_clause_must_exclude_a_share_sized_change_CHOICE7(self):
-        gi, lab = self.gl([BG_PROFILE] * 2, sd=0.25, sd_b={11: 0.9, 12: 0.9, 15: 0.9, 16: 0.9})               # boundary 11 -> 12 contains 0 but is too wide
-        b = gi["inc"]["11->12"]
-        self.assertTrue(b["lo"] <= 0 <= b["hi"])
-        lim = (1 - G.SHARE_MIN) * gi["inc"]["total"]["point"] / 2
-        self.assertTrue(b["hi"] > lim or b["lo"] < -lim, (b, lim))
-        self.assertEqual(lab["label"], A.LABEL_UNRESOLVED, lab)
-        with mock.patch.object(A, "ZERO_CLAUSE_NARROW", False):                           # mutation: plain "contains 0" -> the verdict appears
-            self.assertEqual(A.grid_label(gi)["label"], A.LABEL_BG)
+    def test_interval_must_lie_wholly_on_one_side(self):
+        self.assertEqual(A.grid_label(crafted(share=(0.7, 0.6, 0.8)))["label"], A.LABEL_UNRESOLVED)     # point above 2/3 but the interval reaches below it
+        self.assertEqual(A.grid_label(crafted(share=(0.3, 0.2, 0.4), by_boot=(0.3, 0.3)))["label"], A.LABEL_UNRESOLVED)
+        self.assertEqual(A.grid_label(crafted(share=(0.2, 0.1, 0.3), by_boot=(0.2, 0.2)))["label"], A.LABEL_BG)
+        self.assertEqual(A.grid_label(crafted(share=(0.9, 0.7, 1.0)))["label"], A.LABEL_GRAPH)
+
+    def test_not_reproduced_precedes_the_share(self):
+        gi = crafted(c16=(0.1, -0.2, 0.4))
+        self.assertEqual(A.grid_label(gi)["label"], A.LABEL_NOT_REPRODUCED)
 
     def test_fewer_than_two_complete_boots(self):
         rng = random.Random(1)
         cells = {"b0": mk_cells(BG_PROFILE, self.pred, rng), "b1": mk_cells(BG_PROFILE, self.pred, rng)}
-        cells["b1"][(12, 32768)] = cells["b1"][(12, 32768)][:2]                              # < MIN_EVENTS_CELL valid events
+        cells["b1"][(12, 32768)] = cells["b1"][(12, 32768)][:2]
         gi = A.grid_intervals(cells, self.pred, B=200)
         self.assertEqual(gi["n_boots"], 1)
         self.assertEqual(gi["incomplete_boots"], ["b1"])
         self.assertEqual(A.grid_label(gi)["label"], A.LABEL_UNRESOLVED)
-        with mock.patch.object(G, "MIN_EVENTS_CELL", 1):                                   # mutation: a thinner cell is accepted
+        with mock.patch.object(G, "MIN_EVENTS_CELL", 1):
             self.assertEqual(A.grid_intervals(cells, self.pred, B=200)["n_boots"], 2)
 
-    def test_increments_and_names(self):
+    def test_increments_boundary_and_names(self):
         m = {8: 1.0, 11: 2.0, 12: 3.0, 15: 4.0, 16: 5.0, 23: 6.0}
         inc = A.increments(m)
         self.assertEqual([inc[k] for k in A.INC_NAMES], [1.0] * 5)
-        self.assertEqual((inc["total"], inc["16-8"]), (5.0, 4.0))
-        self.assertEqual([A.INC_KIND[k] for k in A.INC_NAMES], ["within", "boundary", "within", "boundary", "within"])
+        self.assertEqual((inc["total"], inc["16-8"], inc["boundary"]), (5.0, 4.0, 2.0))
+        m2 = {8: 1.0, 11: 1.0, 12: 2.0, 15: 2.0, 16: 3.0, 23: 3.0}                  # boundary-only: B = T
+        self.assertEqual(A.increments(m2)["boundary"], A.increments(m2)["total"])
         for (a, b), k in zip(G.WITHIN_GRAPH + G.BOUNDARY, ("8->11", "12->15", "16->23", "11->12", "15->16")):
             self.assertEqual(f"{a}->{b}", k)
+
+    def test_share_is_computed_inside_one_resample(self):
+        gi, _ = self.gl([GRAPH_PROFILE] * 2, sd=0.1)
+        self.assertGreater(gi["share"]["n_draws"], 500)
+        self.assertLessEqual(gi["share"]["lo"], gi["share"]["point"] + 1e-9)
+        self.assertGreaterEqual(gi["share"]["hi"], gi["share"]["point"] - 1e-9)
 
     def test_mult_divides_by_the_formula_value(self):
         rng = random.Random(3)
@@ -413,7 +429,7 @@ class GridLabelTest(unittest.TestCase):
         m = A.mult_by_boot(c, self.pred)
         for b in G.B_GRID:
             self.assertAlmostEqual(m[b], 2.0, places=6)
-        self.assertAlmostEqual(A.mult_by_boot(c, 2 * self.pred)[8], 1.0, places=6)           # mutation: a different denominator changes the multiple
+        self.assertAlmostEqual(A.mult_by_boot(c, 2 * self.pred)[8], 1.0, places=6)
 
 
 # =============================================================== stall filter ========================================================================
@@ -538,6 +554,7 @@ class EndToEndGridTest(unittest.TestCase):
         cls.bg = A.analyze(grid_raw(cls.tmp, BG_PROFILE, "bg"))
         cls.gr = A.analyze(grid_raw(cls.tmp, GRAPH_PROFILE, "gr"))
         cls.fl = A.analyze(grid_raw(cls.tmp, FLAT_PROFILE, "fl"))
+        cls.mx = A.analyze(grid_raw(cls.tmp, MIXED_PROFILE, "mx"))
 
     def test_background_count_profile(self):
         self.assertEqual(self.bg["labels"]["GRID|a31"], A.LABEL_BG)
@@ -548,6 +565,9 @@ class EndToEndGridTest(unittest.TestCase):
 
     def test_graph_profile(self):
         self.assertEqual(self.gr["labels"]["GRID|a31"], A.LABEL_GRAPH)
+
+    def test_half_and_half_profile(self):
+        self.assertEqual(self.mx["labels"]["GRID|a31"], A.LABEL_UNRESOLVED)
 
     def test_flat_profile(self):
         self.assertEqual(self.fl["labels"]["GRID|a31"], A.LABEL_NOT_REPRODUCED)

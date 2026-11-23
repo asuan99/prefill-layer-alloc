@@ -1,45 +1,59 @@
-GRID: a31, bootstrap B=300, 60 simulations per row; pred diff = 1.79 ms
-  rows: truth x event sd x (boots, events per cell) x rule variant; 'registered' = CHOICE-7 on (zero clause must exclude a share-sized change), 'literal' = design text only (contains 0)
-  background-count driven (linear in sd 0.15 boots 2 K  5 registered -> 가르지 못함 57/60, 배경 건수 쪽 3/60
-  background-count driven (linear in sd 0.15 boots 2 K  5 literal    -> 가르지 못함 57/60, 배경 건수 쪽 3/60
-  background-count driven (linear in sd 0.15 boots 2 K 10 registered -> 가르지 못함 60/60
-  background-count driven (linear in sd 0.15 boots 2 K 10 literal    -> 가르지 못함 60/60
-  background-count driven (linear in sd 0.15 boots 4 K  5 registered -> 가르지 못함 60/60
-  background-count driven (linear in sd 0.15 boots 4 K  5 literal    -> 가르지 못함 60/60
-  background-count driven (linear in sd 0.30 boots 2 K  5 registered -> 가르지 못함 47/60, 배경 건수 쪽 13/60
-  background-count driven (linear in sd 0.30 boots 2 K  5 literal    -> 가르지 못함 34/60, 배경 건수 쪽 26/60
-  background-count driven (linear in sd 0.30 boots 2 K 10 registered -> 가르지 못함 35/60, 배경 건수 쪽 25/60
-  background-count driven (linear in sd 0.30 boots 2 K 10 literal    -> 가르지 못함 35/60, 배경 건수 쪽 25/60
-  background-count driven (linear in sd 0.30 boots 4 K  5 registered -> 가르지 못함 42/60, 배경 건수 쪽 18/60
-  background-count driven (linear in sd 0.30 boots 4 K  5 literal    -> 가르지 못함 42/60, 배경 건수 쪽 18/60
-  graph-size driven (steps +0.5 at 1 sd 0.15 boots 2 K  5 registered -> 가르지 못함 59/60, graph 크기 쪽 1/60
-  graph-size driven (steps +0.5 at 1 sd 0.15 boots 2 K  5 literal    -> graph 크기 쪽 40/60, 가르지 못함 20/60
-  graph-size driven (steps +0.5 at 1 sd 0.15 boots 2 K 10 registered -> 가르지 못함 42/60, graph 크기 쪽 18/60
-  graph-size driven (steps +0.5 at 1 sd 0.15 boots 2 K 10 literal    -> graph 크기 쪽 46/60, 가르지 못함 14/60
-  graph-size driven (steps +0.5 at 1 sd 0.15 boots 4 K  5 registered -> 가르지 못함 33/60, graph 크기 쪽 27/60
-  graph-size driven (steps +0.5 at 1 sd 0.15 boots 4 K  5 literal    -> graph 크기 쪽 44/60, 가르지 못함 16/60
-  graph-size driven (steps +0.5 at 1 sd 0.30 boots 2 K  5 registered -> 가르지 못함 60/60
-  graph-size driven (steps +0.5 at 1 sd 0.30 boots 2 K  5 literal    -> graph 크기 쪽 44/60, 가르지 못함 16/60
-  graph-size driven (steps +0.5 at 1 sd 0.30 boots 2 K 10 registered -> 가르지 못함 60/60
-  graph-size driven (steps +0.5 at 1 sd 0.30 boots 2 K 10 literal    -> graph 크기 쪽 41/60, 가르지 못함 19/60
-  graph-size driven (steps +0.5 at 1 sd 0.30 boots 4 K  5 registered -> 가르지 못함 60/60
-  graph-size driven (steps +0.5 at 1 sd 0.30 boots 4 K  5 literal    -> graph 크기 쪽 42/60, 가르지 못함 18/60
-  no change with b (m = 1.7)         sd 0.15 boots 2 K  5 registered -> 재현 안 됨 52/60, 가르지 못함 8/60
-  no change with b (m = 1.7)         sd 0.15 boots 2 K  5 literal    -> 재현 안 됨 52/60, 가르지 못함 8/60
-  no change with b (m = 1.7)         sd 0.15 boots 2 K 10 registered -> 재현 안 됨 57/60, 가르지 못함 3/60
-  no change with b (m = 1.7)         sd 0.15 boots 2 K 10 literal    -> 재현 안 됨 57/60, 가르지 못함 3/60
-  no change with b (m = 1.7)         sd 0.15 boots 4 K  5 registered -> 재현 안 됨 55/60, 가르지 못함 5/60
-  no change with b (m = 1.7)         sd 0.15 boots 4 K  5 literal    -> 재현 안 됨 55/60, 가르지 못함 5/60
-  no change with b (m = 1.7)         sd 0.30 boots 2 K  5 registered -> 재현 안 됨 58/60, 가르지 못함 2/60
-  no change with b (m = 1.7)         sd 0.30 boots 2 K  5 literal    -> 재현 안 됨 58/60, 가르지 못함 2/60
-  no change with b (m = 1.7)         sd 0.30 boots 2 K 10 registered -> 재현 안 됨 55/60, 가르지 못함 5/60
-  no change with b (m = 1.7)         sd 0.30 boots 2 K 10 literal    -> 재현 안 됨 55/60, 가르지 못함 5/60
-  no change with b (m = 1.7)         sd 0.30 boots 4 K  5 registered -> 재현 안 됨 57/60, 가르지 못함 3/60
-  no change with b (m = 1.7)         sd 0.30 boots 4 K  5 literal    -> 재현 안 됨 57/60, 가르지 못함 3/60
+GRID (rev0.1 rule: boundary share s = B/T, whole 95%% interval >= 2/3 -> graph, <= 1/3 -> background count; T must be > 0 with interval excluding 0; a31)
+  200 simulations per row, bootstrap B=300.  event sd (4k, 32k) = measured (0.022, 0.194) ms, and twice that; boot-to-boot sd of a cell mean was 0.010 ms (not simulated).
+  columns: correct = the label that names the truth (flat: 재현 안 됨); wrong = an attribution label (graph/background) the truth does not carry (half-and-half: any attribution label;
+           flat: any attribution label); miss = 가르지 못함, or 재현 안 됨 when the truth is not flat.  counts out of 200.
+  full measured sd      truth linear in b (s=2/15)         boots 2 K  5: correct 200  wrong   0  miss   0   (배경 건수 쪽 200)
+  full measured sd      truth linear in b (s=2/15)         boots 2 K 10: correct 200  wrong   0  miss   0   (배경 건수 쪽 200)
+  full measured sd      truth linear in b (s=2/15)         boots 4 K  5: correct 200  wrong   0  miss   0   (배경 건수 쪽 200)
+  full measured sd      truth boundary steps only (s=1)    boots 2 K  5: correct 199  wrong   0  miss   1   (graph 크기 쪽 199, 가르지 못함 1)
+  full measured sd      truth boundary steps only (s=1)    boots 2 K 10: correct 200  wrong   0  miss   0   (graph 크기 쪽 200)
+  full measured sd      truth boundary steps only (s=1)    boots 4 K  5: correct 200  wrong   0  miss   0   (graph 크기 쪽 200)
+  full measured sd      truth flat                         boots 2 K  5: correct 184  wrong   0  miss  16   (가르지 못함 16, 재현 안 됨 184)
+  full measured sd      truth flat                         boots 2 K 10: correct 187  wrong   0  miss  13   (가르지 못함 13, 재현 안 됨 187)
+  full measured sd      truth flat                         boots 4 K  5: correct 181  wrong   0  miss  19   (가르지 못함 19, 재현 안 됨 181)
+  full measured sd      truth half and half (s=1/2)        boots 2 K  5: correct   0  wrong   0  miss 200   (가르지 못함 200)
+  full measured sd      truth half and half (s=1/2)        boots 2 K 10: correct   0  wrong   0  miss 200   (가르지 못함 200)
+  full measured sd      truth half and half (s=1/2)        boots 4 K  5: correct   0  wrong   0  miss 200   (가르지 못함 200)
+  full 2 x measured sd  truth linear in b (s=2/15)         boots 2 K  5: correct 164  wrong   0  miss  36   (가르지 못함 36, 배경 건수 쪽 164)
+  full 2 x measured sd  truth linear in b (s=2/15)         boots 2 K 10: correct 196  wrong   0  miss   4   (가르지 못함 4, 배경 건수 쪽 196)
+  full 2 x measured sd  truth linear in b (s=2/15)         boots 4 K  5: correct 194  wrong   0  miss   6   (가르지 못함 6, 배경 건수 쪽 194)
+  full 2 x measured sd  truth boundary steps only (s=1)    boots 2 K  5: correct 143  wrong   0  miss  57   (graph 크기 쪽 143, 가르지 못함 57)
+  full 2 x measured sd  truth boundary steps only (s=1)    boots 2 K 10: correct 178  wrong   0  miss  22   (graph 크기 쪽 178, 가르지 못함 22)
+  full 2 x measured sd  truth boundary steps only (s=1)    boots 4 K  5: correct 176  wrong   0  miss  24   (graph 크기 쪽 176, 가르지 못함 24)
+  full 2 x measured sd  truth flat                         boots 2 K  5: correct 175  wrong   0  miss  25   (가르지 못함 25, 재현 안 됨 175)
+  full 2 x measured sd  truth flat                         boots 2 K 10: correct 189  wrong   0  miss  11   (가르지 못함 11, 재현 안 됨 189)
+  full 2 x measured sd  truth flat                         boots 4 K  5: correct 178  wrong   0  miss  22   (가르지 못함 22, 재현 안 됨 178)
+  full 2 x measured sd  truth half and half (s=1/2)        boots 2 K  5: correct   0  wrong   0  miss 200   (가르지 못함 200)
+  full 2 x measured sd  truth half and half (s=1/2)        boots 2 K 10: correct   0  wrong   0  miss 200   (가르지 못함 200)
+  full 2 x measured sd  truth half and half (s=1/2)        boots 4 K  5: correct   0  wrong   0  miss 200   (가르지 못함 200)
+  half measured sd      truth linear in b (s=2/15)         boots 2 K  5: correct 164  wrong   0  miss  36   (가르지 못함 36, 배경 건수 쪽 164)
+  half measured sd      truth linear in b (s=2/15)         boots 2 K 10: correct 199  wrong   0  miss   1   (가르지 못함 1, 배경 건수 쪽 199)
+  half measured sd      truth linear in b (s=2/15)         boots 4 K  5: correct 194  wrong   0  miss   6   (가르지 못함 6, 배경 건수 쪽 194)
+  half measured sd      truth boundary steps only (s=1)    boots 2 K  5: correct 140  wrong   0  miss  60   (graph 크기 쪽 140, 가르지 못함 60)
+  half measured sd      truth boundary steps only (s=1)    boots 2 K 10: correct 173  wrong   0  miss  27   (graph 크기 쪽 173, 가르지 못함 27)
+  half measured sd      truth boundary steps only (s=1)    boots 4 K  5: correct 186  wrong   0  miss  14   (graph 크기 쪽 186, 가르지 못함 14)
+  half measured sd      truth flat                         boots 2 K  5: correct 178  wrong   0  miss  22   (가르지 못함 22, 재현 안 됨 178)
+  half measured sd      truth flat                         boots 2 K 10: correct 184  wrong   0  miss  16   (가르지 못함 16, 재현 안 됨 184)
+  half measured sd      truth flat                         boots 4 K  5: correct 186  wrong   0  miss  14   (가르지 못함 14, 재현 안 됨 186)
+  half measured sd      truth half and half (s=1/2)        boots 2 K  5: correct   0  wrong   0  miss 200   (가르지 못함 200)
+  half measured sd      truth half and half (s=1/2)        boots 2 K 10: correct   0  wrong   0  miss 200   (가르지 못함 200)
+  half measured sd      truth half and half (s=1/2)        boots 4 K  5: correct   0  wrong   0  miss 200   (가르지 못함 200)
+  half 2 x measured sd  truth linear in b (s=2/15)         boots 2 K  5: correct  81  wrong   0  miss 119   (가르지 못함 119, 배경 건수 쪽 81)
+  half 2 x measured sd  truth linear in b (s=2/15)         boots 2 K 10: correct 123  wrong   0  miss  77   (가르지 못함 77, 배경 건수 쪽 123)
+  half 2 x measured sd  truth linear in b (s=2/15)         boots 4 K  5: correct 115  wrong   0  miss  85   (가르지 못함 85, 배경 건수 쪽 115)
+  half 2 x measured sd  truth boundary steps only (s=1)    boots 2 K  5: correct  56  wrong   0  miss 144   (graph 크기 쪽 56, 가르지 못함 144)
+  half 2 x measured sd  truth boundary steps only (s=1)    boots 2 K 10: correct  77  wrong   0  miss 123   (graph 크기 쪽 77, 가르지 못함 123)
+  half 2 x measured sd  truth boundary steps only (s=1)    boots 4 K  5: correct  78  wrong   0  miss 122   (graph 크기 쪽 78, 가르지 못함 122)
+  half 2 x measured sd  truth flat                         boots 2 K  5: correct 183  wrong   0  miss  17   (가르지 못함 17, 재현 안 됨 183)
+  half 2 x measured sd  truth flat                         boots 2 K 10: correct 189  wrong   0  miss  11   (가르지 못함 11, 재현 안 됨 189)
+  half 2 x measured sd  truth flat                         boots 4 K  5: correct 173  wrong   0  miss  27   (가르지 못함 27, 재현 안 됨 173)
+  half 2 x measured sd  truth half and half (s=1/2)        boots 2 K  5: correct   0  wrong   4  miss 196   (graph 크기 쪽 1, 가르지 못함 196, 배경 건수 쪽 3)
+  half 2 x measured sd  truth half and half (s=1/2)        boots 2 K 10: correct   0  wrong   0  miss 200   (가르지 못함 200)
+  half 2 x measured sd  truth half and half (s=1/2)        boots 4 K  5: correct   0  wrong   0  miss 200   (가르지 못함 200)
 
-MM: 3 boots per mode, 80 prompts, fragile fraction f (each boot takes one of two outputs with prob 1/2); 60 simulations
-  truth: same fragility 0.20 / 0.20               -> 전달 없이도 생김 33/60, 전달 없이도 생김 + 같은 크기 27/60
-  truth: same fragility 0.10 / 0.10               -> 전달 없이도 생김 + 같은 크기 33/60, 전달 없이도 생김 27/60
-  truth: disaggregated doubled 0.20 / 0.40        -> 전달 없이도 생김 58/60, 전달 없이도 생김 + 같은 크기 2/60
-  truth: unified none, disaggregated 0.20         -> 분리 모드에서만 57/60, 가르지 못함 3/60
-  truth: unified none, disaggregated 0.05         -> 가르지 못함 54/60, 분리 모드에서만 6/60
+MM: 3 boots per mode, 80 prompts, fragile fraction f (each boot takes one of two outputs with prob 1/2); 200 simulations
+  truth: same fragility 0.20 / 0.20               -> 전달 없이도 생김 101/200, 전달 없이도 생김 + 같은 크기 99/200
+  truth: same fragility 0.10 / 0.10               -> 전달 없이도 생김 + 같은 크기 118/200, 전달 없이도 생김 82/200
+  truth: disaggregated doubled 0.20 / 0.40        -> 전달 없이도 생김 190/200, 전달 없이도 생김 + 같은 크기 10/200
+  truth: unified none, disaggregated 0.20         -> 분리 모드에서만 194/200, 가르지 못함 6/200
+  truth: unified none, disaggregated 0.05         -> 가르지 못함 185/200, 분리 모드에서만 15/200

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Pre-registration power calculation of the xfer-grid analyzer rules (CPU simulation, NOT a measurement; assumptions are printed with the output).  Not part of the harness digest.
-  GRID: a31, 2 boots x 5 events per (b, length) cell; truth = background-count driven (linear in b) or graph-size driven (steps at the two boundaries); event-to-event sd of the
+  GRID (rev0.1 rule): see grid().
         per-event step increase swept (ms).  Output: label frequencies of xg_analyze.grid_label (server-log value).
   MM:   3 boots per mode, 80 prompts; a fraction `f` of the prompts is fragile (each boot picks one of two outputs with prob 1/2), the rest is stable.
         Output: label frequencies of xg_analyze.mm_labels (rep-1 pair sums; the close-call input is not simulated: its decision rules are tested on constructed inputs).
 Run: python3 power_sim.py > power_sim_output.txt"""
 import collections
+import zlib
 import os
 import random
 import sys
@@ -17,39 +18,57 @@ import xg_analyze as A  # noqa: E402
 import xg_spec as G  # noqa: E402
 
 PRED = G.pred_diff_ms("a31")
-N_SIM, B = 60, 300
+N_SIM, B = 200, 300
+# measured in the earlier Job (measure_sd.py / measure_sd_output.txt): a31 NVLink client-chunk join_extra_ms, event sd inside one (boot, b, length) cell
+SD_MEAS = {"a31": (0.022, 0.194), "nano": (0.017, 0.044)}      # (4k, 32k) ms
+RISE = 1.02                                                    # a31 32k - 4k step difference 2.17 -> 3.99 ms from b = 8 to 16, in units of the formula value (1.79 ms)
+SIG = 1.0 / 19
 
 
-def cells(m, sd_ms, rng, e4=0.4, k=5):
+def truths(rise):
+    lin = {b: 1.2 + (rise / 8) * (b - 8) for b in G.B_GRID}
+    bnd = {8: 1.2, 11: 1.2, 12: 1.2 + rise / 2, 15: 1.2 + rise / 2, 16: 1.2 + rise, 23: 1.2 + rise}
+    mix = {b: 1.2 + rise * SIG * ((b - 8) + 5.5 * ((b >= 12) + (b >= 16))) for b in G.B_GRID}
+    flat = {b: 1.2 for b in G.B_GRID}
+    return {"linear in b (s=2/15)": (lin, A.LABEL_BG), "boundary steps only (s=1)": (bnd, A.LABEL_GRAPH), "flat": (flat, A.LABEL_NOT_REPRODUCED), "half and half (s=1/2)": (mix, None)}
+
+
+def cells(m, sd4, sd32, rng, e4=0.4, k=5):
     out = {}
     for b in G.B_GRID:
-        out[(b, 4096)] = [e4 + rng.gauss(0, sd_ms) for _ in range(k)]
-        out[(b, 32768)] = [e4 + PRED * m[b] + rng.gauss(0, sd_ms) for _ in range(k)]
+        out[(b, 4096)] = [e4 + rng.gauss(0, sd4) for _ in range(k)]
+        out[(b, 32768)] = [e4 + PRED * m[b] + rng.gauss(0, sd32) for _ in range(k)]
     return out
 
 
-PROFILES = {
-    "background-count driven (linear in b, m(8)=1.2 -> m(16)=2.2)": {b: 1.2 + 0.125 * (b - 8) for b in G.B_GRID},
-    "graph-size driven (steps +0.5 at 11->12 and 15->16)": {8: 1.2, 11: 1.2, 12: 1.7, 15: 1.7, 16: 2.2, 23: 2.2},
-    "no change with b (m = 1.7)": {b: 1.7 for b in G.B_GRID},
-}
+RESULTS = []
 
 
 def grid():
-    print("GRID: a31, bootstrap B=%d, %d simulations per row; pred diff = %.2f ms" % (B, N_SIM, PRED))
-    print("  rows: truth x event sd x (boots, events per cell) x rule variant; 'registered' = CHOICE-7 on (zero clause must exclude a share-sized change), 'literal' = design text only (contains 0)")
-    for name, m in PROFILES.items():
-        for sd in (0.15, 0.30):
-            for nb, k in ((2, 5), (2, 10), (4, 5)):
-                for variant in ("registered", "literal"):
+    print("GRID (rev0.1 rule: boundary share s = B/T, whole 95%% interval >= 2/3 -> graph, <= 1/3 -> background count; T must be > 0 with interval excluding 0; a31)")
+    print("  %d simulations per row, bootstrap B=%d.  event sd (4k, 32k) = measured (%.3f, %.3f) ms, and twice that; boot-to-boot sd of a cell mean was 0.010 ms (not simulated)." % ((N_SIM, B) + SD_MEAS["a31"]))
+    print("  columns: correct = the label that names the truth (flat: 재현 안 됨); wrong = an attribution label (graph/background) the truth does not carry (half-and-half: any attribution label;")
+    print("           flat: any attribution label); miss = 가르지 못함, or 재현 안 됨 when the truth is not flat.  counts out of %d." % N_SIM)
+    for size_name, rise in (("full (rise 8->16 = %.2f x formula)" % RISE, RISE), ("half (rise %.2f)" % (RISE / 2), RISE / 2)):
+        for sdk, mult in (("measured sd", 1.0), ("2 x measured sd", 2.0)):
+            for tname, (m, right) in truths(rise).items():
+                for nb, k in ((2, 5), (2, 10), (4, 5)):
                     c = collections.Counter()
-                    A.ZERO_CLAUSE_NARROW = variant == "registered"
+                    sd4, sd32 = SD_MEAS["a31"][0] * mult, SD_MEAS["a31"][1] * mult
                     for s_ in range(N_SIM):
-                        rng = random.Random(1000 * s_ + int(sd * 100) + 7 * nb + k)
-                        gi = A.grid_intervals({f"b{i}": cells(m, sd, rng, k=k) for i in range(nb)}, PRED, seed=s_, B=B)
-                        c[A.grid_label(gi)["label"]] += 1
-                    A.ZERO_CLAUSE_NARROW = True
-                    print(f"  {name[:34]:34s} sd {sd:.2f} boots {nb} K {k:2d} {variant:10s} -> " + ", ".join(f"{kk} {v}/{N_SIM}" for kk, v in c.most_common()))
+                        rng = random.Random(zlib.crc32(repr((tname, nb, k, mult, rise, s_)).encode()))
+                        gi = A.grid_intervals({f"b{i}": cells(m, sd4, sd32, rng, k=k) for i in range(nb)}, PRED, seed=s_, B=B)
+                        lab = A.grid_label(gi)["label"]
+                        attr = lab in (A.LABEL_BG, A.LABEL_GRAPH)
+                        if lab == right:
+                            c["correct"] += 1
+                        elif attr:
+                            c["wrong"] += 1
+                        else:
+                            c["miss"] += 1
+                        c["L:" + lab] += 1
+                    RESULTS.append((size_name, sdk, tname, nb, k, c))
+                    print(f"  {size_name[:4]:4s} {sdk:16s} truth {tname:28s} boots {nb} K {k:2d}: correct {c['correct']:3d}  wrong {c['wrong']:3d}  miss {c['miss']:3d}   (" + ", ".join(f"{kk[2:]} {v}" for kk, v in sorted(c.items()) if kk.startswith("L:")) + ")")
 
 
 def mm_case(f_u, f_d, rng, n=80, boots=3):
