@@ -122,12 +122,12 @@ class FakeServer:
     """Process stand-in.  Writes the boot log, appends `late` text to its log when alive() has been called `late_after` times (a session-death line appearing mid-run),
     and reports death after `die_after` alive() calls."""
 
-    def __init__(self, name, log_path, graph=True, late=None, late_after=None, die_after=None):
+    def __init__(self, name, log_path, graph=True, late=None, late_after=None, die_after=None, graph_line=None, extra_log=""):
         self.name, self.log_path, self._calls = name, Path(log_path), 0
         self.late, self.late_after, self.die_after = late, late_after, die_after
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self.log_path.write_text("max_total_num_tokens=1964172, chunked_prefill_size=-1, max_running_requests=64, context_len=66560, available_gpu_mem=22.7 GB\n"
-                                 "Mamba Cache is allocated. max_mamba_cache_size: 64, conv_state size: 0.1GB\n" + (GRAPH_LINE if graph and name != "prefill" else "") + XS.READY_MARK + "\n")
+                                 "Mamba Cache is allocated. max_mamba_cache_size: 64, conv_state size: 0.1GB\n" + (((graph_line or GRAPH_LINE)) if graph and name != "prefill" else "") + extra_log + XS.READY_MARK + "\n")
 
     def alive(self):
         self._calls += 1
@@ -358,6 +358,31 @@ class SessionDeathTest(Base):
         r = R.run_boot_attempt(self.ctx, dict(self.disagg, program=self.program()), Path(self.tmp.name) / "b", 0)
         self.assertEqual(r["status"], "BOOT_INVALID")
         self.assertIn("12/16/24", r["reason"])
+
+    def test_an_extra_graph_size_in_the_window_invalidates_the_boot(self):
+        line = "[2026-11-23 07:11:56.440] Capture cuda graph bs [1, 2, 4, 8, 12, 16, 20, 24, 32, 64]\n"
+        self.ctx.spawn = self.spawn_factory(decode={"graph_line": line})
+        self.ctx.run_cmd = lambda argv, timeout=60: (0, "")
+        r = R.run_boot_attempt(self.ctx, dict(self.disagg, program=self.program()), Path(self.tmp.name) / "b", 0)
+        self.assertEqual(r["status"], "BOOT_INVALID")
+
+    def decode_line(self, t):
+        return time.strftime("[%Y-%m-%d %H:%M:%S", time.gmtime(t)) + ".123] Decode batch [5], #running-req: 1, #full token: 7, cuda graph: True, gen throughput (token/s): 1.0\n"
+
+    def test_the_clock_pair_is_checked_at_the_first_warm_up(self):
+        self.ctx.run_cmd = lambda argv, timeout=60: (0, "")
+        prog = [{"kind": "conn_warm", "k": 0}, {"kind": "conn_warm", "k": 1}]
+        with mock.patch.object(XS, "CONN_WARM_LEN", 64):
+            self.ctx.spawn = self.spawn_factory(decode={"extra_log": self.decode_line(time.time())})
+            ok = R.run_boot_attempt(self.ctx, dict(self.disagg, program=prog), Path(self.tmp.name) / "c1", 0)
+            self.assertEqual(ok["status"], "OK", ok)
+            ev = [json.loads(x) for x in (Path(self.tmp.name) / "c1" / "events.jsonl").read_text().splitlines()]
+            self.assertLess(abs([e for e in ev if e["kind"] == "CLOCK_CHECK"][0]["offset_s"]), 20)
+            self.ctx.spawn = self.spawn_factory(decode={"extra_log": self.decode_line(time.time() + 9 * 3600)})       # a server stamping local time (KST) is 9 h off
+            bad = R.run_boot_attempt(self.ctx, dict(self.disagg, program=prog), Path(self.tmp.name) / "c2", 0)
+        self.assertEqual(bad["status"], "BOOT_INVALID")
+        self.assertIn("UTC", bad["reason"])
+        self.assertIsNone(R.clock_pair_offset(Path(self.tmp.name) / "none.log", time.time()))
 
     def test_mm_request_error_is_an_attempt_failure(self):
         self.ctx.spawn = self.spawn_factory()

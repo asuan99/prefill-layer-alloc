@@ -53,7 +53,8 @@ MM_GAP_S = L.S_GAP_S                                 # idle after every bundle (
 MM_REPS = (1, 2, 3)                                  # repetition 1, 2 plain; 3 with logprob; then SERIAL (one request at a time)
 MM_LP_REP = 3
 LP_TOP_UNIFIED, LP_TOP_PREFILL, LP_TOP_DECODE = 2, 0, 2   # top_logprobs_num: unified body; disaggregated prefill body (0: top-2 there kills the prefill tokenizer manager); decode body
-N_BOOTS = {"U": 3, "D": 3, "G": 2}
+GRID_BLOCKS = 2                                      # a31 grid boots = grid blocks (the plan-size knob; default 2).  Blocks 0, 1 pair an a31 G boot with a Nano D grid boot; further blocks are a31 G boots only
+N_BOOTS = {"U": 3, "D": 3, "G": GRID_BLOCKS}
 D_GRID_INDEX = (0, 2)                                # of the 3 D boots in time order: the first and the last continue into the grid section
 MM_STAGES = ("rep1", "rep2", "rep3_logprob", "serial")
 SHAPE_WARM = L.SHAPE_WARM                            # one discard burst 4 x 4096 (tag s4r0), as in the earlier Job
@@ -93,6 +94,11 @@ def graph_size(b: int) -> int:
     return L.graph_size(b)
 
 
+def graph_list_ok(captured) -> bool:
+    """The captured cuda-graph list must contain exactly {12, 16, 24} between 9 and 24 (the sizes the grid's post-join batches pad to)."""
+    return captured is not None and sorted(x for x in captured if 9 <= x <= 24) == [12, 16, 24]
+
+
 def groups_ok() -> bool:
     """The registered grouping must be true of the captured list: pairs inside WITHIN_GRAPH share the post-join graph, BOUNDARY pairs do not."""
     return (all(graph_size(a + 1) == graph_size(b + 1) for a, b in WITHIN_GRAPH)
@@ -128,11 +134,13 @@ def server_argv(role: str, model: str, variant_dir: str = "") -> list:
 def server_env(base: dict, path, cache_root: str) -> dict:
     env = XS.server_env(base, path, cache_root)
     env.update(LOG_ENV)
+    env["TZ"] = "UTC"                                  # log stamps are read as UTC (xg_analyze.parse_decode_steps); the runner also checks the clock pair at the first warm-up
     return env
 
 
 # ---- plan --------------------------------------------------------------------------------------------------------------------
-def make_program(rng: random.Random, model: str, kind: str, block, b_order) -> list:
+def make_program(rng: random.Random, model: str, kind: str, block, b_order, first_len=None, k_events=None) -> list:
+    k_events = K_EVENTS if k_events is None else k_events
     steps = [{"kind": "conn_warm", "k": i} for i in range(XS.N_CONN_WARM)]
     if kind in ("U", "D"):
         steps.append({"kind": "len_warm", "L": MM_L})
@@ -146,13 +154,21 @@ def make_program(rng: random.Random, model: str, kind: str, block, b_order) -> l
             if not (kind == "D" and Lw == MM_L):          # D already warmed 4096 in the MM section
                 steps.append({"kind": "len_warm", "L": Lw})
         for b in b_order:
-            blocks = [{"L": L_, "K": K_EVENTS} for L_ in rng.sample(list(R_LENGTHS), len(R_LENGTHS))]
+            L1 = first_len[b][block % 2]                  # M1 (audit r1): 4k and 32k ALTERNATE inside an epoch; which length comes first flips between blocks (per b)
+            L2 = [x for x in R_LENGTHS if x != L1][0]
+            blocks = [{"L": L_, "K": 1} for _ in range(k_events) for L_ in (L1, L2)]
             steps.append({"kind": "R_phase", "b": b, "blocks": blocks})
     return steps
 
 
-def make_plan() -> dict:
+def make_plan(n_blocks: int = None, k_events: int = None) -> dict:
+    """n_blocks = a31 grid boots (the plan-size knob; default GRID_BLOCKS), k_events = events per (boot, b, length) (default K_EVENTS)."""
+    n_blocks = GRID_BLOCKS if n_blocks is None else n_blocks
+    k_events = K_EVENTS if k_events is None else k_events
     rng = random.Random(f"{JOB}:{SEED}")
+    perm = rng.sample(list(B_GRID), len(B_GRID))
+    lo_first = set(perm[:len(B_GRID) // 2])                                    # half of the b values start with 4k in even blocks, half with 32k
+    first_len = {b: ((min(R_LENGTHS), max(R_LENGTHS)) if b in lo_first else (max(R_LENGTHS), min(R_LENGTHS))) for b in B_GRID}
     b_blk0 = rng.sample(list(B_GRID), len(B_GRID))
     b_orders = [b_blk0, list(reversed(b_blk0))]          # position-balanced: every b sits at p in block 0 and 5 - p in block 1
     start = rng.choice("UD")
@@ -176,14 +192,16 @@ def make_plan() -> dict:
                 out += [bt, g]
         else:
             out.append(bt)
+    for blk in range(len(D_GRID_INDEX), n_blocks):                             # extra a31 grid blocks: inserted at seeded positions
+        out.insert(rng.randrange(len(out) + 1), {"kind": "G", "idx": blk, "block": blk, "model": "a31"})
     full = []
     for pos, bt in enumerate(out):
         kind = bt["kind"]
         mode = "unified" if kind == "U" else "disagg"
-        b_order = b_orders[bt["block"]] if bt["block"] is not None else None
+        b_order = b_orders[bt["block"] % 2] if bt["block"] is not None else None
         full.append({"boot_id": f"{JOB}_{kind.lower()}{bt['idx']}", "kind": kind, "idx": bt["idx"], "pos": pos, "block": bt["block"], "model": bt["model"],
                      "mode": mode, "path": None if mode == "unified" else PATH, "b_order": b_order,
-                     "program": make_program(rng, bt["model"], kind, bt["block"], b_order)})
+                     "program": make_program(rng, bt["model"], kind, bt["block"], b_order, first_len, k_events)})
     gate = []
     for g in XS.make_plan()["gate"]:                     # the xfer_time gate (Nano unified vs disaggregated greedy tokens), NVLink only, own ids
         if g["path"] not in (None, PATH):
@@ -191,9 +209,10 @@ def make_plan() -> dict:
         g = dict(g)
         g["boot_id"] = g["boot_id"].replace(XS.JOB, JOB, 1)
         gate.append(g)
-    return {"job": JOB, "seed": SEED, "models": list(MODELS), "path": PATH, "gate": gate, "boots": full,
+    return {"job": JOB, "seed": SEED, "models": list(MODELS), "path": PATH, "gate": gate, "boots": full, "params": {"n_blocks": n_blocks, "k_events": k_events},
+            "first_len": {str(b): list(v) for b, v in first_len.items()},
             "registered": {"B_GRID": list(B_GRID), "WITHIN_GRAPH": [list(x) for x in WITHIN_GRAPH], "BOUNDARY": [list(x) for x in BOUNDARY],
-                           "R_LENGTHS": list(R_LENGTHS), "K_EVENTS": K_EVENTS, "MM": [MM_L, MM_N, MM_BUNDLES, MM_OUT], "N_BOOTS": N_BOOTS,
+                           "R_LENGTHS": list(R_LENGTHS), "K_EVENTS": k_events, "MM": [MM_L, MM_N, MM_BUNDLES, MM_OUT], "N_BOOTS": {**N_BOOTS, "G": n_blocks},
                            "D_GRID_INDEX": list(D_GRID_INDEX), "MM_REPS": list(MM_REPS), "STALL_MIN_S": STALL_MIN_S, "SHARE_MIN": SHARE_MIN}}
 
 
@@ -211,7 +230,8 @@ def plan_problems(plan: dict) -> list:
     if len(set(ids)) != len(ids):
         out.append("duplicate boot ids")
     kinds = [b["kind"] for b in plan["boots"]]
-    for k, n in N_BOOTS.items():
+    nb, ke = plan["params"]["n_blocks"], plan["params"]["k_events"]
+    for k, n in {**N_BOOTS, "G": nb}.items():
         if kinds.count(k) != n:
             out.append(f"{k} boots {kinds.count(k)} != {n}")
     ud = [k for k in kinds if k in "UD"]
@@ -224,16 +244,35 @@ def plan_problems(plan: dict) -> list:
         out.append("boot positions are not 0..n-1")
     if not groups_ok():
         out.append("WITHIN_GRAPH / BOUNDARY do not match the cuda-graph list")
-    for blk in (0, 1):
+    for blk in range(nb):
         in_blk = [b for b in plan["boots"] if b["block"] == blk]
-        if sorted((b["model"], b["kind"]) for b in in_blk) != [("a31", "G"), ("nano", "D")]:
-            out.append(f"block {blk} does not hold one D (Nano) and one G (a31) boot")
+        want = [("a31", "G"), ("nano", "D")] if blk < len(D_GRID_INDEX) else [("a31", "G")]
+        if sorted((b["model"], b["kind"]) for b in in_blk) != want:
+            out.append(f"block {blk} does not hold the registered boots {want}")
         if len({tuple(b["b_order"]) for b in in_blk}) != 1:
-            out.append(f"block {blk}: the two boots do not share one b order")
-    o0 = [b["b_order"] for b in plan["boots"] if b["block"] == 0]
-    o1 = [b["b_order"] for b in plan["boots"] if b["block"] == 1]
-    if not o0 or not o1 or o0[0] == o1[0]:
-        out.append("b order does not differ between the two blocks")
+            out.append(f"block {blk}: the boots do not share one b order")
+    ords = {blk: next((tuple(b["b_order"]) for b in plan["boots"] if b["block"] == blk), None) for blk in range(nb)}
+    if nb >= 2 and (ords[0] == ords[1] or any(ords[k] != ords[k % 2] for k in range(nb))):
+        out.append("b order does not alternate (forward / reversed) between blocks")
+    # M1: inside every epoch the two lengths alternate; which length is first flips between blocks, per b, with the same orientation for every boot of a block
+    first_by_blk = {}
+    for b in plan["boots"]:
+        if b["block"] is None:
+            continue
+        for s_ in [s_ for s_ in b["program"] if s_["kind"] == "R_phase"]:
+            seqL = [x["L"] for x in s_["blocks"]]
+            L1 = seqL[0]
+            if len(seqL) != 2 * ke or any(x["K"] != 1 for x in s_["blocks"]) or seqL != [L1, [x for x in R_LENGTHS if x != L1][0]] * ke:
+                out.append(f"{b['boot_id']}: events of b={s_['b']} do not alternate 4k / 32k with {ke} per length")
+            first_by_blk.setdefault((s_["b"], b["block"]), set()).add(L1)
+    for (bb, blk), v in first_by_blk.items():
+        if len(v) != 1:
+            out.append(f"b={bb} block {blk}: boots disagree on which length is first")
+    for bb in B_GRID:
+        n_lo = sum(1 for blk in range(nb) if first_by_blk.get((bb, blk)) == {min(R_LENGTHS)})
+        n_hi = sum(1 for blk in range(nb) if first_by_blk.get((bb, blk)) == {max(R_LENGTHS)})
+        if abs(n_lo - n_hi) > nb % 2 or n_lo + n_hi != nb:
+            out.append(f"b={bb}: first-length position is not balanced over the blocks ({n_lo} x 4k first, {n_hi} x 32k first)")
     for b in plan["boots"]:
         prog = b["program"]
         k = b["kind"]
@@ -248,9 +287,6 @@ def plan_problems(plan: dict) -> list:
         if b["block"] is not None:
             if [s["b"] for s in rs] != list(b["b_order"]) or sorted(s["b"] for s in rs) != sorted(B_GRID):
                 out.append(f"{b['boot_id']}: R phases != B_GRID in the block's order")
-            for s in rs:
-                if sorted(x["L"] for x in s["blocks"]) != sorted(R_LENGTHS) or any(x["K"] != K_EVENTS for x in s["blocks"]):
-                    out.append(f"{b['boot_id']}: events of b={s['b']} != registered")
             for bb in B_GRID:
                 m = L.r_memory(b["model"], max(R_LENGTHS), bb)
                 if not m["fits"]:
@@ -290,8 +326,14 @@ def mm_section_s(model: str, mode: str) -> float:
     return len(MM_REPS) * MM_BUNDLES * mm_burst_s(model, mode) + mm_serial_s(model, mode)
 
 
-def grid_section_s(model: str) -> float:
-    return sum(L.r_phase_s(model, PATH, b) for b in B_GRID)
+def grid_section_s(model: str, k_events: int = None) -> float:
+    k = K_EVENTS if k_events is None else k_events
+    old = L.K_EVENTS
+    L.K_EVENTS = k                                        # xl_spec.r_phase_s reads its module constant
+    try:
+        return sum(L.r_phase_s(model, PATH, b) for b in B_GRID)
+    finally:
+        L.K_EVENTS = old
 
 
 def warm_s(model: str, mode: str, kind: str, block) -> float:
@@ -308,10 +350,10 @@ def warm_s(model: str, mode: str, kind: str, block) -> float:
     return w + sum(XS.prefill_s(model, Lw) + xf(Lw) + 1.0 for Lw in lens)
 
 
-def boot_time_s(boot: dict) -> dict:
+def boot_time_s(boot: dict, k_events: int = None) -> dict:
     m, mode, k = boot["model"], boot["mode"], boot["kind"]
     mm = mm_section_s(m, mode) if k in ("U", "D") else 0.0
-    gr = grid_section_s(m) if boot["block"] is not None else 0.0
+    gr = grid_section_s(m, k_events) if boot["block"] is not None else 0.0
     wm = warm_s(m, mode, k, boot["block"])
     total = L.BOOT_S[m] + XS.STOP_S + (XS.CONN_WARM_S if mode == "disagg" else 0.0) + wm + mm + gr
     return {"boot_s": L.BOOT_S[m], "warm_s": wm, "MM_s": mm, "GRID_s": gr, "total_s": total}
@@ -329,7 +371,7 @@ def gate_time_s() -> float:
 
 def time_model(plan: dict | None = None) -> dict:
     plan = plan or make_plan()
-    per = {b["boot_id"]: boot_time_s(b) for b in plan["boots"]}
+    per = {b["boot_id"]: boot_time_s(b, plan["params"]["k_events"]) for b in plan["boots"]}
     run_s = sum(v["total_s"] for v in per.values())
     g = gate_time_s()
     total_min = round((run_s + g) / 60.0, 1)
@@ -340,7 +382,7 @@ def time_model(plan: dict | None = None) -> dict:
             "gpu_hours_expected_2gpu": round(2 * total_min / 60, 2), "gpu_hours_at_cap_2gpu": round(2 * cap / 60, 2),
             "one_gpu_only_min": round(one_gpu_s / 60, 1), "both_gpu_time_frac": round(1 - one_gpu_s / (run_s + g), 3),
             "minutes_by_kind": {k: round(sum(per[b["boot_id"]]["total_s"] for b in plan["boots"] if b["kind"] == k) / 60, 1) for k in "UDG"},
-            "within_360_min_principle": total_min <= 360 and cap <= 360}
+            "within_360_min_principle": total_min <= 360 and cap <= 360, "plan_sha": sha(plan), "params": plan["params"]}
 
 
 def hard_cap_min(total_min: float) -> int:

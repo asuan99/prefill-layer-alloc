@@ -70,6 +70,30 @@ class LogWatch:
         return new
 
 
+_DEC_TS = re.compile(rb"\[(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)(\.\d+)?\] Decode batch \[")
+CLOCK_TOL_S = 20.0
+
+
+def clock_pair_offset(log_path, wall_now: float):
+    """wall_now - (stamp of the LAST 'Decode batch' line of the log, read as UTC) in seconds; None when the log has no such line.  A server that stamps local time (not UTC) is hours off."""
+    import calendar
+    try:
+        with open(log_path, "rb") as fh:
+            fh.seek(0, 2)
+            size = fh.tell()
+            fh.seek(max(0, size - 65536))
+            tail = fh.read()
+    except OSError:
+        return None
+    last = None
+    for m in _DEC_TS.finditer(tail):
+        last = m
+    if last is None:
+        return None
+    y, mo, d, h, mi, se = (int(last.group(i)) for i in range(1, 7))
+    return wall_now - (calendar.timegm((y, mo, d, h, mi, se, 0, 0, 0)) + (float(last.group(7)) if last.group(7) else 0.0))
+
+
 class _Dead(Exception):
     pass
 
@@ -239,8 +263,8 @@ def run_boot_attempt(ctx, boot, bdir: Path, attempt: int) -> dict:
             if mm is None or mm < XS.MIN_DECODE_MAMBA:
                 result.update(status="BOOT_INVALID", reason=f"decode max_mamba_cache_size={mm} < {XS.MIN_DECODE_MAMBA}")
                 return result
-        if gbs is None or any(g not in gbs for g in (12, 16, 24)):
-            result.update(status="BOOT_INVALID", reason=f"captured cuda graph list {gbs} lacks 12/16/24")
+        if not G.graph_list_ok(gbs):
+            result.update(status="BOOT_INVALID", reason=f"captured cuda graph list {gbs}: the sizes between 9 and 24 must be exactly 12/16/24")
             return result
         watches = [LogWatch(bdir / f"{r}.log") for r in roles]
         for w in watches:
@@ -288,8 +312,13 @@ def run_boot_attempt(ctx, boot, bdir: Path, attempt: int) -> dict:
                         result["n_done"] = i + 1
                     check_health("gate_end")
                 else:
-                    for st in boot["program"]:
+                    for i_st, st in enumerate(boot["program"]):
                         _run_step(ctx, boot, attempt, seq, st, bdir, emit, void, mark, pool, result, check_health)
+                        if i_st == 0:                                              # clock pair of the log stamps (audit r1 m4): a non-UTC server would put every window hours off
+                            off = clock_pair_offset(bdir / f"{'unified' if boot['mode'] == 'unified' else 'decode'}.log", ctx.wall())
+                            emit({"kind": "CLOCK_CHECK", "offset_s": off, "t_ns": ctx.now_ns()})
+                            if off is not None and abs(off) > CLOCK_TOL_S:
+                                raise _AttemptFail("BOOT_INVALID", f"decode-log clock offset {off:.1f} s at the first warm-up (server not on UTC?)")
                     check_health("boot_end")
             except _Dead as d:
                 result.update(status="DEAD", reason=f"process dead: {d.args[0]}", log_tail={s.name: s.log_tail() for s in servers})

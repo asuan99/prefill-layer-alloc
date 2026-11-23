@@ -22,7 +22,7 @@ cache="${PDMUX_XFER_CACHE:-${data}/runs/${name}/xgrid_cache}"
 cap_min=131                                                           # xg_spec.HARD_CAP_MIN (tested equal): runner estimate 100.6 min x 1.3
 
 if [[ "${PDMUX_XGRID_SEALED:-}" != 1 && "${PDMUX_XGRID_TEST_MODE:-}" != 1 ]]; then
-  echo "ABORT_UNSEALED: xfer-grid harness not sealed (PREREG_XFER_LOAD rev0)" >&2; exit 16
+  echo "ABORT_UNSEALED: xfer-grid harness not sealed (PREREG_XFER_GRID rev0)" >&2; exit 16
 fi
 if [[ "${PDMUX_XGRID_SEALED:-}" == 1 && "${PDMUX_XGRID_TEST_MODE:-}" == 1 ]]; then
   echo "ABORT_CONFIG: SEALED and TEST_MODE are exclusive" >&2; exit 16

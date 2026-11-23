@@ -231,6 +231,9 @@ def close_call(lp_by_boot: dict, boot_pairs: list) -> dict:
 def mm_labels(u: dict, d: dict, ci: dict, cc_u: dict, cc_d: dict, adjudicable: bool, why: str = "") -> dict:
     """The design's table.  u, d = {"n_diff", "n"} pair sums of the unified / disaggregated mode (design: /240 each).  Labels are not exclusive; empty -> 가르지 못함.
     CHOICE-3: the gap between 'disaggregated 12/240 or more' and 'unified 0' (U = 0 and 0 < D < 12/240, or U = D = 0) is 가르지 못함, never a verdict.
+    The label list is coherent by construction: 분리 모드에서만 needs a unified count of 0 so it never sits next to 전달 없이도 생김 / 같은 크기; 같은 크기 needs 전달 없이도 생김;
+    가르지 못함 stands alone (it is inserted only when no other main label exists); 접전 자리 is a descriptive extra that can follow any of them.  The REPRESENTATIVE label (`primary`)
+    is the first element of the list: 전달 없이도 생김 > 분리 모드에서만 > 가르지 못함 (접전 자리 never first unless it is the only element, which cannot happen).
     CHOICE-5: if any input is missing (a boot, a request, a gate failure) nothing is labelled: NOT_ADJUDICATED."""
     if not adjudicable:
         return {"labels": [], "primary": f"NOT_ADJUDICATED_{why}", "detail": {}}
@@ -247,9 +250,7 @@ def mm_labels(u: dict, d: dict, ci: dict, cc_u: dict, cc_d: dict, adjudicable: b
     if u["n_diff"] == 0 and fd >= G.MM_DISAGG_ONLY_MIN_FRAC:
         labels.append(LABEL_DISAGG_ONLY)
         detail["disagg_only_via"] = "ratio"
-    if cc_d["n_far"] >= 1 and cc_u["n_far"] == 0 and LABEL_DISAGG_ONLY not in labels:
-        labels.append(LABEL_DISAGG_ONLY)
-        detail["disagg_only_via"] = "far_from_close_call (logprob repetition)"
+    detail["far_from_close_call_by_mode"] = {"unified": cc_u["n_far"], "disaggregated": cc_d["n_far"]}      # descriptive only (audit r1 B2: no label from this path)
     if cc_u["close_holds"] or cc_d["close_holds"]:
         detail["close_call_modes"] = [m for m, c in (("unified", cc_u), ("disaggregated", cc_d)) if c["close_holds"]]
         labels.append(LABEL_CLOSE)
@@ -354,8 +355,9 @@ def increments(m: dict) -> dict:
     return d
 
 
-SHARE_LO = 1.0 / 3.0                                    # boundary share at or below this (whole interval) -> 배경 건수 쪽
-SHARE_HI = G.SHARE_MIN                                  # boundary share at or above this (whole interval) -> graph 크기 쪽
+BG_ZONE = (-1.0 / 3.0, 1.0 / 3.0)                      # B1 (audit r1): boundary share s wholly inside [-1/3, 1/3] -> 배경 건수 쪽
+GRAPH_ZONE = (G.SHARE_MIN, 2.0 - G.SHARE_MIN)           # ... wholly inside [2/3, 4/3] -> graph 크기 쪽 (s < 0 or s > 4/3 means the boundary change is not part of the total: no label)
+TAIL = G.CI_Q[0]                                         # 2.5 % allowed outside on each side
 
 
 def grid_intervals(cells_by_boot: dict, pred_ms: float, seed: int = 1, B: int = G.N_BOOT) -> dict:
@@ -373,6 +375,7 @@ def grid_intervals(cells_by_boot: dict, pred_ms: float, seed: int = 1, B: int = 
     rng = random.Random(seed)
     draws = {k: [] for k in keys}
     s_draws = []
+    n_bad = 0
     lo_L, hi_L = min(G.R_LENGTHS), max(G.R_LENGTHS)
     for _ in range(B):
         ms = []
@@ -390,6 +393,8 @@ def grid_intervals(cells_by_boot: dict, pred_ms: float, seed: int = 1, B: int = 
             draws[k].append(avg[k])
         if avg["total"] > 0:
             s_draws.append(avg["boundary"] / avg["total"])
+        else:
+            n_bad += 1                                       # audit r1 m1: a resample with T <= 0 fails BOTH labels (counted outside every zone)
     inc = {}
     for k in keys:
         d = sorted(draws[k])
@@ -397,7 +402,8 @@ def grid_intervals(cells_by_boot: dict, pred_ms: float, seed: int = 1, B: int = 
     sd = sorted(s_draws)
     s_by_boot = [(per_boot[bid]["boundary"] / per_boot[bid]["total"]) if per_boot[bid]["total"] > 0 else None for bid in ok]
     share = {"point": (point["boundary"] / point["total"]) if point["total"] > 0 else None, "by_boot": s_by_boot,
-             "lo": sd[int(G.CI_Q[0] * len(sd))] if len(sd) >= 20 else None, "hi": sd[min(len(sd) - 1, int(G.CI_Q[1] * len(sd)))] if len(sd) >= 20 else None, "n_draws": len(sd)}
+             "lo": sd[int(G.CI_Q[0] * len(sd))] if len(sd) >= 20 else None, "hi": sd[min(len(sd) - 1, int(G.CI_Q[1] * len(sd)))] if len(sd) >= 20 else None, "n_draws": len(sd),
+             "n_bad": n_bad, "n_total": B, "draws": [round(x, 5) for x in sd]}
     return {"n_boots": len(ok), "boots": ok, "incomplete_boots": sorted(set(mb) - set(ok)), "mult_by_boot": {bid: mb[bid] for bid in sorted(mb)}, "inc": inc, "share": share,
             "mult_point": {b: sum(mb[bid][b] for bid in ok) / len(ok) for b in G.B_GRID}}
 
@@ -406,11 +412,22 @@ def _contains0(x: dict) -> bool:
     return x["lo"] <= 0 <= x["hi"]
 
 
+def share_in_zone(sh: dict, zone: tuple) -> bool:
+    """The 95 % bootstrap interval of s lies wholly inside `zone`: at most 2.5 % of ALL resamples (T <= 0 ones included, they count as outside on both sides) fall below the zone and
+    at most 2.5 % above it."""
+    d, n_bad, n = sh["draws"], sh["n_bad"], sh["n_total"]
+    below = n_bad + bisect.bisect_left(d, zone[0])
+    above = n_bad + (len(d) - bisect.bisect_right(d, zone[1]))
+    return below <= TAIL * n and above <= TAIL * n
+
+
 def grid_label(gi: dict) -> dict:
-    """rev0.1 rule (main-session decision 2026-11-23, replaces the design's two-group 'contains 0' clauses).  T = m(23) - m(8); B = [m(12)-m(11)] + [m(16)-m(15)]; s = B / T.
+    """rev0.1 rule + audit r1 repairs.  T = m(23) - m(8); B = [m(12)-m(11)] + [m(16)-m(15)]; s = B / T.
     Order: (1) fewer than two complete boots -> 가르지 못함; (2) the b=8 vs b=16 interval contains 0 -> 재현 안 됨; (3) CHOICE-6: T > 0 and T's interval excludes 0, else 가르지 못함;
-    (4) CHOICE-11: a boot with T <= 0, or the boots' s on opposite sides (one >= 2/3 and the other <= 1/3) -> 가르지 못함; (5) the WHOLE bootstrap interval of s >= 2/3 -> graph 크기 쪽,
-    the WHOLE interval <= 1/3 -> 배경 건수 쪽, else 가르지 못함 (CHOICE-12 = this order).  Linear in b gives s = 2/15; steps only at the boundaries give s = 1."""
+    (4) 배경 건수 쪽 needs the whole interval of s inside BG_ZONE = [-1/3, 1/3] AND (CHOICE-11, M3) the point value s of EVERY complete boot inside the same zone; graph 크기 쪽 the same with
+    GRAPH_ZONE = [2/3, 4/3]; a boot with T <= 0 is in no zone; resamples with T <= 0 count as outside both zones (m1); else 가르지 못함 (CHOICE-12 = this order).  Linear in b gives s = 2/15,
+    steps only at the boundaries give s = 1; s < 0 or s > 4/3 (boundary change falls / outweighs the total) gets no label.  The interval resamples events inside boots: it carries no
+    boot-to-boot variation, which is why every boot must sit in the zone."""
     if gi.get("n_boots", 0) < 2:
         return {"label": LABEL_UNRESOLVED, "reason": "fewer than 2 boots complete in every (b, length) cell"}
     inc, sh = gi["inc"], gi["share"]
@@ -419,20 +436,18 @@ def grid_label(gi: dict) -> dict:
     tot = inc["total"]
     if TOTAL_MUST_RESOLVE and (tot["point"] <= 0 or _contains0(tot)):
         return {"label": LABEL_UNRESOLVED, "reason": "total change (b=8 -> b=23) not resolved above 0"}
-    if sh["lo"] is None or sh["point"] is None:
+    if sh["point"] is None or not sh.get("draws"):
         return {"label": LABEL_UNRESOLVED, "reason": "boundary share not defined (total change not positive in enough draws)"}
-    info = {"share": sh["point"], "share_lo": sh["lo"], "share_hi": sh["hi"], "share_by_boot": sh["by_boot"]}
-    if CONFLICT_BLOCKS:
-        v = sh["by_boot"]
-        if any(x is None for x in v):
-            return {"label": LABEL_UNRESOLVED, "reason": "a boot has a non-positive total change", **info}
-        if any(x >= SHARE_HI for x in v) and any(x <= SHARE_LO for x in v):
-            return {"label": LABEL_UNRESOLVED, "reason": "the two boots' boundary shares lie on opposite sides (one >= 2/3, the other <= 1/3)", **info}
-    if sh["lo"] >= SHARE_HI:
-        return {"label": LABEL_GRAPH, "reason": "whole boundary-share interval >= 2/3", **info}
-    if sh["hi"] <= SHARE_LO:
-        return {"label": LABEL_BG, "reason": "whole boundary-share interval <= 1/3", **info}
-    return {"label": LABEL_UNRESOLVED, "reason": "boundary-share interval is not wholly on one side of 1/3 or 2/3", **info}
+    info = {"share": sh["point"], "share_lo": sh["lo"], "share_hi": sh["hi"], "share_by_boot": sh["by_boot"], "share_resamples_with_T_le_0": sh["n_bad"]}
+
+    def boots_in(zone):
+        return all(x is not None and zone[0] <= x <= zone[1] for x in sh["by_boot"])
+    for zone, lab, name in ((GRAPH_ZONE, LABEL_GRAPH, "[2/3, 4/3]"), (BG_ZONE, LABEL_BG, "[-1/3, 1/3]")):
+        if share_in_zone(sh, zone):
+            if CONFLICT_BLOCKS and not boots_in(zone):
+                return {"label": LABEL_UNRESOLVED, "reason": f"the interval is inside {name} but a boot's own s is not", **info}
+            return {"label": lab, "reason": f"whole boundary-share interval (and every boot's s) inside {name}", **info}
+    return {"label": LABEL_UNRESOLVED, "reason": "boundary-share interval is not wholly inside [-1/3, 1/3] or [2/3, 4/3]", **info}
 
 
 # =============================================================== raw loading =============================================================
@@ -488,6 +503,25 @@ def load_attempt(raw: Path, meta: dict):
     if p is None:
         return None
     return {"meta": meta, "dir": p, "events": XA.read_events(p)}
+
+
+def load_mm_fallback(raw: Path, meta: dict):
+    """Audit r1 m10 (registered rule): a D boot whose attempts all ended not-OK (e.g. the session died inside the grid section and the reboot cap was reached) still gives its
+    mismatch data when the attempt passed the health check at the end of the serial section (`MM_serial_end`: no session-death pattern, prefill HTTP alive) and every MM request is
+    present.  The latest such attempt is used for the mismatch section ONLY (never for the grid)."""
+    if meta["kind"] != "D":
+        return None
+    for p in sorted(Path(raw / "boots").glob(f"{meta['boot_id']}.attempt*"), reverse=True):
+        r = p / "result.json"
+        if not r.exists():
+            continue
+        res = json.loads(r.read_text())
+        ok = [h for h in res.get("health_log", []) if h.get("where") == "MM_serial_end"]
+        if ok and not ok[-1].get("n_session_hits") and ok[-1].get("prefill_http_ok"):
+            ev = XA.read_events(p)
+            if mm_boot_complete(mm_requests(ev)):
+                return {"meta": meta, "dir": p, "events": ev, "mm_only_from_not_ok_attempt": res.get("status")}
+    return None
 
 
 # =============================================================== substrate (GPU clocks) ===================================================
@@ -554,6 +588,8 @@ def analyze_mm(boots: dict, gate_ok: bool) -> dict:
         out["position0_mismatches_rep1"] = sum(1 for p in out["boot_pairs_rep1"] for d in p["diffs"] if d["pos"] == 0)
         bm = {i: batch_membership(reqs[i], boots[i]["dir"], boots[i]["meta"]["mode"]) for i in ids}
         out["prefill_batch_sizes_rep1"] = {i: batch_size_hist(bm[i], 1) for i in ids}
+        out["prefill_batch_log_lines_descriptive"] = {i: prefill_batch_hist((boots[i]["dir"] / ("unified.log" if boots[i]["meta"]["mode"] == "unified" else "prefill.log")).read_text(errors="replace")
+                                                                           if (boots[i]["dir"] / ("unified.log" if boots[i]["meta"]["mode"] == "unified" else "prefill.log")).exists() else "") for i in ids}   # '#new-seq' of the log, all requests incl. warm-up: a cross-check of the grouping, not a label input
         for p in out["boot_pairs_rep1"]:                                      # batch composition around every mismatch (descriptive)
             for d in p["diffs"]:
                 b_, i_ = d["key"]
@@ -661,6 +697,15 @@ def analyze_grid(boots: dict, gate_ok: bool) -> dict:
         cells["server"][bid], cells["client"][bid] = srv_vals, client_vals
         res["substrate"][bid] = substrate_summary(ev)
     res["exclusion_counts"] = n_excl
+    by_cell = {}
+    for bid, rows in res["events"].items():
+        for r in rows:
+            c = by_cell.setdefault(bid, {}).setdefault(f"b{r['b']}|L{r['L']}", {"events": 0, "server_valid": 0, "excluded_stall": 0, "excluded_other": 0})
+            c["events"] += 1
+            c["server_valid"] += 1 if r["reason"] is None else 0
+            c["excluded_stall"] += 1 if r["reason"] == "BG_ALL_STALL_IN_WINDOW" else 0
+            c["excluded_other"] += 1 if (r["reason"] and r["reason"] != "BG_ALL_STALL_IN_WINDOW") else 0
+    res["exclusion_by_cell"] = by_cell                        # audit r1 m5: the stall filter also drops events of the server-log value; reported per (boot, b, length)
     for model in G.GRID_MODELS:
         ids = sorted(b for b, bt in boots.items() if bt["meta"]["model"] == model)
         if not ids:
@@ -672,8 +717,10 @@ def analyze_grid(boots: dict, gate_ok: bool) -> dict:
             lab = grid_label(gi)
             if model != G.JUDGE_MODEL:
                 lab = dict(lab, descriptive_only=True)          # Nano is descriptive; a31 judges
+            if not gate_ok:
+                lab = dict(lab, gate_failed=True)               # audit r1 m7: a failed (or missing) gate is stated next to every grid label
             out[src] = {"intervals": gi, "label": lab}
-        out["primary_label"] = out["server"]["label"]["label"]
+        out["primary_label"] = out["server"]["label"]["label"] + ("" if model == G.JUDGE_MODEL else " (기술값)") + ("" if gate_ok else " [gate 실패]")
         res["models"][model] = out
     return res
 
@@ -691,6 +738,11 @@ def analyze(raw: Path) -> dict:
         else:
             loaded[b["boot_id"]] = lb
     mm_boots = {k: v for k, v in loaded.items() if v["meta"]["kind"] in ("U", "D")}
+    for b in plan["boots"]:
+        if b["kind"] == "D" and b["boot_id"] not in loaded:
+            fb = load_mm_fallback(raw, b)
+            if fb is not None:
+                mm_boots[b["boot_id"]] = fb
     grid_boots = {k: v for k, v in loaded.items() if v["meta"].get("block") is not None}
     res = {"plan_sha": G.sha(plan), "skipped_boots": skipped, "gate": gate.get("paths"), "gate_ok": gate_ok,
            "boot_attempts": None}
@@ -700,6 +752,7 @@ def analyze(raw: Path) -> dict:
         res["reboots_used"] = rd.get("reboots_used")
     res["MM"] = analyze_mm(mm_boots, gate_ok) if mm_boots else {"labels": {"primary": "NOT_ADJUDICATED_no_boots"}}
     res["GRID"] = analyze_grid(grid_boots, gate_ok) if grid_boots else {"models": {}}
+    res["mm_from_not_ok_attempt"] = sorted(k for k, v in mm_boots.items() if v.get("mm_only_from_not_ok_attempt"))
     res["labels"] = {"MM": res["MM"]["labels"]["primary"], "MM_all": res["MM"]["labels"].get("labels"),
                      **{f"GRID|{m}": v["primary_label"] for m, v in res["GRID"]["models"].items()}}
     return res

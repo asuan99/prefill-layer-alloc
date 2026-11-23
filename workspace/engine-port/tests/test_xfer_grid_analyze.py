@@ -237,25 +237,43 @@ class CloseCallTest(unittest.TestCase):
         with mock.patch.object(G, "MM_CLOSE_SHARE", 0.7):
             self.assertTrue(self.lp_case(u3, [{}, {}, {}], tiny=tiny)["modes"]["U"]["close_call"]["close_holds"])
 
-    def test_far_mismatch_only_in_disaggregated_mode_is_disagg_only(self):
+    def test_far_mismatch_is_descriptive_only_B2(self):
         far = {(0, i, 5) for i in range(3)}
         r = self.lp_case([{}, {}, {}], [{(0, i): 5 for i in range(3)}, {}, {}], far=far)
         self.assertEqual(r["modes"]["D"]["close_call"]["n_far"], 6)
         self.assertEqual(r["modes"]["U"]["close_call"]["n_far"], 0)
-        self.assertIn(A.LABEL_DISAGG_ONLY, r["labels"]["labels"])
-        self.assertEqual(r["labels"]["detail"]["disagg_only_via"], "far_from_close_call (logprob repetition)")
-        with mock.patch.object(G, "MM_FAR_PCT", 2.0):                              # mutation: nothing counts as far
-            self.assertNotIn(A.LABEL_DISAGG_ONLY, self.lp_case([{}, {}, {}], [{(0, i): 5 for i in range(3)}, {}, {}], far=far)["labels"]["labels"])
-        # far in BOTH modes is not "only disaggregated"
-        r2 = self.lp_case([{(0, i): 5 for i in range(3)}, {}, {}], [{(0, i): 5 for i in range(3)}, {}, {}], far=far)
-        self.assertNotIn(A.LABEL_DISAGG_ONLY, r2["labels"]["labels"])
+        self.assertNotIn(A.LABEL_DISAGG_ONLY, r["labels"]["labels"])                      # no label from the far path (audit r1 B2)
+        self.assertEqual(r["labels"]["detail"]["far_from_close_call_by_mode"], {"unified": 0, "disaggregated": 6})
+        self.assertEqual(r["labels"]["labels"], [A.LABEL_UNRESOLVED])
+
+    def test_label_lists_are_never_contradictory(self):
+        cc0 = {"n_far": 0, "close_holds": False}
+        cc1 = {"n_far": 3, "close_holds": True}
+        rng = random.Random(11)
+        seen = set()
+        for _ in range(3000):
+            n = 240
+            u, d = {"n_diff": rng.choice([0, 0, 1, 5, 10, 30, 60]), "n": n}, {"n_diff": rng.choice([0, 3, 11, 12, 31, 80, 200]), "n": n}
+            lo, hi = sorted((rng.uniform(-0.3, 0.3), rng.uniform(-0.3, 0.3)))
+            ci = {"lo": lo, "hi": hi, "point": (lo + hi) / 2}
+            lab = A.mm_labels(u, d, ci, rng.choice([cc0, cc1]), rng.choice([cc0, cc1]), True)["labels"]
+            seen.add(tuple(lab))
+            self.assertFalse(A.LABEL_NO_TRANSFER_NEEDED in lab and A.LABEL_DISAGG_ONLY in lab, (u, d, lab))
+            self.assertFalse(A.LABEL_SAME_SIZE in lab and A.LABEL_NO_TRANSFER_NEEDED not in lab, lab)
+            self.assertFalse(A.LABEL_UNRESOLVED in lab and any(x not in (A.LABEL_UNRESOLVED, A.LABEL_CLOSE) for x in lab), lab)
+            self.assertNotEqual(lab[0], A.LABEL_CLOSE)
+            self.assertEqual(len(set(lab)), len(lab))
+        self.assertGreaterEqual(len(seen), 5)
+        # the audit's counter-example (u 30/240, d 31/240, one far mismatch in the disaggregated mode) no longer gives 분리 모드에서만
+        lab = A.mm_labels({"n_diff": 30, "n": 240}, {"n_diff": 31, "n": 240}, {"lo": -0.1, "hi": 0.1, "point": 0.0}, cc0, {"n_far": 1, "close_holds": False}, True)["labels"]
+        self.assertEqual(lab, [A.LABEL_NO_TRANSFER_NEEDED, A.LABEL_SAME_SIZE])
 
     def test_position_zero_is_counted_per_mode_and_never_classified(self):
         r = self.lp_case([{}, {}, {}], [{(0, 0): 0, (0, 1): 0}, {}, {}])
         cc = r["modes"]["D"]["close_call"]
         self.assertEqual(cc["n_mismatch_pos0"], 4)                                # 2 keys x 2 pairs
         self.assertEqual((cc["n_mismatch_pos_ge1"], cc["n_far"], cc["n_close"], cc["close_share"]), (0, 0, 0, None))
-        self.assertNotIn(A.LABEL_DISAGG_ONLY, r["labels"]["labels"])              # a first-token mismatch alone is not the far rule
+        self.assertNotIn(A.LABEL_DISAGG_ONLY, r["labels"]["labels"])
 
     def test_dummy_values_are_filtered(self):
         self.assertTrue(A.is_dummy([0.0, 0, None]))
@@ -300,6 +318,69 @@ class CloseCallTest(unittest.TestCase):
         self.assertGreater(row["pct"], G.MM_CLOSE_PCT)
 
 
+class SurvivorTest(unittest.TestCase):
+    """Mutations the first audit found surviving: they must now change a result."""
+
+    def two_boots(self, gap_x, gap_y, pos0_gap=None, n_keys=30, p=5):
+        def rec(g_at_p, boot):
+            top = []
+            for pos in range(16):
+                gp = g_at_p if pos == p else (pos0_gap if (pos == 0 and pos0_gap is not None) else 5.0 + 0.01 * pos)
+                top.append([[-0.1, 1], [-0.1 - gp, 2]])
+            return top
+        x, y = {}, {}
+        for k in range(n_keys):
+            x[(0, k)] = {"out_ids": [1] * 16, "lp_top": rec(gap_x if k == 0 else 5.0 + 0.001 * k, "x")}
+            y[(0, k)] = {"out_ids": [1] * 16, "lp_top": rec(gap_y if k == 0 else 5.0 + 0.001 * k, "y")}
+        y[(0, 0)]["out_ids"] = [1] * p + [9] + [1] * (15 - p)
+        return {"x": x, "y": y}
+
+    def test_larger_percentile_of_the_two_boots_is_used(self):
+        lp = self.two_boots(gap_x=0.001, gap_y=9.0)                  # x ranks the mismatch at the very bottom, y at the very top
+        cc = A.close_call(lp, [("x", "y")])
+        self.assertEqual(cc["n_mismatch_pos_ge1"], 1)
+        self.assertEqual(cc["n_close"], 0)                            # CHOICE-1 (max): not close
+        orig = A.pct_rank
+        calls = []
+
+        def spy(d, v):
+            r = orig(d, v)
+            calls.append(r)
+            return r
+        with mock.patch.object(A, "pct_rank", spy):
+            A.close_call(lp, [("x", "y")])
+        self.assertEqual(len(calls), 2)
+        self.assertLess(min(calls), G.MM_CLOSE_PCT)                   # the min of the two WOULD be close: a max -> min mutation changes the class
+        self.assertGreater(max(calls), G.MM_CLOSE_PCT)
+
+    def test_position_zero_is_not_in_the_gap_distribution(self):
+        lp = self.two_boots(gap_x=0.5, gap_y=0.5, pos0_gap=0.0005)
+        cc = A.close_call(lp, [("x", "y")])
+        self.assertEqual(cc["n_close"], 1)                            # 0.5 is among the lowest 5 % of the position >= 1 gaps
+        dist = A.gap_distribution(lp["x"])
+        self.assertEqual(len(dist), 30 * 15)
+        self.assertGreater(min(dist), 0.1)
+        mutated = sorted(dist + [0.0005] * 30)                        # mutation: the 30 tiny position-0 gaps in the distribution
+        self.assertGreater(A.pct_rank(mutated, 0.5), G.MM_CLOSE_PCT)
+        self.assertLessEqual(A.pct_rank(dist, 0.5), G.MM_CLOSE_PCT)
+
+    def test_the_baseline_window_ends_before_the_event(self):
+        base = ServerExtraTest().timeline(8, 10.0, 12.5, 10.0)
+        # steps between the send (t = 50) and the first token (t = 52) are disturbed (15 ms): they are neither baseline nor join
+        lines, t, ctr = [], 47.0, 1
+        while t < 57.0:
+            running, step = (9, 12.5) if 52.0 <= t < 54.0 else (8, 15.0 if 50.0 <= t < 52.0 else 10.0)
+            t += step / 1e3
+            ctr += 1
+            lines.append(f"{S.utc_stamp(S.WALL0 + t)} Decode batch [{ctr}], #running-req: {running}, #full token: 1, cuda graph: True, gen throughput (token/s): 1.0")
+        dec = A.parse_decode_steps("\n".join(lines))
+        w = {"t_send": 50.0, "t_dec_first": 52.0, "t_dec_end": 54.0}
+        ok = A.event_server_extra(dec, w, 8, S.WALL0)["extra_ms"]
+        self.assertAlmostEqual(ok, 2.5, delta=0.15)
+        with mock.patch.object(G, "PRE_WIN_S", (2.0, -3.0)):          # mutation: baseline window [t_send - 2, t_send + 3] swallows the disturbed steps
+            self.assertGreater(abs(A.event_server_extra(dec, w, 8, S.WALL0)["extra_ms"] - ok), 0.3)
+
+
 # =============================================================== GRID rules ==========================================================================
 def mk_cells(m, pred, rng, e4=0.5, sd=0.02, sd_b=None, shift=None, nb=5):
     """cells of one boot: {(b, L): [5 values]}; 32k - 4k difference = pred * m[b] (+ shift[b])."""
@@ -319,10 +400,30 @@ _SIG = RISE / 19                                                   # mixed: sigm
 MIXED_PROFILE = {b: 1.2 + _SIG * (b - 8) + 5.5 * _SIG * ((b >= 12) + (b >= 16)) for b in G.B_GRID}
 
 
-def crafted(share=(0.9, 0.95, 0.85), by_boot=(0.9, 0.9), total=(1.0, 0.5, 1.5), c16=(1.0, 0.5, 1.5)):
-    """A grid_intervals-shaped dict for the label rule alone: share = (point, lo, hi), total / 16-8 = (point, lo, hi)."""
+def crafted(share=(0.9, 0.85, 0.95), by_boot=(0.9, 0.9), total=(1.0, 0.5, 1.5), c16=(1.0, 0.5, 1.5), n_bad=0):
+    """A grid_intervals-shaped dict for the label rule alone: share = (point, lo, hi) of s (draws spread evenly between lo and hi), total / 16-8 = (point, lo, hi), n_bad = resamples with
+    T <= 0 (out of 1000)."""
     mk = lambda t: {"point": t[0], "lo": t[1], "hi": t[2], "by_boot": [t[0], t[0]]}  # noqa: E731
-    return {"n_boots": 2, "inc": {"total": mk(total), "16-8": mk(c16)}, "share": {"point": share[0], "lo": share[1], "hi": share[2], "by_boot": list(by_boot), "n_draws": 1000}}
+    n = 1000 - n_bad
+    draws = [share[1] + (share[2] - share[1]) * i / (n - 1) for i in range(n)]
+    return {"n_boots": 2, "inc": {"total": mk(total), "16-8": mk(c16)},
+            "share": {"point": share[0], "lo": share[1], "hi": share[2], "by_boot": list(by_boot), "n_draws": n, "n_bad": n_bad, "n_total": 1000, "draws": draws}}
+
+
+def profile_for_share(s_target, rise=RISE):
+    """m(b) with boundary share s_target and an 8 -> 16 rise of `rise` (units of the formula value): m = sigma (b - 8) + beta ([b >= 12] + [b >= 16]); s < 0.. 1 uses beta >= or <= 0 as needed;
+    for s > 1 the within-graph slope is negative (m falls inside a graph size and steps up at the boundaries)."""
+    if s_target <= 1.0:
+        sig = 1.0
+        beta = sig * (15 * s_target - 2) / (2 * (1 - s_target)) if s_target != 1.0 else 0.0
+        if s_target == 1.0:
+            return {b: 1.2 + (rise / 2) * ((b >= 12) + (b >= 16)) for b in G.B_GRID}
+        scale = rise / (8 * sig + 2 * beta)
+        return {b: 1.2 + scale * (sig * (b - 8) + beta * ((b >= 12) + (b >= 16))) for b in G.B_GRID}
+    beta = 1.0
+    sg = (2 * beta - s_target * 2 * beta) / (2 - 15 * s_target)                       # B = 2 beta - 2 sg, T = 2 beta - 15 sg, s = B / T  ->  sg
+    scale = rise / (2 * beta - 8 * sg)
+    return {b: 1.2 + scale * (beta * ((b >= 12) + (b >= 16)) - sg * (b - 8)) for b in G.B_GRID}
 
 
 class GridLabelTest(unittest.TestCase):
@@ -338,28 +439,55 @@ class GridLabelTest(unittest.TestCase):
         gi, lab = self.gl([BG_PROFILE] * 2, sd=0.1)
         self.assertEqual(lab["label"], A.LABEL_BG, lab)
         self.assertAlmostEqual(gi["share"]["point"], 2 / 15, delta=0.05)
-        self.assertLessEqual(gi["share"]["hi"], 1 / 3)
-        with mock.patch.object(A, "SHARE_LO", 0.05):                                   # mutation: a lower 1/3 line -> the same interval is no longer wholly below it
+        with mock.patch.object(A, "BG_ZONE", (-1 / 3, 0.05)):                           # mutation: a zone that does not reach the true share
             self.assertEqual(A.grid_label(gi)["label"], A.LABEL_UNRESOLVED)
 
     def test_graph_size_side_steps_at_the_boundaries(self):
         gi, lab = self.gl([GRAPH_PROFILE] * 2, sd=0.1)
         self.assertEqual(lab["label"], A.LABEL_GRAPH, lab)
         self.assertAlmostEqual(gi["share"]["point"], 1.0, delta=0.25)
-        with mock.patch.object(A, "SHARE_HI", 1.5):                                    # mutation: an unreachable 2/3 line
+        with mock.patch.object(A, "GRAPH_ZONE", (1.5, 2.0)):                             # mutation: an unreachable zone
             self.assertEqual(A.grid_label(gi)["label"], A.LABEL_UNRESOLVED)
 
     def test_half_and_half_gets_no_label(self):
         gi, lab = self.gl([MIXED_PROFILE] * 2, sd=0.1)
         self.assertAlmostEqual(gi["share"]["point"], 0.5, delta=0.08)
         self.assertEqual(lab["label"], A.LABEL_UNRESOLVED, lab)
-        with mock.patch.object(A, "SHARE_LO", gi["share"]["hi"] + 0.01):                                   # mutation: a 1/3 line moved above the true share -> a (wrong) background-count label
+        with mock.patch.object(A, "BG_ZONE", (-1 / 3, gi["share"]["hi"] + 0.01)):        # mutation: a background zone that reaches 1/2 -> a (wrong) background label
             self.assertEqual(A.grid_label(gi)["label"], A.LABEL_BG)
-        with mock.patch.object(A, "SHARE_HI", gi["share"]["lo"] - 0.01):                                    # ... a 2/3 line moved below it -> a (wrong) graph label
+        with mock.patch.object(A, "GRAPH_ZONE", (gi["share"]["lo"] - 0.01, 4 / 3)):      # ... a graph zone that reaches down to 1/2 -> a (wrong) graph label
             self.assertEqual(A.grid_label(gi)["label"], A.LABEL_GRAPH)
 
     def test_the_two_sides_are_not_interchangeable(self):
         self.assertNotEqual(self.gl([BG_PROFILE] * 2, sd=0.1)[1]["label"], self.gl([GRAPH_PROFILE] * 2, sd=0.1)[1]["label"])
+
+    def test_B1_a_negative_or_oversized_boundary_share_gets_no_label(self):
+        for s_true in (-0.6, 1.6):
+            prof = profile_for_share(s_true)
+            self.assertAlmostEqual((prof[16] - prof[8]), RISE, places=6)
+            gi, lab = self.gl([prof] * 2, sd=0.05)
+            self.assertAlmostEqual(gi["share"]["point"], s_true, delta=0.3)
+            self.assertEqual(lab["label"], A.LABEL_UNRESOLVED, (s_true, lab))
+            with mock.patch.object(A, "BG_ZONE", (-9.0, 1 / 3)), mock.patch.object(A, "GRAPH_ZONE", (2 / 3, 9.0)):   # mutation: the old one-sided lines (<= 1/3, >= 2/3) label them
+                self.assertIn(A.grid_label(gi)["label"], (A.LABEL_BG, A.LABEL_GRAPH))
+        gi, lab = self.gl([profile_for_share(-0.3)] * 2, sd=0.05)                              # s = -0.3 is inside [-1/3, 1/3] by truth, but its interval straddles -1/3 or not: the label must follow the interval
+        self.assertEqual(lab["label"], A.LABEL_BG if A.share_in_zone(gi["share"], A.BG_ZONE) else A.LABEL_UNRESOLVED)
+        c = crafted(share=(-0.3, -0.4, -0.2), by_boot=(-0.3, -0.3))
+        self.assertEqual(A.grid_label(c)["label"], A.LABEL_UNRESOLVED)                        # straddles -1/3
+        self.assertEqual(A.grid_label(crafted(share=(-0.1, -0.25, 0.05), by_boot=(-0.1, -0.1)))["label"], A.LABEL_BG)
+        self.assertEqual(A.grid_label(crafted(share=(-0.6, -0.7, -0.5), by_boot=(-0.6, -0.6)))["label"], A.LABEL_UNRESOLVED)
+        self.assertEqual(A.grid_label(crafted(share=(1.6, 1.5, 1.7), by_boot=(1.6, 1.6)))["label"], A.LABEL_UNRESOLVED)
+        self.assertEqual(A.grid_label(crafted(share=(1.2, 1.1, 1.3), by_boot=(1.2, 1.2)))["label"], A.LABEL_GRAPH)
+        self.assertEqual(A.grid_label(crafted(share=(1.2, 1.1, 1.5), by_boot=(1.2, 1.2)))["label"], A.LABEL_UNRESOLVED)      # reaches above 4/3
+
+    def test_resamples_with_nonpositive_total_fail_both_labels(self):
+        ok = crafted(share=(0.9, 0.8, 1.0))
+        self.assertEqual(A.grid_label(ok)["label"], A.LABEL_GRAPH)
+        self.assertEqual(A.grid_label(crafted(share=(0.9, 0.8, 1.0), n_bad=100))["label"], A.LABEL_UNRESOLVED)      # 10 % of the resamples had T <= 0
+        self.assertEqual(A.grid_label(crafted(share=(0.1, 0.0, 0.2), by_boot=(0.1, 0.1), n_bad=100))["label"], A.LABEL_UNRESOLVED)
+        self.assertEqual(A.grid_label(crafted(share=(0.9, 0.8, 1.0), n_bad=20))["label"], A.LABEL_GRAPH)             # 2 % <= 2.5 %: tolerated
+        with mock.patch.object(A, "TAIL", 0.5):                                                                      # mutation: failures tolerated
+            self.assertEqual(A.grid_label(crafted(share=(0.9, 0.8, 1.0), n_bad=100))["label"], A.LABEL_GRAPH)
 
     def test_not_reproduced(self):
         gi, lab = self.gl([FLAT_PROFILE] * 2, sd=0.15)
@@ -368,7 +496,7 @@ class GridLabelTest(unittest.TestCase):
         self.assertNotEqual(self.gl(rising, sd=0.15)[1]["label"], A.LABEL_NOT_REPRODUCED)
 
     def test_total_change_must_be_resolved_CHOICE6(self):
-        gi = crafted(share=(0.9, 0.8, 0.95), total=(0.3, -0.1, 0.7))                  # T's interval contains 0 although s's interval is wholly >= 2/3
+        gi = crafted(share=(0.9, 0.8, 0.95), total=(0.3, -0.1, 0.7))                  # T's interval contains 0 although s's interval is wholly inside [2/3, 4/3]
         self.assertEqual(A.grid_label(gi)["label"], A.LABEL_UNRESOLVED)
         self.assertIn("total change", A.grid_label(gi)["reason"])
         with mock.patch.object(A, "TOTAL_MUST_RESOLVE", False):                        # mutation: the share is used although its denominator is not resolved
@@ -376,19 +504,21 @@ class GridLabelTest(unittest.TestCase):
         gi2 = crafted(share=(0.9, 0.8, 0.95), total=(-0.5, -0.9, -0.1))                # a resolved but NEGATIVE total
         self.assertEqual(A.grid_label(gi2)["label"], A.LABEL_UNRESOLVED)
 
-    def test_boots_on_opposite_sides_block_the_label_CHOICE11(self):
-        gi = crafted(share=(0.8, 0.7, 0.9), by_boot=(0.95, 0.2))
+    def test_every_boot_must_sit_in_the_zone_CHOICE11(self):
+        gi = crafted(share=(0.8, 0.75, 0.9), by_boot=(0.95, 0.2))
         lab = A.grid_label(gi)
         self.assertEqual(lab["label"], A.LABEL_UNRESOLVED)
-        self.assertIn("opposite sides", lab["reason"])
-        with mock.patch.object(A, "CONFLICT_BLOCKS", False):                            # mutation: the interval alone decides
+        self.assertIn("a boot's own s", lab["reason"])
+        with mock.patch.object(A, "CONFLICT_BLOCKS", False):                            # mutation: the interval alone decides (it has no boot-to-boot variation)
             self.assertEqual(A.grid_label(gi)["label"], A.LABEL_GRAPH)
-        self.assertEqual(A.grid_label(crafted(share=(0.8, 0.7, 0.9), by_boot=(0.95, 0.5)))["label"], A.LABEL_GRAPH)      # boots 0.95 and 0.5: not opposite
-        self.assertEqual(A.grid_label(crafted(share=(0.8, 0.7, 0.9), by_boot=(0.95, None)))["label"], A.LABEL_UNRESOLVED)  # a boot with no positive total
+        self.assertEqual(A.grid_label(crafted(share=(0.8, 0.75, 0.9), by_boot=(0.95, 0.5)))["label"], A.LABEL_UNRESOLVED)   # 0.5 is in neither zone
+        self.assertEqual(A.grid_label(crafted(share=(0.8, 0.75, 0.9), by_boot=(0.95, None)))["label"], A.LABEL_UNRESOLVED)
+        self.assertEqual(A.grid_label(crafted(share=(0.2, 0.1, 0.3), by_boot=(0.1, 0.4)))["label"], A.LABEL_UNRESOLVED)     # a boot above 1/3
+        self.assertEqual(A.grid_label(crafted(share=(0.2, 0.1, 0.3), by_boot=(0.1, 0.3)))["label"], A.LABEL_BG)
 
-    def test_interval_must_lie_wholly_on_one_side(self):
-        self.assertEqual(A.grid_label(crafted(share=(0.7, 0.6, 0.8)))["label"], A.LABEL_UNRESOLVED)     # point above 2/3 but the interval reaches below it
-        self.assertEqual(A.grid_label(crafted(share=(0.3, 0.2, 0.4), by_boot=(0.3, 0.3)))["label"], A.LABEL_UNRESOLVED)
+    def test_interval_must_lie_wholly_inside_a_zone(self):
+        self.assertEqual(A.grid_label(crafted(share=(0.7, 0.6, 0.8), by_boot=(0.7, 0.7)))["label"], A.LABEL_UNRESOLVED)     # reaches below 2/3
+        self.assertEqual(A.grid_label(crafted(share=(0.3, 0.2, 0.4), by_boot=(0.3, 0.3)))["label"], A.LABEL_UNRESOLVED)     # reaches above 1/3
         self.assertEqual(A.grid_label(crafted(share=(0.2, 0.1, 0.3), by_boot=(0.2, 0.2)))["label"], A.LABEL_BG)
         self.assertEqual(A.grid_label(crafted(share=(0.9, 0.7, 1.0)))["label"], A.LABEL_GRAPH)
 
@@ -419,7 +549,7 @@ class GridLabelTest(unittest.TestCase):
 
     def test_share_is_computed_inside_one_resample(self):
         gi, _ = self.gl([GRAPH_PROFILE] * 2, sd=0.1)
-        self.assertGreater(gi["share"]["n_draws"], 500)
+        self.assertGreater(gi["share"]["n_draws"] + gi["share"]["n_bad"], 500)
         self.assertLessEqual(gi["share"]["lo"], gi["share"]["point"] + 1e-9)
         self.assertGreaterEqual(gi["share"]["hi"], gi["share"]["point"] - 1e-9)
 
@@ -638,6 +768,23 @@ class EndToEndGridTest(unittest.TestCase):
         self.assertEqual(c["server_valid"], 0)
         self.assertEqual(c["client_valid"], 60)
 
+    def test_gate_failure_and_descriptive_flags_in_the_summary_labels(self):
+        raw = grid_raw(self.tmp, BG_PROFILE, "gatefail", models=("a31", "nano"), event_sd=0.05)
+        S.write_raw(raw, [json.loads((raw / "plan.json").read_text())["plan"]["boots"][i] for i in (0, 1)], gate_ok=False)
+        r = A.analyze(raw)
+        self.assertIn("[gate 실패]", r["labels"]["GRID|nano"])
+        self.assertIn("(기술값)", r["labels"]["GRID|nano"])
+        self.assertIn("[gate 실패]", r["labels"]["GRID|a31"])
+        self.assertTrue(r["GRID"]["models"]["nano"]["server"]["label"]["gate_failed"])
+        self.assertNotIn("(기술값)", r["labels"]["GRID|a31"])
+
+    def test_exclusions_are_reported_per_boot_b_and_length(self):
+        raw = grid_raw(self.tmp, BG_PROFILE, "stall_cell", stalls=[(16, 7, 0.6, "join_end")])
+        cells = A.analyze(raw)["GRID"]["exclusion_by_cell"]["XGRID_g0"]
+        self.assertEqual(set(cells), {f"b{b}|L{L}" for b in G.B_GRID for L in G.R_LENGTHS})
+        self.assertEqual(cells["b16|L32768"], {"events": 5, "server_valid": 4, "excluded_stall": 1, "excluded_other": 0})
+        self.assertEqual(cells["b16|L4096"]["server_valid"], 5)
+
     def test_substrate_marks_are_summarised(self):
         raw = grid_raw(self.tmp, BG_PROFILE, "smi", seeds=(1, 2))
         p = raw / "boots" / "XGRID_g0.attempt0" / "events.jsonl"
@@ -651,6 +798,35 @@ class EndToEndGridTest(unittest.TestCase):
 
 
 class EndToEndMMTest(unittest.TestCase):
+    def raw_with_d0(self, tmp, status, health):
+        raw = Path(tmp) / "raw"
+        metas = []
+        boots = mm_case(tmp, [{}, {}, {}], [keys(24), {}, {}])
+        for bid, bt in boots.items():
+            d = raw / "boots" / f"{bid}.attempt0"
+            d.mkdir(parents=True)
+            (d / "events.jsonl").write_text("\n".join(json.dumps(e) for e in bt["events"]) + "\n")
+            res = {"status": "OK"}
+            if bid == "XGRID_d0":
+                res = {"status": status, "health_log": health}
+            (d / "result.json").write_text(json.dumps(res))
+            metas.append(S.meta(bid, bt["meta"]["kind"], "nano", mode=bt["meta"]["mode"]))
+        S.write_raw(raw, metas)
+        return raw
+
+    def test_mismatch_data_of_a_not_ok_attempt_is_used_after_a_clean_serial_end_check(self):
+        good = [{"where": "MM_rep1_end", "n_session_hits": 0, "prefill_http_ok": True}, {"where": "MM_serial_end", "n_session_hits": 0, "prefill_http_ok": True}]
+        r = A.analyze(self.raw_with_d0(tempfile.mkdtemp(), "SESSION_DEAD", good))
+        self.assertEqual(r["labels"]["MM"], A.LABEL_DISAGG_ONLY)
+        self.assertEqual(r["mm_from_not_ok_attempt"], ["XGRID_d0"])
+        self.assertEqual(r["GRID"]["models"], {})                                              # never used for the grid
+        bad = [{"where": "MM_serial_end", "n_session_hits": 1, "prefill_http_ok": True}]
+        self.assertEqual(A.analyze(self.raw_with_d0(tempfile.mkdtemp(), "SESSION_DEAD", bad))["labels"]["MM"], "NOT_ADJUDICATED_missing_boots_or_requests")
+        self.assertEqual(A.analyze(self.raw_with_d0(tempfile.mkdtemp(), "SESSION_DEAD", []))["labels"]["MM"], "NOT_ADJUDICATED_missing_boots_or_requests")
+        down = [{"where": "MM_serial_end", "n_session_hits": 0, "prefill_http_ok": False}]
+        self.assertEqual(A.analyze(self.raw_with_d0(tempfile.mkdtemp(), "SESSION_DEAD", down))["labels"]["MM"], "NOT_ADJUDICATED_missing_boots_or_requests")
+        self.assertIn("prefill_batch_log_lines_descriptive", r["MM"]["modes"]["D"])
+
     def test_analyze_reads_mm_from_a_raw_directory(self):
         tmp = tempfile.mkdtemp()
         raw = Path(tmp) / "raw"

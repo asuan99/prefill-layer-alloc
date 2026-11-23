@@ -75,7 +75,8 @@ class PlanTest(unittest.TestCase):
             else:
                 self.assertFalse([s for s in b["program"] if s["kind"].startswith("MM")])
 
-    def test_grid_events_registered(self):
+    def test_grid_events_alternate_and_flip_between_blocks(self):
+        first = {}
         for b in self.plan["boots"]:
             rs = [s for s in b["program"] if s["kind"] == "R_phase"]
             if b["block"] is None:
@@ -83,8 +84,55 @@ class PlanTest(unittest.TestCase):
                 continue
             self.assertEqual([s["b"] for s in rs], b["b_order"])
             for s in rs:
-                self.assertEqual(sorted(x["L"] for x in s["blocks"]), [4096, 32768])
-                self.assertTrue(all(x["K"] == 5 for x in s["blocks"]))
+                seq = [x["L"] for x in s["blocks"]]
+                self.assertEqual(len(seq), 10)                                          # 5 per length
+                self.assertTrue(all(x["K"] == 1 for x in s["blocks"]))
+                self.assertEqual(seq, [seq[0], 4096 if seq[0] == 32768 else 32768] * 5)   # 4k and 32k alternate inside the epoch
+                first[(s["b"], b["block"])] = seq[0]
+        for bb in G.B_GRID:
+            self.assertNotEqual(first[(bb, 0)], first[(bb, 1)])                          # flipped between the two blocks, for every b
+        self.assertEqual(sum(1 for bb in G.B_GRID if first[(bb, 0)] == 4096), 3)         # and half of the b values start with 4k in block 0
+
+    def test_position_pattern_checks_catch_the_old_layout(self):
+        bad = copy.deepcopy(self.plan)
+        for b in bad["boots"]:                                                          # the pre-repair layout: 5 x 4k then 5 x 32k
+            for s in b["program"]:
+                if s["kind"] == "R_phase":
+                    s["blocks"] = [{"L": 4096, "K": 5}, {"L": 32768, "K": 5}]
+        self.assertTrue(any("alternate" in p for p in G.plan_problems(bad)))
+        bad2 = copy.deepcopy(self.plan)                                                  # b = 8 starts with the same length in both blocks
+        ref = next(t for bb in bad2["boots"] if bb["block"] == 0 and bb["kind"] == "G" for t in bb["program"] if t["kind"] == "R_phase" and t["b"] == 8)["blocks"]
+        for b in bad2["boots"]:
+            if b["block"] == 1:
+                for s_ in b["program"]:
+                    if s_["kind"] == "R_phase" and s_["b"] == 8:
+                        s_["blocks"] = copy.deepcopy(ref)
+        self.assertTrue(any("balanced" in p or "disagree" in p for p in G.plan_problems(bad2)))
+
+    def test_plan_size_knob_and_candidates(self):
+        for args in ((2, 5), (4, 5), (2, 10), (3, 5)):
+            p = G.make_plan(*args)
+            self.assertEqual(G.plan_problems(p), [], args)
+            self.assertEqual(sum(1 for b in p["boots"] if b["kind"] == "G"), args[0])
+            self.assertEqual(p["params"], {"n_blocks": args[0], "k_events": args[1]})
+        self.assertEqual(G.sha(G.make_plan()), G.sha(G.make_plan(2, 5)))                # the default is 2 x 5
+        self.assertEqual(len({G.sha(G.make_plan(*a)) for a in ((2, 5), (4, 5), (2, 10))}), 3)
+        t = {a: G.time_model(G.make_plan(*a)) for a in ((2, 5), (4, 5), (2, 10))}
+        self.assertLess(t[(2, 5)]["runner_total_min"], t[(4, 5)]["runner_total_min"])
+        self.assertLess(t[(2, 5)]["runner_total_min"], t[(2, 10)]["runner_total_min"])
+        four = G.make_plan(4, 5)                                                          # 2:2 balance of the first-length position over 4 blocks
+        self.assertEqual(G.plan_problems(four), [])
+        bad = copy.deepcopy(four)
+        for b in bad["boots"]:
+            if b["block"] == 3:
+                b["block"] = 1
+        self.assertTrue(G.plan_problems(bad))
+
+    def test_graph_list_must_be_exactly_12_16_24_between_9_and_24(self):
+        self.assertTrue(G.graph_list_ok([1, 2, 4, 8, 12, 16, 24, 32, 64]))
+        self.assertFalse(G.graph_list_ok([1, 2, 4, 8, 12, 16, 20, 24, 32]))              # an extra size inside the window
+        self.assertFalse(G.graph_list_ok([1, 2, 4, 8, 12, 24, 32]))
+        self.assertFalse(G.graph_list_ok(None))
 
     def test_broken_plans_are_reported(self):
         for mut, needle in (
@@ -159,6 +207,7 @@ class CommandTest(unittest.TestCase):
     def test_env_has_log_flags_no_secrets_no_pdmux(self):
         base = {"PATH": "/bin", "HF_TOKEN": "x", "VESSLCTL_ACCESS_TOKEN": "y", "PDMUX_FOO": "1", "MC_FORCE_TCP": "1"}
         e = G.server_env(base, "nvlink", "/c")
+        self.assertEqual(e["TZ"], "UTC")
         self.assertEqual(e["SGLANG_LOG_MS"], "1")
         self.assertEqual(e["SGLANG_LOG_FORWARD_ITERS"], "1")
         self.assertEqual(e["MC_INTRANODE_NVLINK"], "1")

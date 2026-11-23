@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>하네스 감사 1회차 판정 기록: xfer_grid (2026-11-23)</title>
+<style>body{font-family:system-ui,'Noto Sans KR',sans-serif;max-width:1100px;margin:24px auto;padding:0 16px;line-height:1.5}table{border-collapse:collapse;font-size:13.5px}td,th{border:1px solid #bbb;padding:4px 8px;vertical-align:top}th{background:#eee}</style></head><body>
+<h1>하네스 감사 1회차 판정 기록 — xfer_grid (미봉인)</h1>
+<p>감사 판정(수리 뒤 제출 가능: BLOCKER 2, MAJOR 3, MINOR 13)을 메인 세션이 전한 내용 그대로 옮기고 수리 결과를 덧붙인 기록이다. 새 판정은 넣지 않았다. 감사자의 재현 스크립트는 세션 scratchpad의 <code>rev.py</code>·<code>order.py</code>·<code>guard.py</code>·<code>tcond.py</code>·<code>mut.py</code>였다. 위치는 수리 뒤 파일:줄이다(<code>workspace/engine-port/results/xfer_grid/</code>). 수리 시험은 <code>tests/test_xfer_grid_*.py</code>(134건 통과).</p>
+<table><tr><th>ID</th><th>등급</th><th>발견(전달받은 내용)</th><th>원 위치</th><th>수리 여부</th><th>수리 위치·내용</th></tr>
+<tr><td>B1</td><td>BLOCKER</td><td>경계 몫 s가 음수여도(s=−0.6) "배경 건수 쪽"이 99/100, s=1.6이면 "graph 크기 쪽"이 나옴</td><td>xg_analyze.py:433-434</td><td>수리</td><td>xg_analyze.py:358-359(구역 상수), :415-445(<code>share_in_zone</code>·<code>grid_label</code>): 배경 건수 쪽은 s 구간 전체가 [−1/3, 1/3], graph 크기 쪽은 [2/3, 4/3] 안일 때만. 시험: s=−0.6·1.6·−0.3 참과 구역 걸침 입력, 옛 한쪽 선을 되살린 변이</td></tr>
+<tr><td>B2</td><td>BLOCKER</td><td>하위 50% 밖 갈림 경로가 통합 0건 조건 없이 "분리 모드에서만"을 붙여 모순된 라벨 조합이 나옴(u=30/240, d=31/240, 분리 하위 50% 밖 1건)</td><td>xg_analyze.py:250-252</td><td>수리</td><td>xg_analyze.py:231-255(<code>mm_labels</code>): 이 경로의 라벨 삭제, 모드별 건수만 기술값(선택 13 삭제 표기). 목록 순서·대표 라벨 = 목록 첫째를 PREREG 선택 15에 명시. 시험: 무작위 3000입력에서 모순 조합 없음, 감사 반례</td></tr>
+<tr><td>M1</td><td>MAJOR</td><td>앞 Job 원자료에서 a31 b=16 32k 값이 에폭 안 위치 0/1/2에 따라 5.16/4.84/4.52 ms로 두 부팅에서 같게 나옴; 현 계획은 b=11은 4k 먼저, b=12는 32k 먼저라 m(12)−m(11)에 같은 방향 치우침</td><td>xg_spec.py:149</td><td>수리</td><td>xg_spec.py:142-160(<code>make_program</code>), :164-215(<code>make_plan</code>), :227-(<code>plan_problems</code>): 4k·32k 번갈아, 첫 길이는 b마다 블록 사이 뒤집기(4부팅이면 2:2), 모든 b의 위치 구성·균형 검사. plan sha 바뀜, cap_min 131 불변(시간 모형 불변)</td></tr>
+<tr><td>M2</td><td>MAJOR</td><td>계획 크기는 사용자 결정 대기: 계획을 인자 하나로 바꿀 수 있게, 기본은 2×5, 후보 3개 표</td><td>—</td><td>수리(후보 표 제공, 선택은 하지 않음)</td><td>xg_spec.py:56(<code>GRID_BLOCKS</code>), <code>make_plan(n_blocks, k_events)</code>, <code>time_model(plan)</code>; 후보 표는 PREREG §10</td></tr>
+<tr><td>M3</td><td>MAJOR</td><td>재표집이 부팅을 고정해 부팅 사이 변동을 못 봄(부팅 효과 sd 0.3 ms면 반반 참에서 틀린 라벨 39/200)</td><td>xg_analyze.py:361-402</td><td>수리</td><td>선택 11을 "온전한 부팅 전부의 s 점값이 라벨 구역 안"으로 강화(xg_analyze.py:424-445). PREREG §8에 지정 문장 두 개 삽입. 검출력 재계산에 부팅 효과 0.1·0.3 ms 포함</td></tr>
+<tr><td>m1</td><td>MINOR</td><td>T ≤ 0인 재표집을 버리지 말고 양쪽 라벨 모두 실패로 셈</td><td>xg_analyze.py(grid_intervals)</td><td>수리</td><td>:397(<code>n_bad</code>), :415-421: 구역 밖 2.5% 허용에 포함. 시험 포함</td></tr>
+<tr><td>m2</td><td>MINOR</td><td>생존 변이를 잡는 시험: 선택 1 백분위 max→min, 차 분포에 위치 0 포함, 앞 기준선 창을 [t_send−2, t_send+3]으로 민 것</td><td>tests</td><td>수리</td><td>tests/test_xfer_grid_analyze.py <code>SurvivorTest</code> 3건</td></tr>
+<tr><td>m3</td><td>MINOR</td><td>graph 목록 검사: 캡처 목록 ∩ [9,24] = {12,16,24} 정확히</td><td>xg_runner.py:242</td><td>수리</td><td>xg_spec.py:97(<code>graph_list_ok</code>), xg_runner.py:266</td></tr>
+<tr><td>m4</td><td>MINOR</td><td>서버 env에 <code>TZ=UTC</code> + 첫 이벤트에서 시계쌍 검증(어긋나면 BOOT_INVALID)</td><td>xg_spec.py(server_env), xg_runner.py</td><td>수리</td><td>xg_spec.py:137, xg_runner.py:77(<code>clock_pair_offset</code>)·:319(첫 워밍업 뒤 검사; 첫 이벤트가 아니라 첫 워밍업 단계 직후에 한다)</td></tr>
+<tr><td>m5</td><td>MINOR(공시)</td><td>멈춤 필터가 서버 값 이벤트도 제외</td><td>—</td><td>등록대로 두고 보고 추가</td><td>xg_analyze.py:708(<code>exclusion_by_cell</code>: (부팅, b, 길이)별 제외 건수), PREREG §9</td></tr>
+<tr><td>m6</td><td>MINOR(공시)</td><td><code>prefill_batch_hist</code>를 로그 #new-seq와 대조하는 기술값으로 사용</td><td>—</td><td>수리(기술값)</td><td>xg_analyze.py:591(<code>prefill_batch_log_lines_descriptive</code>)</td></tr>
+<tr><td>m7</td><td>MINOR</td><td><code>analyze_grid</code>가 gate_ok를 받아 Nano 격자에 gate 실패 병기, 요약 <code>GRID|nano</code>에 기술값 표시</td><td>xg_analyze.py</td><td>수리</td><td>:721, :723</td></tr>
+<tr><td>m8</td><td>MINOR</td><td>PREREG 문언: §4b ③을 코드와 일치, §6 "틀린 라벨" 문장에 모의한 참의 범위, "분리 모드의 다른 차이"에 서버 인자 차이</td><td>PREREG</td><td>수리</td><td>PREREG §4a·§4b·§6b (통합만 <code>--max-running-requests 64</code>, prefill만 <code>--enable-metrics</code>)</td></tr>
+<tr><td>m9</td><td>MINOR</td><td><code>xg_job.sh:24</code> 메시지의 PREREG_XFER_LOAD 오기</td><td>xg_job.sh:24(실제 25행)</td><td>수리</td><td>xg_job.sh:25 → PREREG_XFER_GRID</td></tr>
+<tr><td>m10</td><td>MINOR</td><td>D 부팅 격자 구간에서 세션이 죽어 재부팅 상한에 걸려도 MM_serial_end 건강 확인을 통과한 시도의 불일치 자료는 사용</td><td>—</td><td>수리(구현함)</td><td>xg_analyze.py:508(<code>load_mm_fallback</code>), PREREG 선택 14, 시험 포함</td></tr>
+<tr><td>m11</td><td>MINOR</td><td>§4d 표에 빠진 열 채우기</td><td>PREREG §4d</td><td>수리(해석: 라벨 단위로 종류·창·필터 열을 채움; 열 정의를 전달받지 못해 이렇게 읽었다)</td><td>PREREG §4d</td></tr>
+<tr><td>m12</td><td>MINOR</td><td>§8 인용 금지 문장이 상한 5를 넘으면 뜻이 겹치는 것을 합쳐 5 이하로</td><td>PREREG §8</td><td>수리</td><td>7개 → 5개(M3의 두 문장 포함)</td></tr>
+<tr><td>m13</td><td>MINOR(공시)</td><td>U자 드리프트 치우침 한 줄</td><td>—</td><td>수리(공시)</td><td>PREREG §9. throttle·<code>limited</code>·<code>graph_false_join</code>은 기술값이라고 PREREG §4d·§9에 적음</td></tr></table>
+<h2>수리하지 않은 것</h2>
+<ul><li>m5는 등록대로 둔다(서버 값 이벤트도 제외). m4의 시계쌍 검증은 첫 이벤트가 아니라 첫 워밍업 단계 직후다(이벤트 전에 일찍 드러남).</li>
+<li>M2: 계획 크기는 고르지 않았다(후보 3개 표만).</li></ul>
+<h2>수리 뒤 검출력</h2>
+<p>PREREG §6b와 <code>prereg_calc/power_sim_output.txt</code>.</p>
+</body></html>
