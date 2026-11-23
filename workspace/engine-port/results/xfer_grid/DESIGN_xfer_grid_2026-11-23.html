@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>출력 불일치 대조 + 배경 건수·graph 크기 격자 Job 설계안</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:980px;margin:24px auto;padding:0 16px;line-height:1.6;color:#1b1b1b;background:#fff}
+h1{font-size:1.4rem}h2{font-size:1.1rem;margin-top:1.8em;border-bottom:1px solid #ccc;padding-bottom:4px}
+table{border-collapse:collapse;width:100%;font-size:.9rem;margin:8px 0}th,td{border:1px solid #bbb;padding:5px 8px;text-align:left;vertical-align:top}
+th{background:#eee}code{background:#f1f1f1;padding:1px 4px;border-radius:3px}.note{background:#fff6d8;border:1px solid #d9c36a;padding:8px 12px;margin:10px 0}
+@media(prefers-color-scheme:dark){body{background:#161616;color:#e6e6e6}th{background:#2a2a2a}td,th{border-color:#555}code{background:#2a2a2a}.note{background:#3a3210;border-color:#7a6a20}}
+</style></head><body>
+<h1>출력 불일치 대조 + 배경 건수·graph 크기 격자 Job 설계안 (2026-11-23)</h1>
+<p class="note">설계안이다. 하네스·사전등록·봉인·감사·dry-run 전이고 측정 0이다. 아래의 "기대값"은 식과 앞 Job 판정서에서 가져온 사전 값이지 결과가 아니다. 시간은 <code>xl_spec</code> 시간 모형으로 낸 어림이다. 앞 Job 수치의 근거는 <code>../xfer_load/VERDICT_xfer_load_r1_2026-11-23.html</code>뿐이다.</p>
+
+<h2>1. 이 Job이 가르는 것</h2>
+<table>
+<tr><th>물음</th><th>왜 지금</th><th>결과에 따라 달라지는 것</th></tr>
+<tr><td><b>가.</b> Nano에서 4k 요청 16건을 동시에 보내면 같은 프롬프트의 앞 16토큰이 부팅 쌍별 9–24/80건 갈린다. 전달 때문인가, 전달이 없어도 생기는가.</td>
+<td>판정서 D·S3: 원인 미규명. a31의 0/80은 대조가 아니다. 첫 토큰(전달 전에 prefill이 내는 토큰)에서 갈린 건도 있다.</td>
+<td>전달이 없어도 같은 크기로 생기면 분리 모드를 쓰는 서빙 비교로 갈 수 있다(출력 대조 규칙만 바꾼다). 분리 모드에서만 생기면 서빙 비교 전에 엔진의 state 전달부터 고쳐야 한다.</td></tr>
+<tr><td><b>라.</b> 32k 요청이 합류한 뒤 토큰 간격 증가(32k−4k)가 식의 1.2–1.4배(배경 8건)에서 2.2–2.6배(배경 16건)로 커졌다. 배경 건수 때문인가, cuda graph 크기(12→24) 때문인가.</td>
+<td>판정서 C·J1: 두 요인이 함께 움직였고 두 점뿐이라 귀속 불가.</td>
+<td>"받는 쪽 상태를 보고 입장시키는 규칙"이 쓸 비용 식에 배경 건수 항이 필요한지, graph 크기 선택(구성 문제)인지가 갈린다.</td></tr>
+</table>
+
+<h2>2. 구성 (A100 ×2 한 Job, 한 노드)</h2>
+<p>앞 Job의 하네스(<code>xl_runner</code> 받는 쪽 구간, 보내는 쪽 묶음, 출력 토큰 기록)를 그대로 쓰고 계획만 바꾼다. 서버 인자는 앞 Job과 같다(bfloat16, flashinfer, radix OFF, piecewise OFF, temperature 0, 분리 모드는 mooncake·노드 안 NVLink). TCP 경로는 넣지 않는다(두 물음 모두 경로와 무관하고, 앞 Job의 TCP 부팅에서 배경 전체 멈춤과 세션 사망이 있었다).</p>
+<table>
+<tr><th>부팅</th><th>모드</th><th>횟수</th><th>하는 일</th><th>부팅당 어림</th></tr>
+<tr><td>U</td><td>Nano 통합 서버(전달 없음, GPU 1장)</td><td>3</td><td>불일치 구간</td><td>약 9분</td></tr>
+<tr><td>D</td><td>Nano 분리 모드·NVLink</td><td>3 (그중 2개는 뒤에 격자 구간을 이어서)</td><td>불일치 구간 (+ 격자 구간 15분)</td><td>9분 / 25분</td></tr>
+<tr><td>G</td><td>a31 분리 모드·NVLink</td><td>2</td><td>격자 구간</td><td>약 15분</td></tr>
+<tr><td>gate</td><td colspan="3">앞 Job과 같은 Nano 통합 대 분리 토큰 일치 검사</td><td>약 6분</td></tr>
+</table>
+<p>합계 어림: 러너 약 120분, 상한 약 160분(×1.3), GPU 약 4.1 GPU-h(상한 5.3). 두 GPU를 함께 쓰는 시간 비율은 약 78%(U 부팅 27분만 GPU 1장). U를 따로 1-GPU Job으로 떼면 이 비율은 100%가 되지만 "한 비교의 arm은 한 Job 안에" 규약을 어기므로 떼지 않는다.</p>
+
+<h2>3. 불일치 구간 (물음 가)</h2>
+<table>
+<tr><th>통제 요인</th><td>모델(Nano 실가중치), 프롬프트 80개(4k, 16개씩 5묶음; 앞 Job과 같은 생성 규칙·같은 seed), 보내는 순서, 출력 16토큰, temperature 0, 서버 인자, 같은 노드·같은 Job</td></tr>
+<tr><th>변인 요인</th><td>(1) 모드: 통합 / 분리 (2) 부팅: 모드별 3회 (3) 같은 부팅 안 반복: 80개 전체를 두 번 (4) 보내는 방식: 16건 동시 / 같은 80개를 한 건씩</td></tr>
+<tr><th>보는 값</th><td>같은 프롬프트의 앞 16토큰이 갈린 건수 ÷ 비교 수 — 부팅 쌍별(모드당 3쌍 × 80), 같은 부팅 안 반복(모드당 3 × 80), 동시 대 한 건씩(부팅당 80). 처음 갈린 위치와 그 자리 토큰 쌍. 세 번째 반복은 <code>return_logprob</code>·상위 2개를 켜고 보내 처음 갈린 자리의 1위·2위 logprob 차를 기록한다(앞의 두 반복은 앞 Job 조건 그대로 둔다).</td></tr>
+</table>
+<p><b>읽는 규칙 (실행 전 고정)</b></p>
+<table>
+<tr><th>출력</th><th>조건</th><th>뜻</th></tr>
+<tr><td>전달 없이도 생김</td><td>통합 모드 부팅 쌍 합계가 1건 이상</td><td>불일치에 전달이 필요하지 않다</td></tr>
+<tr><td>같은 크기</td><td>위에 더해, 두 모드의 부팅 쌍 합계 비율(각 /240)의 차이 95% 구간(부팅 쌍을 단위로 한 재표집)이 0을 포함</td><td>분리 모드가 더하는 몫을 이 Job 해상도에서 찾지 못함</td></tr>
+<tr><td>분리 모드에서만</td><td>통합 0/240이고 분리 12/240 이상</td><td>전달 경로(또는 분리 모드의 다른 차이)가 원인 후보. 서빙 비교 전에 엔진 확인</td></tr>
+<tr><td>가르지 못함</td><td>그 밖</td><td>라벨 없음</td></tr>
+<tr><td>접전 자리</td><td>logprob를 켠 반복에서, 처음 갈린 자리의 1위·2위 차가 그 부팅의 전체 (프롬프트 × 위치) 차 분포의 하위 5% 안인 비율이 90% 이상</td><td>갈림이 두 후보가 거의 같은 자리에서만 난다(기술값). 하위 50% 밖에서 갈린 건은 모드별로 따로 센다 — 분리 모드에만 있으면 "분리 모드에서만"과 같은 처리</td></tr>
+</table>
+<p><b>기대값과 어긋날 때의 뜻</b>: 앞 Job에서 처음 갈린 자리의 토큰 쌍이 120건 중 96건 같은 쌍 [1317, 1455]였고, 한 건씩 보낸 셀과 32k 셀(prefill 묶음 크기 1)은 0건이었다. 그래서 사전 예상은 "통합 모드에서도 부팅 쌍별 10–30%, 한 건씩은 0, 접전 자리"다. 통합이 0이면 예상이 틀린 것이고 state 전달 쪽을 본다. 같은 부팅 안 반복에서도 갈리면 부팅(가중치 적재·graph 캡처) 차이가 아니라 요청이 묶이는 시점의 흔들림이 원인 쪽이다.</p>
+<p>말할 수 없는 것: 이 구간은 4k·16건·출력 16토큰 한 셀이다. "state 전달이 정확하다"는 문장은 통합과 같은 크기가 나와도 쓰지 않는다(전달 오류가 수치 차에 묻힐 수 있다). a31은 넣지 않는다(dummy 가중치라 대조가 안 된다).</p>
+
+<h2>4. 격자 구간 (물음 라)</h2>
+<table>
+<tr><th>통제 요인</th><td>분리 모드·NVLink, 배경 스트림(입력 128·출력 4000), 긴 요청 길이 4k와 32k, 길이당 이벤트 5회, 출력 128토큰, 드리프트 보정 기준선, 부팅 2회(블록 순서 뒤집음) — 앞 Job 받는 쪽 구간과 같음</td></tr>
+<tr><th>변인 요인</th><td>배경 건수 b: 8 · 11 (합류 뒤 배치 9·12, graph 12) / 12 · 15 (배치 13·16, graph 16) / 16 · 23 (배치 17·24, graph 24). 모델: a31, Nano</td></tr>
+<tr><th>보는 값</th><td>32k−4k 합류 뒤 토큰 간격 차와, 그 값 ÷ 식 (k·Δc)/BW(a31 1.79 ms, Nano 0.23 ms; <code>xl_spec.join_extra_ms_pred</code>). 서버 decode 로그의 step 시각을 주 값으로, 클라이언트 chunk 시각을 병기(앞 Job은 클라이언트 기준). 구간마다 GPU 클럭·전력 제한 상태 기록</td></tr>
+</table>
+<p><b>읽는 규칙 (실행 전 고정, 모델별)</b>: b=8에서 b=23까지 배수의 총 변화를 세 "같은 graph 안" 구간(8→11, 12→15, 16→23)과 두 "graph가 바뀌는" 경계(11→12, 15→16)로 나눈다.</p>
+<table>
+<tr><th>출력</th><th>조건</th></tr>
+<tr><td>graph 크기 쪽</td><td>두 경계의 합이 총 변화의 2/3 이상이고, 같은 graph 안 세 구간의 95% 구간이 모두 0을 포함</td></tr>
+<tr><td>배경 건수 쪽</td><td>같은 graph 안 세 구간의 합이 총 변화의 2/3 이상이고, 두 경계의 95% 구간이 모두 0을 포함</td></tr>
+<tr><td>재현 안 됨</td><td>b=8과 b=16의 배수 차 95% 구간이 0을 포함(앞 Job의 증가가 다시 나오지 않음)</td></tr>
+<tr><td>가르지 못함</td><td>그 밖</td></tr>
+</table>
+<p>구간은 부팅을 단위로 내지 못한다(부팅 2회). 앞 Job 판정서 R6과 같은 한계이므로 이벤트 재표집 구간과 부팅별 값을 함께 적고, 두 부팅의 방향이 다르면 그 구간은 "가르지 못함"으로 둔다.</p>
+<p><b>기대값과 해상도</b>: 앞 Job 값은 a31 2.17 ms(b=8)·3.99 ms(b=16), Nano 0.32·0.59 ms다. a31은 기준선 모형 불확실성이 ±0.3 ms라 한 구간의 변화가 0.6 ms 이상이어야 읽힌다 — b=8→16의 변화 1.8 ms가 한 요인에 몰려 있으면 읽히고, 다섯 구간에 고르게 퍼져 있으면 "가르지 못함"이 나온다. Nano는 총 변화가 0.27 ms라 이 격자로는 가르기 어렵다고 미리 본다(Nano는 기술값, 판정은 a31). 식은 피크 대역폭 하한이라 배수가 1을 넘는 것 자체는 어긋남이 아니다.</p>
+<p>어느 출력이 나와도 "식에 항을 더한다"는 문장은 이 Job만으로 쓰지 않는다. graph 크기 쪽이면 다음 물음은 graph 크기 목록을 바꾼 부팅이고, 배경 건수 쪽이면 실효 대역폭이 배치와 함께 떨어지는지를 고정 배치 자료(2026-11-17, 157셀)와 대조한다.</p>
+
+<h2>5. 앞 Job에서 고쳐 넣을 것</h2>
+<ul>
+<li>배경 전체 멈춤 필터를 사전등록에 넣는다(앞 Job은 필터가 없어 한 에폭이 TCP 라벨을 미결로 만들었다).</li>
+<li>전달 세션이 죽은 부팅은 OK로 두지 않고 다시 부팅한다(앞 Job 러너의 설계 공백).</li>
+<li>출력 토큰 전체와 prefill 묶음 구성(어느 요청이 같은 forward에 들어갔는지)을 요청별로 남긴다.</li>
+</ul>
+
+<h2>6. 제출 전에 확인할 것</h2>
+<ul>
+<li>분리 모드에서 <code>return_logprob</code>가 실제로 값을 돌려주는지 — 코드 경로는 있다(<code>disaggregation/decode.py:1014</code>), GPU 미확인. Workspace <code>pdmux-disagg</code>에서 요청 1건으로 본다(참고값). 안 되면 logprob 반복은 통합 모드에만 두고 "접전 자리" 규칙은 통합 모드 한정으로 줄인다.</li>
+<li>decode 서버가 배경 23건 + 긴 요청 1건에서 graph 24로 도는지(부팅 로그의 <code>cuda_graph_bs</code>와 decode 로그의 배치 크기).</li>
+<li>a31 메모리: 32k + 배경 23건은 등록 한도(풀의 85%) 안이다(<code>xl_spec.r_memory</code> 계산).</li>
+</ul>
+
+<h2>7. 절차와 사용자 결정</h2>
+<p>순서: 위 확인 2건(Workspace, 참고값) → 하네스 수정·CPU 시험 → 사전등록 → 하네스 감사 1회 → 봉인 → <code>launch.sh</code> dry-run → 승인 → 제출 → <code>fetch.sh</code> 회수 → 분석 → 결과 감사 1회.</p>
+<table>
+<tr><th>정할 것</th><th>권고</th><th>다른 선택</th></tr>
+<tr><td>격자에 Nano를 넣을지</td><td>넣는다(두 모델 비 6.8–6.9 대 식 7.8을 여섯 점에서 다시 본다, 추가 약 30분)</td><td>a31만(러너 약 90분)</td></tr>
+<tr><td>통합 모드 arm을 같은 Job에 둘지</td><td>같은 Job(GPU 1장이 27분 쉰다)</td><td>1-GPU Job으로 분리(다른 노드가 될 수 있어 비교가 약해진다)</td></tr>
+<tr><td>logprob 반복</td><td>넣는다</td><td>뺀다(비율 대조만 남는다)</td></tr>
+</table>
+</body></html>

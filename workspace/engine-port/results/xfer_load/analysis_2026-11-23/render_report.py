@@ -169,9 +169,9 @@ for k, v in CLK["boots"].items():
                      f(g1["frac_any_non_idle_reason"], 1, True), f(g1["busy_sm_mhz_mean"], 0)])
 stall_rows = []
 for s in STALL:
-    hits = [f"{x['L'] // 1024}k k={x['k']}" + (" (합류 창 안)" if x["stall_in_join_window"] else " (그 이벤트 앞 조용한 구간)") for x in s["events_in_epoch"]
+    hits = [f"{x['L'] // 1024}k k={x['k']}" + (" (합류 창 안)" if x["stall_in_join_window"] else " (멈춤 시작 뒤 12 s 안에 송신)") for x in s["events_in_epoch"]
             if x["stall_in_join_window"] or 0 < x["t_send_minus_stall_start_s"] < 12]
-    stall_rows.append([short(s["boot"]), s["b"], s["epoch"], f(s["stall_s"], 2), ", ".join(hits) or "이벤트 사이(조용한 구간 앞쪽/뒤쪽)"])
+    stall_rows.append([short(s["boot"]), s["b"], s["epoch"], f(s["stall_s"], 2), ", ".join(hits) or "뒤 12 s 안에 보낸 이벤트 없음"])
 
 # boot table
 rd = json.loads((here.parent.parent / "xfer_load_runs" / JOB / "RUN_DONE.json").read_text())
@@ -201,12 +201,13 @@ th{{background:#f0f0f0}} td:first-child,th:first-child{{text-align:left}} table.
 .tag{{background:#ffe9b3;padding:0 4px;font-size:12px}} code{{background:#f3f3f3;padding:0 3px}} h2{{border-bottom:1px solid #ccc}}
 </style></head><body>
 <h1>부하 중 KV 전달 측정 분석 (분리 모드, A100 ×2 한 Job)</h1>
+<p><b>문안 수정(2026-11-23, 2회차 diff 감사 반영)</b>: 결과 감사 1회차 판정서(<code>VERDICT_xfer_load_r1_2026-11-23.html</code>)가 요구한 4건을 반영했다 — “최소 검출 비율”을 “sham 기반 최소 검출 비율”로, 드리프트 기울기에 판정 셀 에폭 값 병기, 다른 노드 Job(xfer_time)과의 산문 비교 2곳 정리, 배경 전체 멈춤 표의 라벨과 창 대조 문장(1회차의 위치별 건수는 2회차 감사에서 분석기 창 정의와 맞지 않아 싣지 않았다). 등록 라벨·표의 수치·봉인 분석기 출력은 바뀌지 않았다.</p>
 <p>Job <code>{JOB}</code> (job-0tculwwa1m9n, rc 0, 컨테이너 2026-11-22 19:03:11–20:40:43 UTC). 사전등록
 <code>PREREG_XFER_LOAD_rev1_2026-11-23.html</code>(v8.1, 봉인 지문 <code>6a45e349…</code>)의 규칙만 썼다. 작성 2026-11-23, result-analyst. 정본 아님 — 반영은 감사 뒤 promote.
 등록 분석기 출력: <code>analysis_2026-11-23/ANALYSIS_REGISTERED_LOCAL.json</code>. 봉인 밖 보조 계산은 <code>analysis_2026-11-23/xl_aux_*.py</code>(이름에 <code>outside_seal</code>이 붙은 JSON)이고 본문에 <span class="tag">봉인 밖</span>으로 표시했다. 이 문서는 <code>analysis_2026-11-23/render_report.py</code>가 만든다. 커밋 주의: <code>ANALYSIS_REGISTERED_LOCAL.json</code>, Job의 <code>ANALYSIS_PRELIM.json</code>, <code>AUX_R_EVENTS_outside_seal.json</code> 세 파일은 인용 정지 검사(<code>check_citation_stops.py</code>)가 부동소수 자릿수가 인용 정지 목록의 숫자와 우연히 일치해 걸려 커밋하지 않았다(작업 트리에만 있음, 원자료에서 다시 만들 수 있다).</p>
 
 <div class="box"><b>한 줄 요약.</b> 받는 쪽(R) 등록 라벨: <b>NVLink = FOLD</b>(판정 셀 32k·b=16, 전달 대비 잃은 decode 시간 비율 Nano {f(nv['nano']['loss_fraction']['point'], 1, True)} [{f(nv['nano']['loss_fraction']['lo'], 1, True)}, {f(nv['nano']['loss_fraction']['hi'], 1, True)}], a31 {f(nv['a31']['loss_fraction']['point'], 1, True)} [{f(nv['a31']['loss_fraction']['lo'], 1, True)}, {f(nv['a31']['loss_fraction']['hi'], 1, True)}], 접는 선 20%),
-<b>TCP = UNRESOLVED</b>(a31 최소 검출 비율 {f(tcp['a31']['mde_loss_fraction'], 1, True)} &gt; 10% — 원인은 a31·TCP 블록 1의 한 에폭에서 배경 스트림 전체가 4.37 s 멈춘 일 하나, §5).
+<b>TCP = UNRESOLVED</b>(a31 sham 기반 최소 검출 비율 {f(tcp['a31']['mde_loss_fraction'], 1, True)} &gt; 10% — 원인은 a31·TCP 블록 1의 한 에폭에서 배경 스트림 전체가 4.37 s 멈춘 일 하나, §5).
 a31·TCP 블록 1 부팅은 중간에 전달 세션이 죽어 R b=16 4k·b=0과 S 전부가 비었다(재시도 0; 러너는 부팅을 OK로 기록). 얹고 있는 비용 식 대조: b=8에서 측정이 식의 1.2–1.4배, b=16에서 2.2–2.6배(a31·Nano NVLink). 보내는 쪽(S)은 라벨 없이 값만 낸다: NVLink 4k·16 X̄÷P1 Nano {f(sd['nvlink']['nano']['ratio_mean_over_boots'], 4)}, a31 {f(sd['nvlink']['a31']['ratio_mean_over_boots'], 4)}.</div>
 
 <h2>0. 요약 (4항목)</h2>
@@ -222,7 +223,7 @@ a31·TCP 블록 1 부팅은 중간에 전달 세션이 죽어 R b=16 4k·b=0과 
 <li>지문: 로컬 <code>xl_digest.py check --file HARNESS_DIGEST.txt</code> rc 0. Job 커밋 <code>8469aca3</code>의 HARNESS_DIGEST.txt 지문 = 봉인 지문 <code>6a45e349f525769db896831691df789f95b7e8d7b06d589d4918bb2b079d2c66</code>(같음). 제출 명령에 <code>PDMUX_XLOAD_SEALED=1</code>(dry-run v8 기록)이고 xl_job.sh는 그 경우 지문 불일치면 rc 13으로 멈추는데 Job은 rc 0. <code>RUN_DONE.json</code>의 plan_sha <code>8d31d76e…</code> = HARNESS_DIGEST plan_sha. 커밋 8469aca3 이후 봉인 대상 파일 변경 0.</li>
 <li>등록 분석기 <code>xl_analyze.py</code>(수정 없음)를 로컬에서 raw에 다시 돌린 결과가 Job 안 <code>ANALYSIS_PRELIM.json</code>과 JSON 값 전체 일치(True).</li>
 <li>기판: 한 Job·한 호스트(<code>job-0tculwwa1m9n-zr7nx</code>), A100-SXM4-80GB ×2(GPU0 <code>GPU-b35f5993…</code>, GPU1 <code>GPU-ba46e93f…</code>), 드라이버 580.178.04, 이미지 <code>…xfer-runtime@sha256:9ef3e14e…</code>, 전력 한도 400 W. 모든 비교(모델·경로·블록)가 같은 Job·같은 두 GPU라 기판 confound 없음. 직전 xfer_time Job과 노드·GPU가 다르다(GPU-e9d45fa2…) — 두 Job 수치를 한 풀에 섞지 않았다. KISTI 수치와 섞지 않았다.</li>
-<li>CPU cgroup: 22 CPU 한도(<code>cpu.max 2200000 100000</code>), Job 동안 throttle 140회(xfer_time 145회와 같은 규모).</li>
+<li>CPU cgroup: 22 CPU 한도(<code>cpu.max 2200000 100000</code>), Job 동안 throttle 140회.</li>
 </ul>
 
 <h3>1a. 게이트 · 부팅</h3>
@@ -234,19 +235,19 @@ a31·TCP 블록 1 부팅은 중간에 전달 세션이 죽어 R b=16 4k·b=0과 
 <h3>1b. GPU 클럭 (기판 기록) <span class="tag">봉인 밖</span></h3>
 <p>clk_summary: 전체 표본 {CLK['whole_job']['0']['n']:,}개(GPU별) 중 GPU 0에서 {f(CLK['whole_job']['0']['frac_swpowercap'], 1, True)}가 throttle 표시. 원인 비트는 전부 <code>0x4 SwPowerCap</code>(400 W 전력 상한)이고 열(0x20·0x40)·HW slowdown(0x8)은 0이다. GPU 1(decode)은 0. 부팅 구간(ready → end)별:</p>
 {table(["부팅", "GPU0 표본", "GPU0 SwPowerCap 비율", "GPU0 busy 평균 MHz", "GPU0 최대 W", "GPU1 비idle 사유 비율", "GPU1 busy 평균 MHz"], clk_rows, "small")}
-<p>읽는 법: 같은 (모델, 경로)의 두 블록이 거의 같다(Nano 48–52%, a31 NVLink 38/38%, a31 TCP 28/25% — 블록 1은 일찍 끝남). prefill GPU가 연속 계산할 때 전력 상한에 닿는 것이며(xfer_time과 같은 양상), 받는 쪽 값은 decode GPU(GPU1, throttle 0)의 토큰 간격에서 나온다. 보내는 쪽 분모 P1(prefill 시간)은 이 상한이 걸린 상태의 값이다.</p>
+<p>읽는 법: 같은 (모델, 경로)의 두 블록이 거의 같다(Nano 48–52%, a31 NVLink 38/38%, a31 TCP 28/25% — 블록 1은 일찍 끝남). prefill GPU가 연속 계산할 때 전력 상한에 닿는 것이며(다른 노드에서 돈 xfer_time Job에서도 본 양상이나 두 Job의 값은 서로 비교하지 않는다), 받는 쪽 값은 decode GPU(GPU1, throttle 0)의 토큰 간격에서 나온다. 보내는 쪽 분모 P1(prefill 시간)은 이 상한이 걸린 상태의 값이다.</p>
 
 <h2>2. 받는 쪽(R) — 등록 라벨과 셀 값</h2>
 <p>통계량 = 전달 창(3 step 대칭 패딩)에서 잃은 decode 시간 ÷ 그 전달의 길이(<code>transfer_loss_fraction</code>), 이벤트마다, 부팅 안 이벤트를 재표집하는 군집 부트스트랩 95% 구간. 기준선은 드리프트 보정(step = a + c·누적 토큰, 자기 조용한 구간 제외). 라벨 규칙: 두 모델 모두 상한 &lt; 20% → FOLD / a31 하한 ≥ 50% 이고 Nano 상한 &lt; 20% → KEEP / 그 밖 INTERMEDIATE; 어느 모델이든 sham 기반 최소 검출 비율 &gt; 10%면 UNRESOLVED; 판정 셀 Nano 앞 16토큰 불일치 ≥ 1건이면 UNRESOLVED.</p>
-<table><tr><th>경로</th><th>등록 라벨</th><th>Nano 상한 / 선까지</th><th>a31 상한 / 선까지</th><th>최소 검출 비율 Nano / a31</th><th>판정 셀 Nano 앞 16 불일치</th><th>판정 셀 17번째 이후만 갈린 건수</th></tr>
+<table><tr><th>경로</th><th>등록 라벨</th><th>Nano 상한 / 선까지</th><th>a31 상한 / 선까지</th><th>sham 기반 최소 검출 비율 Nano / a31</th><th>판정 셀 Nano 앞 16 불일치</th><th>판정 셀 17번째 이후만 갈린 건수</th></tr>
 <tr><td>NVLink</td><td><b>{rl['R|nvlink']}</b></td><td>{f(nv['nano']['loss_fraction']['hi'], 1, True)} / {f(0.2 - nv['nano']['loss_fraction']['hi'], 1, True)}p</td><td>{f(nv['a31']['loss_fraction']['hi'], 1, True)} / {f(0.2 - nv['a31']['loss_fraction']['hi'], 1, True)}p</td><td>{f(nv['nano']['mde_loss_fraction'], 2, True)} / {f(nv['a31']['mde_loss_fraction'], 2, True)}</td><td>0</td><td>{late['R|b16|L32768']}</td></tr>
 <tr><td>TCP</td><td><b>{rl['R|tcp']}</b></td><td>{f(tcp['nano']['loss_fraction']['hi'], 2, True)}</td><td>{f(tcp['a31']['loss_fraction']['hi'], 2, True)}</td><td>{f(tcp['nano']['mde_loss_fraction'], 2, True)} / <span class="warn">{f(tcp['a31']['mde_loss_fraction'], 1, True)}</span></td><td>0</td><td>{late['R|b16|L32768']}</td></tr></table>
 <p>R 전체(판정 셀 밖 포함): 앞 16토큰 불일치 키 3개(모두 4k: b=8 k=0·k=1, b=16 k=0), 17번째 이후만 갈린 부팅 쌍 b=16·4k {late['R|b16|L4096']}건, b=8·4k {late['R|b8|L4096']}건, 32k 셀 0건(§4).</p>
 <p>셀 전체(등록 분석기 셀 요약; 비율은 %):</p>
-{table(["셀", "이벤트", "잃은 비율 점", "95% 구간", "부팅별 평균 (b0 / b1)", "최소 검출 비율", "sham 수 전달 / 합류", "끝을 t_c에 고정한 변형 [95%]", "창이 t_c를 넘는 길이 중앙 (ms)", "잃은 시간 점 (ms)", "전달 시간 중앙 b0 / b1 (ms)", "b=0 대비 (Q3) b0 / b1", "도착 정지 중앙 (ms)", "토큰 불일치 이벤트"], r_rows, "small")}
+{table(["셀", "이벤트", "잃은 비율 점", "95% 구간", "부팅별 평균 (b0 / b1)", "sham 기반 최소 검출 비율", "sham 수 전달 / 합류", "끝을 t_c에 고정한 변형 [95%]", "창이 t_c를 넘는 길이 중앙 (ms)", "잃은 시간 점 (ms)", "전달 시간 중앙 b0 / b1 (ms)", "b=0 대비 (Q3) b0 / b1", "도착 정지 중앙 (ms)", "토큰 불일치 이벤트"], r_rows, "small")}
 <p><img src="analysis_2026-11-23/figures/r_loss_fraction_by_cell.png" width="1000"><br>
-볼 것: 왼쪽(NVLink) 보라 띠 안(판정 셀)의 두 점과 위쪽 막대 끝이 빨간 점선(20%)보다 아래다 — FOLD. 검은 짧은 선은 부팅별 평균: Nano는 두 부팅이 6.7%와 3.6%로 벌어져 있다. 오른쪽(TCP)은 모든 점이 0 근처인데 a31 판정 셀의 빈 삼각형(최소 검출 비율 18%)만 회색 점선(10%) 위에 있어 UNRESOLVED다.</p>
-<p>검출 조건 기술값: 드리프트 보정 기울기(1000토큰당, 부팅 중앙) Nano 0.98–1.00%, a31 6.2–8.5%(블록 1 TCP가 6.2%; 프로브 2의 a31 5.8–10.6%와 같은 대역) <span class="tag">봉인 밖 덤프</span>. sham 창은 이벤트당 전달 2 + 합류 2 규칙대로 판정 셀에서 NVLink 20/20, TCP Nano 20 · a31 16(블록 1의 이벤트 3건분). decode 확인 한 step 편향 한계(§12 공시 항목): 최대 step ÷ P1 = Nano 0.036, a31 0.052(사전등록 모형 값, 보내는 쪽 비에 해당).</p>
+볼 것: 왼쪽(NVLink) 보라 띠 안(판정 셀)의 두 점과 위쪽 막대 끝이 빨간 점선(20%)보다 아래다 — FOLD. 검은 짧은 선은 부팅별 평균: Nano는 두 부팅이 6.7%와 3.6%로 벌어져 있다. 오른쪽(TCP)은 모든 점이 0 근처인데 a31 판정 셀의 빈 삼각형(sham 기반 최소 검출 비율 18%)만 회색 점선(10%) 위에 있어 UNRESOLVED다.</p>
+<p>검출 조건 기술값: 드리프트 보정 기울기(1000토큰당, 부팅 중앙) Nano 0.98–1.00%, a31 6.2–8.5%(전 셀을 합친 부팅 중앙값이다, 블록 1 TCP가 6.2%; NVLink 판정 셀 에폭만 보면 a31 10.5–11.9% — 감사 r1 재계산, <code>VERDICT_xfer_load_r1_2026-11-23.html</code>) <span class="tag">봉인 밖 덤프</span>. sham 창은 이벤트당 전달 2 + 합류 2 규칙대로 판정 셀에서 NVLink 20/20, TCP Nano 20 · a31 16(블록 1의 이벤트 3건분). decode 확인 한 step 편향 한계(§12 공시 항목): 최대 step ÷ P1 = Nano 0.036, a31 0.052(사전등록 모형 값, 보내는 쪽 비에 해당).</p>
 <div class="q"><b>C1</b>(그대로 승계): “NVLink 받는 쪽 손실 비율은 전달 창과 긴 요청의 합류 첫 step을 가르지 못한 값이다. ‘전달 자체가 decode를 X% 멈췄다’로 인용하지 않는다.” — 이 Job에서 끝을 t_c에 고정한 변형은 Nano {f(nv['nano']['loss_fraction_end_at_tc']['point'], 1, True)} [{f(nv['nano']['loss_fraction_end_at_tc']['lo'], 1, True)}, {f(nv['nano']['loss_fraction_end_at_tc']['hi'], 1, True)}], a31 {f(nv['a31']['loss_fraction_end_at_tc']['point'], 1, True)} [{f(nv['a31']['loss_fraction_end_at_tc']['lo'], 1, True)}, {f(nv['a31']['loss_fraction_end_at_tc']['hi'], 1, True)}]이고, 패딩 창이 t_c를 넘는 길이 중앙은 Nano {f(nv['nano']['window_past_tc_ms_median'], 1)} ms, a31 {f(nv['a31']['window_past_tc_ms_median'], 1)} ms다(두 값 모두 라벨 입력 아님).</div>
 
 <h2>3. 얹고 있는 비용 — 식 대조 (Q7, 라벨 없음)</h2>
@@ -277,11 +278,11 @@ a31·TCP 블록 1 부팅은 중간에 전달 세션이 죽어 R b=16 4k·b=0과 
 
 <h2>5. 배경 전체 멈춤 <span class="tag">봉인 밖</span></h2>
 <p>배경 스트림 전부가 동시에 0.2 s 넘게 토큰을 받지 못한 구간(<code>xl_aux_stalls.py</code>):</p>
-{table(["부팅", "b", "에폭", "멈춤 (s)", "걸린 이벤트 창"], stall_rows, "small")}
+{table(["부팅", "b", "에폭", "멈춤 (s)", "가까운 이벤트(합류 창 겹침 / 멈춤 시작 뒤 12 s 안 송신)"], stall_rows, "small")}
 <ul>
-<li>a31·TCP 블록 1, b=16 에폭 1의 4.37 s 멈춤은 32k k=0의 decode 종료 약 1 s 뒤, k=1의 조용한 구간 안이다. decode 로그에 20:02:29 → 20:02:34 사이 줄이 하나도 없다(decode 배치 줄은 평소 0.5 s 간격, 경고·오류 줄 없음). 이 구간에 놓인 sham 손실이 3,110 ms·277 ms로 나와 판정 셀 sham 표준편차가 752 ms가 됐고, 최소 검출 비율이 18.1%로 올라 TCP 라벨이 UNRESOLVED가 됐다.</li>
-<li>확인 계산(라벨을 다시 매기지 않는다): 봉인 분석기와 같은 식으로 부팅별 최소 검출 비율은 블록 0 {f(tm['a31|XLOAD_b0_a31_tcp']['mde_fraction'], 2, True)}, 블록 1 {f(tm['a31|XLOAD_b1_a31_tcp']['mde_fraction'], 1, True)}; 멈춤이 걸린 에폭(이벤트 1건, sham 2개)을 빼면 {f(tm['a31|both_boots_without_stalled_epoch']['mde_fraction'], 2, True)}. 즉 UNRESOLVED는 이 멈춤 하나에서 왔다. 등록 라벨은 UNRESOLVED 그대로다 — 등록 규칙에 사후 필터를 넣으면 그것이 새 규칙이 된다.</li>
-<li>멈춤 13건 중 12건이 TCP 부팅(Nano TCP 7, a31 TCP 블록 1의 5), 1건이 a31 NVLink(이벤트 사이 구간), Nano NVLink 0건. 원인(서버 프로세스 정지, CPU 한도 throttle, 파이썬 GC 등)은 로그로 가리지 못했다 — 미규명.</li>
+<li>a31·TCP 블록 1, b=16 에폭 1의 4.37 s 멈춤은 32k k=0의 decode 종료 약 1 s 뒤, k=1의 조용한 구간 안이다. decode 로그에 20:02:29 → 20:02:34 사이 줄이 하나도 없다(decode 배치 줄은 평소 0.5 s 간격, 경고·오류 줄 없음). 이 구간에 놓인 sham 손실이 3,110 ms·277 ms로 나와 판정 셀 sham 표준편차가 752 ms가 됐고, sham 기반 최소 검출 비율이 18.1%로 올라 TCP 라벨이 UNRESOLVED가 됐다.</li>
+<li>확인 계산(라벨을 다시 매기지 않는다): 봉인 분석기와 같은 식으로 부팅별 sham 기반 최소 검출 비율은 블록 0 {f(tm['a31|XLOAD_b0_a31_tcp']['mde_fraction'], 2, True)}, 블록 1 {f(tm['a31|XLOAD_b1_a31_tcp']['mde_fraction'], 1, True)}; 멈춤이 걸린 에폭(이벤트 1건, sham 2개)을 빼면 {f(tm['a31|both_boots_without_stalled_epoch']['mde_fraction'], 2, True)}. 즉 UNRESOLVED는 이 멈춤 하나에서 왔다. 등록 라벨은 UNRESOLVED 그대로다 — 등록 규칙에 사후 필터를 넣으면 그것이 새 규칙이 된다.</li>
+<li>멈춤 13건 중 12건이 TCP 부팅(Nano TCP 7, a31 TCP 블록 1의 5), 1건이 a31 NVLink, Nano NVLink 0건. a31 NVLink의 1건은 그 에폭 마지막 이벤트의 decode 종료 뒤라 봉인 분석기의 어느 창(조용한 구간·전달 창·합류 창)에도 걸리지 않았고, NVLink 판정 셀과 식 대조 NVLink 칸에는 멈춤이 들어가지 않았다(감사 r2 대조). TCP UNRESOLVED는 a31 TCP b=16 에폭 1의 4.37 s 멈춤(조용한 구간)에서 왔다. 1회차 판정서의 위치별 건수(합류 창 2 / 조용한 구간 5 / 에폭 꼬리 6, 분석 창 7건)는 분석기 창 정의와 맞지 않아(감사 r2) 인용하지 않는다. 원인(서버 프로세스 정지, CPU 한도 throttle, 파이썬 GC 등)은 로그로 가리지 못했다 — 미규명.</li>
 </ul>
 
 <h2>6. 사전 참고값(프로브) 대비 · 실재성</h2>
@@ -292,14 +293,14 @@ a31·TCP 블록 1 부팅은 중간에 전달 세션이 죽어 R b=16 4k·b=0과 
     ["식 대조 Nano", "0.3–0.6 ms", "NVLink 0.32 / 0.59, TCP 4.90 / −0.09 ms", "TCP 두 칸은 단일 이벤트에 끌려감(§3)"],
     ["S NVLink 4k·16 Nano", "≈ 0.02", f(sd['nvlink']['nano']['ratio_mean_over_boots'], 4), "맞음"],
     ["S NVLink 4k·16 a31", "≈ 0.07", f(sd['nvlink']['a31']['ratio_mean_over_boots'], 4), "맞음"],
-    ["R TCP 검출 조건(a31 b=16은 프로브 미확인 셀 (c))", "충족 예상", f"a31 최소 검출 {f(tcp['a31']['mde_loss_fraction'], 1, True)}", "미달 — 4.37 s 멈춤 하나(§5)"],
+    ["R TCP 검출 조건(a31 b=16은 프로브 미확인 셀 (c))", "충족 예상", f"a31 sham 기반 최소 검출 비율 {f(tcp['a31']['mde_loss_fraction'], 1, True)}", "미달 — 4.37 s 멈춤 하나(§5)"],
     ["부팅 완주", "8부팅 완주(하드 캡 안에 재부팅 1회 여유)", "8부팅 OK 표시, 그러나 a31 TCP 블록 1은 중간 세션 사망", "예상 못 한 사건; 러너가 재부팅하지 않음"],
     ["S 4k·16 앞 16 불일치(프로브 3)", "NVLink↔TCP 4/32, NVLink↔NVLink 6/32", "NVLink↔TCP 15–22/80, NVLink↔NVLink 9/80, TCP↔TCP 24/80", "비율이 비슷하거나 더 높다(12–30%)"],
     ["R 128토큰 불일치(프로브 1·3)", "b=8·4k에 몇 건, index 16 1건", "4k만: 앞 16 안 3키(13·15), 뒤쪽 16·108", "판정 셀은 0"],
 ], "small")}
 <div class="box"><b>실재하는가.</b>
 <ul style="margin:0">
-<li><b>R NVLink = FOLD</b>: 등록 규칙상 성립. 두 블록 모두 같은 쪽(Nano 6.7% / 3.6%, a31 10.6% / 9.9%), 상한이 선에서 Nano 14.0%p, a31 8.4%p 떨어져 있고 최소 검출 비율(1.2%, 0.6%)이 10%보다 훨씬 작다. 한계: 구간은 부팅 안 이벤트 재표집이라 부팅 간 분산을 담지 않는다(블록 n=2, 같은 프롬프트·순서라 독립 표본 아님). Nano의 두 블록 차(약 2배)는 구간 폭보다 크다 — 점값 하나를 “Nano의 손실은 x%”로 인용하지 않는다. 20% 선은 프로브를 본 뒤 정해졌다(C2). 최소 검출 비율은 라벨의 검출 한계로 인용하지 않는다(m5).</li>
+<li><b>R NVLink = FOLD</b>: 등록 규칙상 성립. 두 블록 모두 같은 쪽(Nano 6.7% / 3.6%, a31 10.6% / 9.9%), 상한이 선에서 Nano 14.0%p, a31 8.4%p 떨어져 있고 sham 기반 최소 검출 비율(1.2%, 0.6%)이 10%보다 훨씬 작다. 한계: 구간은 부팅 안 이벤트 재표집이라 부팅 간 분산을 담지 않는다(블록 n=2, 같은 프롬프트·순서라 독립 표본 아님). Nano의 두 블록 차(약 2배)는 구간 폭보다 크다 — 점값 하나를 “Nano의 손실은 x%”로 인용하지 않는다. 20% 선은 프로브를 본 뒤 정해졌다(C2). sham 기반 최소 검출 비율은 라벨의 검출 한계로 인용하지 않는다(m5).</li>
 <li><b>R TCP = UNRESOLVED</b>: 실재 여부 판정 불가. 점값(0.4–0.5%)은 작지만 등록 검출 조건을 못 넘었고 a31은 5건인 블록 0과 3건뿐인 블록 1이다. “TCP에서 받는 쪽 손실이 작다”를 결론으로 쓰지 않는다.</li>
 <li><b>식 대조</b>: a31(b=8·16, NVLink·TCP)과 Nano NVLink(b=8·16)는 두 부팅 구간이 좁고(±0.03–0.15 ms) 서로 맞는다 — 잔차 표는 기록으로 실재. Nano TCP 두 칸은 단일 이벤트 오염이라 잔차로 읽지 않는다. a31 TCP b=16은 부팅 1개.</li>
 <li><b>S</b>: 판정 없음. NVLink 등록 셀은 두 부팅이 0.2% 안(Nano)·1.4% 안(a31)에서 같고 rep 구간이 좁다. TCP a31은 블록 하나.</li>
@@ -315,7 +316,7 @@ a31·TCP 블록 1 부팅은 중간에 전달 세션이 죽어 R b=16 4k·b=0과 
 <br><span class="sm">이 Job에서 Nano TCP 4k 동시 1건 비 {f(sd['tcp']['structural_hold']['nano_n1_ratio_floor'], 3)}(부팅 0.401 / 0.315).</span></div>
 <div class="q"><b>C5</b> “같은 노드·단일 decode 세션(큐 1개)·22-CPU cgroup·eager prefill 분모·부팅 2회(구간에 부팅 간 분산 없음)·NVLink 끝점 = Success 통지 범위의 값이다. 접음은 ‘간섭·비용 없음’이 아니며 노드 간·선점 이전·hybrid 일반·정책 효과로 확장하지 않는다. Nano 출력 일치는 부팅 사이 greedy argmax의 일치이지 상태 전달이 정확하다는 증거가 아니다. 무작위 토큰 프롬프트·ignore_eos에서 출력은 상당 부분 프롬프트와 무관한 열로 빠진다(프로브 3: S 33/35, R 4k 10/10, R 32k 0/10). R 판정을 ‘상태 전달이 정확함이 확인된 상태에서’로 서술하지 않는다.”
 <br><span class="sm">이 Job에서 추가: a31·TCP는 블록 1이 중간에 끊겨 많은 칸이 부팅 1개다. Nano S 4k·16 출력은 80건 중 서로 다른 열이 46개였다(같은 출력 열이 여러 프롬프트에서 나옴).</span></div>
-<p>금지(§14 요약): S에 대한 접음·유지·보류 문장, “동시 요청에서 state 전달이 정확하다/깨진다” 둘 다, “부하 시 전달이 X이다” 일반화, “접음 = 간섭·비용 없음”, 정책 효과, prefill 쪽 KV 점유 시간 문장, 서버 내부 step 문장(이 값은 클라이언트 chunk 시각 기준), UNRESOLVED를 “증가 없음”으로 읽기, 최소 검출 비율을 라벨 검출 한계로 인용, 노드 간·선점 이전·NVLink 복사 완료 문장.</p>
+<p>금지(§14 요약): S에 대한 접음·유지·보류 문장, “동시 요청에서 state 전달이 정확하다/깨진다” 둘 다, “부하 시 전달이 X이다” 일반화, “접음 = 간섭·비용 없음”, 정책 효과, prefill 쪽 KV 점유 시간 문장, 서버 내부 step 문장(이 값은 클라이언트 chunk 시각 기준), UNRESOLVED를 “증가 없음”으로 읽기, sham 기반 최소 검출 비율을 라벨 검출 한계로 인용, 노드 간·선점 이전·NVLink 복사 완료 문장.</p>
 <p>허용(값만): “보내는 쪽 4k·동시 16건의 X̄ ÷ P1은 NVLink Nano {f(sd['nvlink']['nano']['ratio_mean_over_boots'], 4)}(부팅 {f(sd['nvlink']['nano']['ratio_by_boot']['XLOAD_b0_nano_nvlink'], 4)} / {f(sd['nvlink']['nano']['ratio_by_boot']['XLOAD_b1_nano_nvlink'], 4)}), a31 {f(sd['nvlink']['a31']['ratio_mean_over_boots'], 4)}({f(sd['nvlink']['a31']['ratio_by_boot']['XLOAD_b0_a31_nvlink'], 4)} / {f(sd['nvlink']['a31']['ratio_by_boot']['XLOAD_b1_a31_nvlink'], 4)}), TCP Nano {f(sd['tcp']['nano']['ratio_mean_over_boots'], 3)}, a31 {f(sd['tcp']['a31']['ratio_mean_over_boots'], 2)}(블록 0만)이다(반올림 구간 폭 0); 같은 프롬프트의 출력이 앞 16토큰에서 갈린 요청은 부팅 쌍별 9–24/80건이었고 처음 갈린 위치는 0–15(대부분 12–15)였다.”</p>
 
 <h2>8. 분석기·러너에서 발견한 의심점 (고치지 않았다)</h2>
