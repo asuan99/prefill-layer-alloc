@@ -1,0 +1,56 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>격자 Job 제출 전 확인 2건 (참고값·측정 아님)</title>
+<style>body{font-family:sans-serif;max-width:60em;margin:2em auto;line-height:1.5}td,th{border:1px solid #999;padding:3px 8px;text-align:left}table{border-collapse:collapse;margin:1em 0}code,pre{background:#f3f3f3}pre{padding:6px;overflow-x:auto;font-size:.85em}.w{background:#fee;padding:.5em}</style></head><body>
+<h1>격자 Job 제출 전 확인 2건 — Workspace pdmux-disagg (2026-11-23)</h1>
+<p class="w"><b>참고값 · 측정 아님 · 수치 인용 금지.</b> Workspace 프로브이고 Job이 아니다. 엔진 코드·이미지 변경 없음, 제출 없음. 부팅 횟수는 통합 1·분리 3(Nano)·분리 1(a31)이며 반복·대조 arm이 없다.
+설계안: <code>../DESIGN_xfer_grid_2026-11-23.html</code> §6.</p>
+
+<h2>확인 1 — 분리 모드에서 return_logprob (Nano, NVLink)</h2>
+<p><b>결론: 설계안 그대로(prefill 요청에도 <code>return_logprob:true, top_logprobs_num:2</code>)는 안 된다.</b> prefill 서버의 TokenizerManager가 첫 logprob 요청에서 예외로 죽고, 그 뒤 prefill 서버가 연결을 거부한다(2회 재현: 부팅 d1·d2 모두 prefill 배치 [7] = 첫 logprob 요청에서). 통합 모드는 전부 정상.</p>
+<pre>prefill.log (disagg_d2_prefill.log:85-102)
+[07:10:10.812] TokenizerManager hit an exception: Traceback ...
+  tokenizer_manager.py:1563 _handle_batch_output -> :1854 convert_logprob_style -> :1750 add_logprob_to_meta_info
+  -> :1892 detokenize_top_logprobs_tokens:   if token_logprobs_val[i]:
+RuntimeError: Boolean value of Tensor with more than one value is ambiguous
+decode.log (disagg_d2_decode.log:167): Losing connection with prefill instance (bootstrap_addr: 127.0.0.1:8998), 1 requests affected
+client: prefill POST -> RemoteDisconnected; 다음 요청 -> ConnectionRefused (check1_disagg_partial.json, check1_disagg_pf_top2_crash.json)</pre>
+<p>깨지는 곳: prefill이 내는 첫 토큰의 top-k(<code>output_top_logprobs_val</code>)가 분리 모드 prefill 경로에서 텐서로 오고, <code>detokenize_top_logprobs_tokens</code>의 <code>if token_logprobs_val[i]:</code>가 텐서 진리값을 평가해 실패한다. 원인 추적은 여기까지(엔진 코드 수정 안 함). 주의: 죽은 뒤에도 decode 쪽 스트림은 16토큰 전부(logprob 포함)를 돌려주는 요청이 1건 있었다 — "decode 응답에 값이 있다"만 보고 OK로 읽으면 안 된다(내 첫 러너가 그렇게 "STEP OK"를 낸 뒤 prefill 사망을 별도로 발견했다).</p>
+<table><tr><th>구성 (prefill 본문 / decode 본문)</th><th>prefill 서버</th><th>decode 응답 meta_info (스트림 마지막 chunk, 누적)</th></tr>
+<tr><td>둘 다 lp + top2 (설계안)</td><td><b>죽음</b></td><td>(사망 전 1건) 16/16 · 이후 요청 실패</td></tr>
+<tr><td>B: 둘 다 lp, top 0</td><td>생존, prefill 응답에 첫 토큰 logprob 있음, top 없음</td><td>토큰 logprob 16/16, top 없음(요청 안 함)</td></tr>
+<tr><td>A: prefill lp 없음 / decode lp+top2</td><td>생존</td><td>토큰 logprob 16/16, top2 16/16 — 단 <b>첫 토큰은 조용히 (0.0, id 0)</b>(첫 logprob·top2 모두 더미)</td></tr>
+<tr><td><b>C: prefill lp+top0 / decode lp+top2</b></td><td>생존</td><td>토큰 logprob 16/16(첫 토큰 값 정상: -2.1210, 통합과 비트 동일), top2 16/16 중 <b>첫 토큰 top2만 (0.0,0),(0.0,0) 더미</b>, 2–16번째는 정상</td></tr></table>
+<p>C 구성으로 전체 흐름을 돌렸다(<code>PF_TOP=0 check1.py disagg</code>, <code>raw/check1_disagg_pftop0.json</code>). 통합은 <code>raw/check1_unified.json</code>.</p>
+<table><tr><th>볼 것</th><th>통합</th><th>분리 (C 구성)</th></tr>
+<tr><td>토큰별 logprob 16/16, top2 16/16 (한 건씩 2건, 스트림)</td><td>예 (16/16, 16/16, 첫 토큰 top2 정상)</td><td>logprob 예 / top2는 첫 토큰만 더미 0.0</td></tr>
+<tr><td>비스트리밍 1건</td><td>16/16</td><td>16/16 (decode 비스트림)</td></tr>
+<tr><td>4건 동시 1묶음 (각 16/16)</td><td>4/4 정상</td><td>4/4 길이 16·16, 첫 토큰 top2 더미</td></tr>
+<tr><td>스트림 chunk 누적 여부</td><td>chunk마다 누적, 마지막에 16개</td><td>같음 (decode 스트림 16 chunk)</td></tr>
+<tr><td>logprob 켠 출력 == 끈 출력 (같은 프롬프트, 한 건씩)</td><td>2/2 같음, 비스트림 1/1, 4건 동시 대 한 건씩 4/4 같음</td><td>2/2 같음, 비스트림 1/1 같음; 4건 동시(logprob 켬) 대 한 건씩(끔) <b>1/4 갈림</b>(프롬프트 3, index 2: 32815 대 1689, 상위2 logprob -4.2356 대 -4.2981, 차 0.06 — 접전)</td></tr>
+<tr><td>통합 == 분리 (한 건씩 출력)</td><td colspan="2">2/2 같음, 토큰 logprob 최대 차 0.0(2건). 동시 4건 plain 한 건씩도 4/4 같음; logprob 켠 동시 4건은 3/4 같음(위의 갈림 1건)</td></tr></table>
+<p>서버 로그 오류·경고: 통합 서버 0(import 경고 FutureWarning·deprecation만). 분리 C 구성 부팅(d3) prefill/decode Traceback 0, "TokenizerManager hit" 0. 단 분리 모드 가동 중 <code>UserWarning: To copy construct from a tensor</code>(disaggregation/utils.py:270,276)가 prefill 로그에 뜬다(앞 프로브와 동일 부류, 기능 영향 없음).</p>
+<p><b>설계안 영향</b>: (1) logprob 반복은 분리 모드에서 prefill 본문의 <code>top_logprobs_num</code>을 0으로, decode 본문만 2로 둔 구성(C)으로 바꿔야 한다. 그러면 갈린 자리의 "1위·2위 차"는 <b>2번째 토큰부터</b>만 얻는다 — 첫 토큰(prefill이 내는 토큰)에서 갈린 건은 top2를 못 얻는다(첫 토큰은 1위 logprob만; 2위 없음). 앞 Job에서 첫 토큰 갈림이 있었으므로 이 자리는 "접전 자리" 규칙에서 따로 센다. (2) 더미 (0.0, id 0)를 값으로 읽지 않는 필터가 필요하다(id 0, logprob 0.0 정확히). (3) 서빙 비교에서 prefill 본문과 decode 본문이 달라지므로 "동일 본문 dual-send" 가정이 깨진다 — 두 본문의 차이는 <code>top_logprobs_num</code> 하나뿐임을 PREREG에 적어야 한다. (4) 통합 쪽은 설계안 그대로(top2 포함) 가능. 통합 대 분리의 top2 대조는 첫 토큰을 빼고 해야 한다. (5) 하네스는 prefill 서버 사망을 감지해야 한다(위 실패 시 decode 스트림이 겉보기엔 성공).</p>
+
+<h2>확인 2 — decode 서버, 배경 + 긴 요청 1건, cuda graph</h2>
+<p><b>결론: 가능. 합류 뒤 배치 24까지 전 구간 cuda graph로 돈다.</b> 두 모델 모두 decode 로그 7449줄(Nano)·5824줄(a31) 전부 <code>cuda graph: True</code>, 오류·Traceback 0.</p>
+<pre>부팅 로그(disagg_d3_decode_full.log:48-49, a31도 같음):
+Capture cuda graph bs [1, 2, 4, 8, 12, 16, 24, 32, 40, 48, 56, 64]       # --max-running-requests 64로 캡처 상한 64
+server_args: cuda_graph_bs=[1, 2, 4, 8, 12, 16, 24, 32, ..., 256]  cuda_graph_max_bs=256   # 설정값 목록; 실제 캡처는 위 12개</pre>
+<p>절차: 한 부팅 안에서 배경(입력 128, 출력 20000(Nano)/9000(a31), ignore_eos)을 b=11→12→15→16→23으로 <b>오름차순으로 추가</b>하고 각 b에서 4k 요청(출력 128)을 합류. 이벤트: Nano b당 2, a31 b당 1. 데이터 <code>raw/check2_events*.json</code>, 분석 <code>an2.py</code>(출력 <code>an2_output.txt</code>, <code>an2_a31_output.txt</code>).</p>
+<table><tr><th>b</th><th>Nano 합류 전 배치 / step 중앙값 ms</th><th>Nano 합류 중 배치 / ms</th><th>a31 합류 전 / ms</th><th>a31 합류 중 / ms</th></tr>
+<tr><td>11</td><td>11 / 15.0</td><td>12 / 15.0</td><td>11 / 9.0</td><td>12 / 10.0</td></tr>
+<tr><td>12</td><td>12 / 15.0</td><td>13 / 16.0</td><td>12 / 10.0</td><td>13 / 11.0</td></tr>
+<tr><td>15</td><td>15 / 16.0</td><td>16 / 16.0</td><td>15 / 12.0</td><td>16 / 12.0</td></tr>
+<tr><td>16</td><td>16 / 16.0</td><td>17 / 18.0</td><td>16 / 13.0</td><td>17 / 14.0</td></tr>
+<tr><td>23</td><td>23 / 19.0</td><td>24 / 19.0</td><td>23 / 15.0</td><td>24 / 16.0</td></tr></table>
+<p>배치 크기별 평균(전 사다리, 연속 step만, ms): Nano 11 14.93·12 15.22·13 15.75·15 16.21·16 16.53·17 17.86·23 18.91·24 19.09. a31 11 9.68·12 10.69·13 11.26·15 12.04·16 13.16·17 14.36·23 15.59·24 15.86. <b>계단 판독</b>: Nano 12→13은 +0.5 ms(11→12 +0.3와 비슷), 16→17은 +1.3 ms(15→16 +0.3, 17→23 구간 +0.17/건)라 <b>16→17에서만 약한 계단</b>이 보인다. a31은 11→12 +1.0, 12→13 +0.6, 15→16 +1.1, 16→17 +1.2로 <b>graph 경계와 같은 크기 이상의 증가가 경계 밖(11→12, 15→16)에서도</b> 있어 계단과 완만한 기울기를 이 자료로 가르지 못한다. 해상도·교락(아래) 때문에 "graph 크기 전환이 보인다/안 보인다"는 판정 아님. 설계 격자(8·11 / 12·15 / 16·23)가 경계를 건너는 쌍(11→12, 15→16)을 포함하는 점은 유효하다.</p>
+<p><b>한계(전부 참고)</b>: (a) 로그 시각 해상도 1 ms(<code>SGLANG_LOG_MS</code>) — 중앙값이 정수 ms로 나온다. 평균은 수백 step이라 0.1 ms 단위로 읽히지만 전체 증가폭이 Nano에서 4 ms대라 계단(≈1 ms)은 눈금 한두 개. (b) 사다리가 오름차순 한 번이라 b와 경과 시간(배경 KV 길이가 계속 커짐)이 같이 움직인다 — "합류 전 대 합류 중" 쌍만 시간이 가깝다(≈수 초). (c) <code>--decode-log-interval 1</code> 자체의 오버헤드를 측정하지 않았다(15 ms/step은 앞 단일 요청 bring-up ≈11 ms보다 크지만 배치·길이가 달라 비교 불가). (d) 한 부팅·Nano b당 2건·a31 1건. (e) 배치 14·18–22는 ramp 중 지나친 step이라 표본 10여 개(표에 안 씀).</p>
+<h3>step 시각을 step 단위로 뽑는 방법</h3>
+<p>decode 서버를 <code>--decode-log-interval 1</code>(기본 40)로 띄우고 환경변수 <code>SGLANG_LOG_MS=1</code>(ms 시각; 없으면 초 단위), <code>SGLANG_LOG_FORWARD_ITERS=1</code>(줄에 <code>[forward_ct]</code> 번호)을 준다. 로그 줄:</p>
+<pre>[2026-11-23 07:12:42.365] Decode batch [N], #running-req: 12, #full token: ..., cuda graph: True, gen throughput (token/s): ..., #queue-req: 0</pre>
+<p>연속한 줄의 <code>[N]</code>이 1 차이일 때 시각 차 = step 간격(로그 호출 간격, 스케줄러 오버헤드·로그 쓰기 포함). 줄의 <code>#running-req</code>가 배치 크기, <code>cuda graph: True</code>가 graph 사용 여부(실제 패딩된 graph 크기는 안 찍힌다 — 캡처 목록으로 추론). 서버 시계는 컨테이너 UTC, 클라이언트는 <code>time.time()</code>로 같은 호스트라 이벤트 창으로 자르는 데 문제없었다. 대안으로 <code>SGLANG_RECORD_STEP_TIME=1</code>이 배치 크기별 step 시간(gap/interval)을 모으고 <code>/get_internal_state</code>(<code>step_time_dict</code>, scheduler.py:3087)로 읽도록 코드에 있으나 <b>시험하지 않았다</b>. 로그는 이벤트당 수백 줄(Nano 전 사다리 7449줄)이라 크기 문제 없음. 같은 interval 1이 prefill 쪽엔 영향이 없다(decode 서버 인자).</p>
+<p><b>a31</b>: 수행함(변형은 <code>make_variant.py --n-attn 31</code>, <code>--load-format dummy --max-mamba-cache-size 64</code>, 위 인자 동일). 분리 부팅 1회, 캡처 목록 Nano와 같음, 배경 풀 365069 토큰. 한 번만 돌려 a31 메모리 한도(32k 포함)는 이 프로브에서 보지 않았다(4k 이벤트만) — 설계안 §6 세 번째 확인은 <b>미수행</b>.</p>
+
+<h2>절차·환경</h2>
+<p>Workspace pdmux-disagg(재개 시 노드: GPU-57a88f23…/GPU-08498fa8…, 드라이버 580.178.04). 재개하면 /root·venv 추가분이 비어 있어 <code>pip install mooncake-transfer-engine-cuda13==0.3.14</code>와 <code>apt-get update; apt-get install libibverbs1 ibverbs-providers</code>를 다시 했다(이미지 추가분 필요 — 앞 NOTE와 같다). 서버 인자 = xt_spec.server_argv + xl_spec.EXTRA_SERVER_FLAGS(손으로 옮김: ctx 66560, decode mrr 64, <code>--enable-request-time-stats-logging</code>, NVLink env) + 프로브 전용 <code>--decode-log-interval 1</code>·로그 환경변수. 부팅: u1(통합), d1·d2(설계안 구성, prefill 사망), d3(C 구성·확인 2 Nano), a1(a31). 끝에 서버 전부 종료, Workspace standby.</p>
+<p>파일: <code>boot.sh</code> <code>killall.sh</code> <code>check1.py</code> <code>check1b.py</code> <code>check2.py</code> <code>an1.py</code> <code>an2.py</code> <code>an2_a31.py</code>, 출력 <code>an2_output.txt</code> <code>an2_a31_output.txt</code>, 원자료 <code>raw/*.json</code>, 로그 <code>raw/logs/*.log</code>. check1.py의 <code>check1_disagg_partial.json</code>은 prefill 사망 부팅의 부분 결과(그 안의 "STEP OK lp_single"은 위 이유로 유효하지 않음).</p>
+</body></html>

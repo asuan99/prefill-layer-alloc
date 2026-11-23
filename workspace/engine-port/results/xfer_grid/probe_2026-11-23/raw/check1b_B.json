@@ -1,0 +1,45 @@
+{
+ "variant": "B",
+ "cfg(pf_lp,pf_top,dc_lp,dc_top)": [
+  true,
+  0,
+  true,
+  0
+ ],
+ "prefill_err": null,
+ "decode_err": null,
+ "prefill_resp": {
+  "output_ids": [
+   18357
+  ],
+  "otl": [
+   [
+    -2.1210222244262695,
+    18357,
+    null
+   ]
+  ],
+  "otop": null
+ },
+ "decode_last": {
+  "nchunks": 16,
+  "output_ids_len": 16,
+  "ids_eq_plain": true,
+  "otl_len": 16,
+  "top_len": 0,
+  "otl_head": [
+   [
+    -2.1210222244262695,
+    18357,
+    null
+   ],
+   [
+    -3.318801164627075,
+    2,
+    null
+   ]
+  ],
+  "top_head": [],
+  "n_none_otl": 0
+ }
+}
