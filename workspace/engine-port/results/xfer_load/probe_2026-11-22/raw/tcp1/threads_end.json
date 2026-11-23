@@ -1,0 +1,145 @@
+{
+ "os_cpu_count": 96,
+ "affinity": 96,
+ "arith": {
+  "os_cpu_count": 96,
+  "affinity": 96,
+  "pool_size": 6,
+  "queues": 4,
+  "threads_per_queue": 1,
+  "source": "mooncake/conn.py:209-225 default arithmetic; not read from the server process"
+ },
+ "procs": [
+  {
+   "pid": 1,
+   "ppid": 0,
+   "nlwp": 1,
+   "args": "/opt/conda/bin/python3 /opt/conda/bin/supervisord -c /opt/vessl/supervisord.conf",
+   "comm_counts": {
+    "supervisord": 1
+   }
+  },
+  {
+   "pid": 294,
+   "ppid": 1,
+   "nlwp": 64,
+   "args": "/opt/conda/bin/python3 /opt/conda/bin/jupyter-lab --ip=0.0.0.0 --config=/opt/vessl/jupyter_config.py",
+   "comm_counts": {
+    "jupyter-lab": 64
+   }
+  },
+  {
+   "pid": 4802,
+   "ppid": 4800,
+   "nlwp": 162,
+   "args": "/opt/sg312-venv/bin/python -m sglang.launch_server --model-path nvidia/NVIDIA-Nemotron-Nano-9B-v2-Base --revision dc0661c829b14e5b9246c05cfa",
+   "comm_counts": {
+    "python": 156,
+    "cuda00001400006": 1,
+    "ZMQbg/Reaper": 1,
+    "ZMQbg/IO/0": 1,
+    "ZMQbg/IO/1": 1,
+    "iou-sqp-55934": 1,
+    "iou-sqp-55031": 1
+   }
+  },
+  {
+   "pid": 4879,
+   "ppid": 4800,
+   "nlwp": 159,
+   "args": "/opt/sg312-venv/bin/python -m sglang.launch_server --model-path nvidia/NVIDIA-Nemotron-Nano-9B-v2-Base --revision dc0661c829b14e5b9246c05cfa",
+   "comm_counts": {
+    "python": 154,
+    "cuda00001400006": 1,
+    "ZMQbg/Reaper": 1,
+    "ZMQbg/IO/0": 1,
+    "ZMQbg/IO/1": 1,
+    "iou-sqp-55160": 1
+   }
+  },
+  {
+   "pid": 5102,
+   "ppid": 4802,
+   "nlwp": 1,
+   "args": "/opt/sg312-venv/bin/python -c from multiprocessing.resource_tracker import main;main(35)",
+   "comm_counts": {
+    "python": 1
+   }
+  },
+  {
+   "pid": 5103,
+   "ppid": 4802,
+   "nlwp": 170,
+   "args": "sglang::scheduler",
+   "comm_counts": {
+    "sglang::schedul": 24,
+    "python": 126,
+    "cuda00001800007": 1,
+    "ZMQbg/Reaper": 3,
+    "ZMQbg/IO/0": 3,
+    "ZMQbg/IO/1": 1,
+    "mc-tcp-io-0": 2,
+    "cuda-EvtHandlr": 1,
+    "pt_tcpstore_uv": 1,
+    "pt_nccl_watchdg": 4,
+    "pt_nccl_heartbt": 4
+   }
+  },
+  {
+   "pid": 5104,
+   "ppid": 4802,
+   "nlwp": 132,
+   "args": "sglang::detokenizer",
+   "comm_counts": {
+    "sglang::detoken": 2,
+    "python": 126,
+    "cuda00001800007": 1,
+    "ZMQbg/Reaper": 1,
+    "ZMQbg/IO/0": 1,
+    "ZMQbg/IO/1": 1
+   }
+  },
+  {
+   "pid": 5233,
+   "ppid": 4879,
+   "nlwp": 1,
+   "args": "/opt/sg312-venv/bin/python -c from multiprocessing.resource_tracker import main;main(35)",
+   "comm_counts": {
+    "python": 1
+   }
+  },
+  {
+   "pid": 5234,
+   "ppid": 4879,
+   "nlwp": 167,
+   "args": "sglang::scheduler",
+   "comm_counts": {
+    "sglang::schedul": 22,
+    "python": 126,
+    "cuda00001800007": 1,
+    "ZMQbg/Reaper": 3,
+    "ZMQbg/IO/0": 3,
+    "ZMQbg/IO/1": 1,
+    "mc-tcp-io-0": 1,
+    "cuda-EvtHandlr": 1,
+    "pt_tcpstore_uv": 1,
+    "pt_nccl_watchdg": 4,
+    "pt_nccl_heartbt": 4
+   }
+  },
+  {
+   "pid": 5235,
+   "ppid": 4879,
+   "nlwp": 131,
+   "args": "sglang::detokenizer",
+   "comm_counts": {
+    "sglang::detoken": 1,
+    "python": 126,
+    "cuda00001800007": 1,
+    "ZMQbg/Reaper": 1,
+    "ZMQbg/IO/0": 1,
+    "ZMQbg/IO/1": 1
+   }
+  }
+ ]
+}

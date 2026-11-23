@@ -1,0 +1,9 @@
+# dry-run v8 2026-11-23 (제출 없음, 이미지 빌드·push 없음). worktree ~/Experiments/KISTI/prefill-layer-alloc-xferload, branch xfer-load-r1, 봉인 커밋 B 8c3f71a3 (PREREG rev1 v8.1, HARNESS_DIGEST 6a45e349...). 커밋 A = b49a6c9f.
+# 명령: PDMUX_VESSL_ENV=workspace/engine-port/scripts/vessl/vessl.xfer.env bash workspace/engine-port/scripts/vessl/launch.sh --campaign xfer_load --target workspace/engine-port/results/xfer_load/xl_job.sh --env PDMUX_XLOAD_SEALED=1
+# 이미지 digest는 v7과 같다(새 빌드 없음). 시간 상한 xl_job.sh cap_min=144분(불변).
+# 주의: 이 파일을 담는 커밋 C가 HEAD가 되므로 실제 제출 때는 launch.sh가 그 시점 HEAD로 job name·commit을 새로 찍는다(아래 8c3f71a는 이 dry-run 시점 값). 원격(job_entry)이 그 커밋의 git bundle을 쓰므로 push 필요 여부는 launch.sh 번들 경로로 확인.
+job name : pdmux-xfer-load-8c3f71a-20261122175640
+commit   : 8c3f71a3be9c99a3a431d374d2631f7cf710786b
+rate     : $2.96/h (resourcespec-a100x2) -- billed while running
+command  : vesslctl job create -n pdmux-xfer-load-8c3f71a-20261122175640 -r resourcespec-a100x2 -i ghcr.io/asuan99/sglang-py312-xfer-runtime@sha256:9ef3e14e5349546419f80d395b6ef911295a005bbebea45eb8619128e8d80b00 --image-pull-policy IfNotPresent --cluster-volume clustervol-havdzigstmv7:/data --object-volume objvol-9vgmwmerzwd3:/io -e PDMUX_COMMIT=8c3f71a3be9c99a3a431d374d2631f7cf710786b -e PDMUX_JOB_NAME=pdmux-xfer-load-8c3f71a-20261122175640 -e PDMUX_CAMPAIGN=xfer_load -e PDMUX_TARGET=workspace/engine-port/results/xfer_load/xl_job.sh -e PDMUX_IMAGE=ghcr.io/asuan99/sglang-py312-xfer-runtime@sha256:9ef3e14e5349546419f80d395b6ef911295a005bbebea45eb8619128e8d80b00 -e PDMUX_SPEC=resourcespec-a100x2 -e PDMUX_XLOAD_SEALED=1 --tag xfer-load --cmd bash\ /io/code/8c3f71a3be9c99a3a431d374d2631f7cf710786b/job_entry.sh
+(dry-run: nothing uploaded or created; add --submit after approval)

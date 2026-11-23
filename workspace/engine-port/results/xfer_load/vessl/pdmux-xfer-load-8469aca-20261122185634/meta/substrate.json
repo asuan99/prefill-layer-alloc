@@ -1,0 +1,51 @@
+{
+  "gpu": {
+    "name": "NVIDIA A100-SXM4-80GB",
+    "uuid": "GPU-b35f5993-312d-7363-27ce-7709f7f37627",
+    "driver_version": "580.178.04",
+    "compute_cap": "8.0",
+    "memory_total": "81920 MiB",
+    "clocks_max_sm": "1410 MHz",
+    "power_limit": "400.00 W",
+    "mig_mode": "Disabled"
+  },
+  "gpu_count": 2,
+  "gpus": [
+    {
+      "name": "NVIDIA A100-SXM4-80GB",
+      "uuid": "GPU-b35f5993-312d-7363-27ce-7709f7f37627",
+      "driver_version": "580.178.04",
+      "compute_cap": "8.0",
+      "memory_total": "81920 MiB",
+      "clocks_max_sm": "1410 MHz",
+      "power_limit": "400.00 W",
+      "mig_mode": "Disabled",
+      "index": 0
+    },
+    {
+      "name": "NVIDIA A100-SXM4-80GB",
+      "uuid": "GPU-ba46e93f-701e-6dee-6033-db2447763aac",
+      "driver_version": "580.178.04",
+      "compute_cap": "8.0",
+      "memory_total": "81920 MiB",
+      "clocks_max_sm": "1410 MHz",
+      "power_limit": "400.00 W",
+      "mig_mode": "Disabled",
+      "index": 1
+    }
+  ],
+  "gpu_uuids": [
+    "GPU-b35f5993-312d-7363-27ce-7709f7f37627",
+    "GPU-ba46e93f-701e-6dee-6033-db2447763aac"
+  ],
+  "hostname": "job-0tculwwa1m9n-zr7nx",
+  "commit": "8469aca3eba43f4302c092e79d1d61e1b2ae8cba",
+  "image": "ghcr.io/asuan99/sglang-py312-xfer-runtime@sha256:9ef3e14e5349546419f80d395b6ef911295a005bbebea45eb8619128e8d80b00",
+  "spec": "resourcespec-a100x2",
+  "job_name": "pdmux-xfer-load-8469aca-20261122185634",
+  "campaign": "xfer_load",
+  "target": "workspace/engine-port/results/xfer_load/xl_job.sh",
+  "array_spec": "",
+  "image_pip_freeze.txt_sha256": "45c39de25df56274e5e541281e04c2d477edaa7d3f5f2d1dcb344e19a0fa2324",
+  "image_python_torch.txt_sha256": "25072b0933afd254cc50b78a7aa43e34e43af33034036709169f08788d8686d3"
+}

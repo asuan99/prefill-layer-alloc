@@ -1,0 +1,12 @@
+main-wsp-0wi0wa3c075o-0
+0, GPU-9c3ad775-d0a4-b616-bedc-5ae34dcc86e1, 580.178.04, 210 MHz, 0x0000000000000001
+1, GPU-26bdb1ab-b9cb-3278-0415-2e2f9b40572c, 580.178.04, 210 MHz, 0x0000000000000001
+2200000 100000
+py-spy 0.4.4
+fastapi                         0.139.0
+pydantic                        2.13.4
+pyzmq                           27.1.0
+starlette                       1.3.1
+uvicorn                         0.49.0
+uvloop                          0.22.1
+0

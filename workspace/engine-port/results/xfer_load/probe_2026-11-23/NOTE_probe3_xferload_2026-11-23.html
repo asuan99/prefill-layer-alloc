@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>Workspace 프로브 3 노트 2026-11-23 — Nano 출력 대조·sham·S 4k·16 (참고값·측정 아님)</title><style>body{font-family:-apple-system,'Noto Sans KR',sans-serif;max-width:1000px;margin:2em auto;line-height:1.55;color:#222;padding:0 1em}
+table{border-collapse:collapse;margin:.8em 0;font-size:.88em} td,th{border:1px solid #bbb;padding:.25em .6em;text-align:right;vertical-align:top} th{background:#f0f0f0} td:first-child,th:first-child{text-align:left}
+.no{background:#fde8e8;border-left:4px solid #c0392b;padding:.5em .9em;margin:1em 0} code{background:#f4f4f4;padding:0 .25em}</style></head><body>
+<h1>Workspace 프로브 3 — PREREG rev1 §16 (Nano · NVLink/TCP, 2026-11-23)</h1>
+<div class="no"><b>참고값 · 측정 아님 · 인용 불가.</b> Job이 아니고 봉인 전 확인이다. 제출·이미지 빌드·push·봉인 없음. 비밀값 기록 없음.</div>
+<table>
+<tr><th>항목</th><th>결과 (참고값)</th></tr>
+<tr><td class="l">1. 앞 16토큰 일치 (v7 규칙: 앞 16이 막는 입력)</td><td class="l"><b>불일치 있음.</b> NVLink 대 TCP(계획된 두 부팅): R 20키 <b>0건</b>, S 4k·16 32키 중 <b>4건</b>(처음 갈린 index 3, 13, 13, 14; 키 rep=1의 i=3·4·6·12). S 4k·1(추가 3키) 0건.
+전체 128토큰(R 20키): 앞 16 일치인데 뒤에서 갈린 키 1건(b=16·4k, k=3, index 16 — 16번째 다음 토큰).<br>
+조건부 부팅(NVLink 2회, 같은 경로): NVLink 1 대 NVLink 2 — R 0/20, S 4k·16 <b>6/32</b> 불일치(index 1, 13, 13, 13, 13, 14); NVLink 2 대 TCP — R 0/20, S 6/32(index 1, 3, 13, 13, 13, 13). 세 부팅에서 하나라도 갈린 S 키는 8개(rep 0: i=4·13·15, rep 1: i=3·4·5·6·12)이다.</td></tr>
+<tr><td class="l">2. Nano R 셀 sham·검출 조건</td><td class="l">4개 셀(4k/32k × b=8/16) × 3부팅 × 5건 = 60건 <b>모두 전달 sham 2 + 합류 sham 2</b>(등록 2+2 충족, 부족 0). 전달 시간 중앙값(ms): NVLink 3.6–7.5, TCP 149–481. 손실 비율의 최소 검출량(n=10 환산, 등록선 0.10): NVLink 0.009–0.036, TCP ≤ 0.001 → 검출 조건 <b>충족</b>(현재 n=5에서도 NVLink 0.015–0.059).</td></tr>
+<tr><td class="l">3. S 4k·16 출처·비·확인 지연</td><td class="l">출처 <code>metric_sum</code> <b>2/2묶음, 세 부팅 모두</b>(n=1 3/3). X̄/P1 비: NVLink 0.0171 / 0.0165, TCP 0.8165(P1 447.7 / 447.9 / 448.5 ms, X̄ 7.65 / 7.41 / 366 ms; 엔진 지표 그대로의 비 0.188 / 0.207 / 0.416). 확인 지연 P 중앙값 NVLink 7.4 / 9.1 ms, TCP 1.126 s; p90 1.74 / 1.75 / 1.60 s; 같은 pass에서 놓친 poll(&gt;20 ms) 37.5% / 40.6% / 81.3%. 묶음 구성은 매번 [1, 4, 4, 4, 3].</td></tr>
+<tr><td class="l">4. out_ids·out_sha16 기록</td><td class="l"><b>기록된다.</b> 세 부팅 모두 R 20/20건 <code>out_ids</code> 길이 128, <code>out_sha16</code> 20/20(ids 앞 16의 해시와 일치 20/20); S 35/35건 길이 16·<code>out_sha16</code> 35/35. 마지막 chunk에 누적 output_ids가 실제로 있다. 오류·VOID 0.</td></tr>
+</table>
+<div class="no"><b>읽는 규칙(§16에 실행 전에 적힌 그대로): 앞 16 불일치 ≥ 1건 → 봉인 보류.</b> 이 프로브의 불일치는 S 4k·동시 16 셀에만 있고(같은 경로 두 부팅 사이에도 6/32로 경로 간 4/32와 비슷하다), R 이벤트 앞 16 불일치는 0건이다. 이 문서는 원인을 단정하지 않는다.</div>
+<h2>앞 16 불일치 건의 원자료 발췌 (NVLink 대 TCP 4건)</h2>
+<p>처음 갈린 index와 해당 요청의 prefill·decode 서버 로그 줄(<code>Req Time Stats</code>, 요청의 bootstrap_room으로 찾음)은 <code>log_excerpts_prefix16.txt</code>에 그대로 있다. 요약: 두 서버 로그 모두 8줄이 전부 있고(<code>#retries=0</code>, 전달 total 64 MB 정상), 줄에서 읽는 값 자체에 이상 표시(재시도·오류 문구)는 없다. 같은 키의 두 부팅 사이에 전달 시간·대기 시간은 크게 달랐다(예: 전달 0.67–7.4 s, TCP 동시 16건의 큐 대기). decode 서버 로그의 mamba 관련 경고·오류·assert·Traceback은 <b>세 부팅 모두 0줄</b>(경고는 부팅 중 import 경고 2종—torchaudio 없음, CUTE_DSL package-walk—뿐; prefill 로그도 같음). 갈린 토큰 쌍이 반복된다: 8개 키 중 5개가 index 13–14에서 (1317, 3081) 대 (1455, 10721) 교체(3개는 다른 위치). 이 반복이 무엇을 뜻하는지는 추적하지 않았다.</p>
+<h2>절차·환경</h2>
+<p>Workspace <code>pdmux-disagg</code>(재개 시 노드가 바뀌어 GPU UUID가 11/22 프로브와 다름: GPU-57a88f23…/GPU-08498fa8…, 드라이버 580.178.04). 하네스는 v7 러너(<code>xl_runner.run_boot_attempt</code>/<code>_run_step</code>/<code>_run_R_phase</code>)를 그대로 쓰고 구동 스크립트 <code>probe3_driver.py</code>만 새로 썼다(프로그램: 연결·배경·길이 워밍업, 형태 워밍업, S 4k·1 ×3(추가), S 4k·16 ×2, R b∈{8,16}(무작위 순서) × L{4k,32k}(무작위 순서) × K=5). 부팅 순서는 무작위로 정해 TCP → NVLink → NVLink 2회(조건부). 각 부팅 약 6.7–7.7분, 모두 status OK·VOID 0. 부팅 시작 시 SM 클럭 1410 MHz(최대와 같음); 끝 스냅샷 210 MHz(유휴, 사유 0x1). <b>사전 계획과 다른 점: S 4k·1을 3회 추가</b>(같은 부팅 P1, 비의 분모를 만들려고; 약 3 s)했다. 원자료 <code>raw/probe3_raw.tgz</code>(TCP·NVLink 1 부팅), <code>raw/n2.tgz</code>(NVLink 2); 요약 <code>probe3_summary.json</code>, 토큰 비교 <code>tokens_summary_3boots.json</code>, 분석 <code>analysis_{tcp,nvlink,nvlink2}.json</code>. 스크립트 <code>probe3_tokens.py</code>·<code>probe3_analyze.py</code>(프로브 2 분석 스크립트에서 P3 절 제거). 끝에 Workspace를 standby로 되돌렸다.</p>
+<h2>범위 밖 관찰 (한 줄씩, 추적 안 함)</h2>
+<ul><li>세 부팅에서 S 4k·16의 일부 요청 transfer_duration/queue_duration이 0.5–7 s로 크게 흔들린다(동시 16건 묶음의 큐 대기 포함).</li>
+<li>R b=16·4k k=3의 index 16 불일치는 NVLink 두 부팅이 서로 같고 TCP만 다르다(1건).</li></ul>
+<div class="no">한계: 부팅 3개(경로당 1–2개) · R 셀당 5키 · S 32키 — 불일치율의 추정이 아니다. 부팅 내 반복(같은 부팅, 같은 프롬프트 두 번)은 하지 않았으므로 “부팅 간 차이”와 “같은 부팅에서도 요청마다 생기는 차이”를 가르지 못한다. 이 프로브는 대조 arm이 없고 인용 불가이다.</div>
+</body></html>

@@ -1,0 +1,17 @@
+{
+ "nv1": {
+  "chunk_intervals": 154432,
+  "dn_gt_1_frac": 0.0,
+  "dt_lt_3ms_frac": 0.0027520203066721924
+ },
+ "tcp1": {
+  "chunk_intervals": 162952,
+  "dn_gt_1_frac": 0.0,
+  "dt_lt_3ms_frac": 0.002215376307133389
+ },
+ "a31tcp": {
+  "chunk_intervals": 65880,
+  "dn_gt_1_frac": 0.0,
+  "dt_lt_3ms_frac": 0.004280510018214936
+ }
+}

@@ -1,0 +1,44 @@
+{
+ "attempt": 0,
+ "boot_id": "XLOAD_b0_a31_nvlink",
+ "env_path_names": {
+  "MC_INTRANODE_NVLINK": "1",
+  "SGLANG_MOONCAKE_CUSTOM_MEM_POOL": "INTRA_NODE_NVLINK"
+ },
+ "extra_server_flags": [
+  "--enable-request-time-stats-logging"
+ ],
+ "facts": {
+  "decode": {
+   "available_gpu_mem_gb": 22.83,
+   "context_len": 66560,
+   "cuda_graph_s": 36.37,
+   "load_weight_s": 0.05,
+   "max_mamba_cache_size": 64,
+   "max_running_requests": 64,
+   "max_total_num_tokens": 365069,
+   "ready": true
+  },
+  "prefill": {
+   "available_gpu_mem_gb": 23.1,
+   "context_len": 66560,
+   "load_weight_s": 0.05,
+   "max_mamba_cache_size": 64,
+   "max_running_requests": 64,
+   "max_total_num_tokens": 365069,
+   "ready": true
+  }
+ },
+ "mode": "disagg",
+ "model": "a31",
+ "path": "nvlink",
+ "ready_reason": "READY",
+ "transfer_threads": {
+  "affinity": 96,
+  "os_cpu_count": 96,
+  "pool_size": 6,
+  "queues": 4,
+  "source": "mooncake/conn.py:209-225 default arithmetic; not read from the server process",
+  "threads_per_queue": 1
+ }
+}

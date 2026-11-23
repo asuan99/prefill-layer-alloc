@@ -1,0 +1,1 @@
+<module> (<string>:1);spawn_main (multiprocessing/spawn.py:122);_main (multiprocessing/spawn.py:135);BaseProcess._bootstrap (multiprocessing/process.py:314);BaseProcess.run (multiprocessing/process.py:108);run_detokenizer_process (detokenizer_manager.py:403);DetokenizerManager.event_loop (detokenizer_manager.py:141);Socket.recv_pyobj (zmq/sugar/socket.py:989) 131

@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>Workspace 프로브 노트 2026-11-22 — xfer_load 하네스 동작 확인 (참고값·측정 아님)</title><style>body{font-family:-apple-system,'Noto Sans KR',sans-serif;max-width:1100px;margin:2em auto;line-height:1.55;color:#222;padding:0 1em}
+h1{font-size:1.5em} h2{margin-top:1.8em;border-bottom:1px solid #ccc;padding-bottom:.2em}
+table{border-collapse:collapse;margin:.8em 0;font-size:.88em} td,th{border:1px solid #bbb;padding:.25em .6em;text-align:right;vertical-align:top}
+th{background:#f0f0f0} td:first-child,th:first-child{text-align:left} code,pre{background:#f4f4f4;padding:0 .25em} pre{padding:.5em;overflow-x:auto;font-size:.8em;white-space:pre-wrap}
+.warn{background:#fff4d6;border-left:4px solid #e0a800;padding:.5em .9em;margin:1em 0}
+.no{background:#fde8e8;border-left:4px solid #c0392b;padding:.5em .9em;margin:1em 0}
+.ok{background:#e6f5e6;border-left:4px solid #2e8b2e;padding:.5em .9em;margin:1em 0}
+td.l{text-align:left} .note{color:#555;font-size:.92em}</style></head><body>
+<h1>Workspace 프로브 노트 — xfer_load 하네스 동작 확인 (2026-11-22)</h1>
+<div class="no"><b>참고값·측정 아님.</b> VESSL Workspace <code>pdmux-disagg</code>(A100-SXM ×2)에서 한 동작 확인이다. Job이 아니고, 대조 arm·반복·봉인·사전등록이 없다.
+이 문서의 수치는 <b>인용 금지</b>이며 PREREG의 결과 문장·claim 근거로 쓰지 않는다(설계 입력으로만 쓴다). 부팅은 3회(NVLink Nano 1, TCP Nano 1, TCP a31 2)이고 부팅 반복이 없다.
+Job 제출·이미지 빌드·push 없음. 토큰·비밀값은 기록하지 않았다.</div>
+
+<h2>0. 결론 한 장</h2>
+<table>
+<tr><th>항목</th><th>된다/안 된다</th><th class="l">근거 (참고값)</th></tr>
+<tr><td>P1 요청별 로그 줄</td><td>된다</td><td class="l">prefill·decode 서버 모두 요청마다 한 줄. prefill 줄 135/135개를 하네스 정규식(<code>xl_analyze.parse_req_time_stats</code>)이 읽음. 줄에서 복원한 전달 시간과 지표(/metrics) 차분이 24건에서 0.1% 이내로 일치. <code>start − t_send</code> ∈ [7.6 ms, 69 ms] (R 이벤트 62건 전부 [0, 0.5 s]), 중앙값 28–53 ms → 같은 시계(CLOCK_MONOTONIC) 확인. 같은 보내는 쪽 n=16 동시 전송에서만 최대 0.526 s(4건이 0.5 초 초과 — 보내는 쪽 분석은 시계를 쓰지 않으므로 무관).</td></tr>
+<tr><td>P2 abort_all</td><td>된다 (decode 서버 한쪽으로 충분, 단 prefill 중인 요청은 별개)</td><td class="l">배경 스트림이 이미 decode 중이면 <code>POST /abort_request {"abort_all": true}</code>를 decode 서버에만 보내면 200, 스트림이 <b>22–52 ms</b> 안에 <code>finish=abort</code>로 끝남(nv1 6회 28–52, tcp1 5회 29–43, a31 6회 22–33 ms; 자연 종료 대기로 떨어진 경우 0회). prefill 서버는 그 시점 요청 0건(<code>/get_load</code>)이라 보낼 필요 없음. 끊은 뒤 <code>/get_load</code> num_reqs=0, 다음 배경 묶음(R 단계 에폭 15회 전부 settled=True, VOID 0)·긴 요청 이벤트·16건 동시 4k 묶음이 모두 정상 시작. 요청 id로 한 건만 끊기(decode에만 보낸 32k·4k 12건, 전달 대기 중)도 200, 배경 영향 없음. <b>prefill 중인 32k 요청</b>에 양쪽 서버로 abort_all을 보내면 decode 스트림은 1.2 s 시점에 abort로 끝나고, prefill은 forward를 끝낸 3.7 s에 <code>Prefill transfer failed … Aborted by AbortReq</code>(HTTP 500)로 응답한다(prefill 도중 중단은 안 됨). 그 뒤 4k×4·32k×1이 정상. 한 부팅에서 decode가 ≥135요청을 처리했고 죽지 않음(mrr 64). Mamba 슬롯: 로그 <code>mamba num</code>은 <code>#running-req</code>와 같거나 +1(전달 중 사전할당)이고 끊은 뒤 누적 증가 없음.</td></tr>
+<tr><td>P3 정상 상태 토큰 간격</td><td>검출 가능</td><td class="l">b=8: 중앙값 14.19 ms, b=16: 16.26 ms. 3 step 창 평균의 표준편차 b=8 1.23%, b=16 1.02%(PREREG 필요치 22.8%의 1/19 이하). chunk가 합쳐지는 비율 0%. 요청 간 흔들림 거의 0(스트림이 lockstep), 시간 간은 단조 +0.5%/45 s 드리프트. §3.</td></tr>
+<tr><td>P4 실제 사건</td><td>전달 구간을 로그에서 찾을 수 있음</td><td class="l">NVLink Nano 전달 3.5–9.3 ms(4k 중앙 3.7, 32k 7.1), TCP Nano 4k 162 ms·32k 508 ms, a31 TCP 4k 380 ms·32k 2.94 s. 전달 구간의 배경 간격 증가는 모든 셀에서 +1.5% 이하(≤ 0.6 ms 상당, NVLink). prefill 서버에서 32k prefill이 도는 동안 배경 토큰 수는 영향 없음(+0.1–0.2%). <b>예상 밖 발견</b>: 긴 요청이 decode 서버에 <i>도착하는 순간</i> 모든 배경 스트림의 토큰 전달이 50–77 ms 멈췄다가 밀린 토큰이 한꺼번에 도착(토큰 손실 0). §4.</td></tr>
+<tr><td>P5 실관측</td><td>기록함</td><td class="l"><code>os.cpu_count()</code>=96(affinity 96), cgroup <code>cpu.max</code>=22 CPU. 산식 풀 6·큐 4·큐당 1. 실제 prefill scheduler: <code>transfer_worker</code> 스레드 4개 + ThreadPoolExecutor 1개(지연 생성)·bootstrap_thread 1, decode scheduler: decode_thread 1. decode step(로그): b=8 14.19, 9(graph 12) 15.08, 16 16.29, 17(graph 24) 17.73 ms, a31 8 → 9.85, 9 → 11.92 ms.</td></tr>
+<tr><td>D1 / D2</td><td>수리함</td><td class="l">rev0 간격이면 a31 TCP 32k에서 sham 0개(실측으로 확인), 32k 합류 창 sham도 5개 미만. 수리 후 같은 셀에서 sham 이벤트당 2+2개(a31 rev1 확인 부팅). 드리프트 보정·K 8→5·ms 환산 추가. <code>PREREG_XFER_LOAD_rev1_DRAFT_2026-11-22.html</code>.</td></tr>
+</table>
+
+<h2>1. 환경과 절차</h2>
+<ul>
+<li>Workspace <code>pdmux-disagg</code>(<code>wsp-0wi0wa3c075o</code>) 재개 → 작업 → <b>standby로 되돌림</b>(최종 확인 <code>vesslctl workspace list</code>: 4개 모두 standby). 다른 Workspace는 건드리지 않음. 호스트 <code>main-wsp-0wi0wa3c075o-0</code>, GPU 0/1 UUID <code>GPU-9c3ad775…</code>/<code>GPU-26bdb1ab…</code>, 드라이버 580.178.04, SM 1410 MHz(부팅 종료 스냅샷, throttle 플래그 0). 원자료의 <code>workspace_facts.txt</code>.</li>
+<li>Workspace의 <code>/root</code>는 비어 있었고 mooncake가 없었다 → NOTE.txt 절차대로 재설치: <code>mooncake-transfer-engine-cuda13==0.3.14</code>, <code>sglang-router==0.3.2</code>, <code>msgpack</code>(pip), <code>libibverbs1 ibverbs-providers</code>(apt-get update 필요). 추가로 <code>py-spy 0.4.4</code>(pip, 스레드 이름 확인용). 엔진 코드·이미지는 건드리지 않음(이미지 내 dev tree, pristine 모드).</li>
+<li>하네스는 <b>그대로 import</b>: <code>xl_runner.Bg / run_event / run_burst / _run_R_phase / _run_step / transfer_thread_arithmetic</code>, <code>xl_spec.server_argv</code>(로그 옵션 포함, <code>--no-engine-tree</code>와 같은 직접 기동), <code>xl_analyze.r_boot / r_cell_summary</code>. 축소 인자: R 이벤트 K=6(32k) + 6(4k), b∈{8,16}; S는 4k·32k n=1, 4k n=16, 4k n=4(+abort 시험). 작성한 것은 구동 스크립트 <code>probe_driver.py</code>(부팅·단계 호출·시험 4종)와 분석 보조 스크립트뿐.</li>
+<li>부팅: <b>nv1</b>(Nano·NVLink) / <b>tcp1</b>(Nano·TCP) / <b>a31tcp</b>·<b>a31tcp_rev1</b>(a31 dummy·TCP). a31tcp까지는 rev0 코드, a31tcp_rev1은 수리한 rev1 코드(D1) — 같은 구동 스크립트.</li>
+<li>모든 프로브의 서버 인자는 <code>xl_spec.server_argv</code> 그대로(decode cuda graph ON, mrr 64, ctx 66560, chunked-prefill -1 …).</li>
+</ul>
+
+<h2>2. P1 — 요청별 시간 통계 로그</h2>
+<p><code>--enable-request-time-stats-logging</code>은 이 이미지에서 <b>prefill 서버와 decode 서버 모두</b> 요청 완료 시 줄을 쓴다(nv1: prefill 135줄, decode 135줄). 실제 줄(요청 id는 …로 줄임):</p>
+<pre>[2026-11-22 12:00:33] Req Time Stats(rid=…, bootstrap_room=193843756912248966, input len=128, output len=1, type=prefill): bootstrap_queue_duration(4.30ms) = bootstrap(4.29ms) + alloc_wait(0.01ms); queue_duration=0.14ms, forward_duration=46.93ms, start=2755808.256, transfer_speed=0.66GB/s, transfer_total=2.00MB, #retries=0
+[2026-11-22 12:02:01] Req Time Stats(rid=…, bootstrap_room=835001433647145213, input len=4096, output len=1, type=prefill): bootstrap_queue_duration(10.01ms) = bootstrap(9.99ms) + alloc_wait(0.01ms); queue_duration=0.17ms, forward_duration=452.01ms, start=2755896.234, transfer_speed=13.57GB/s, transfer_total=64.00MB, #retries=0
+[2026-11-22 12:18:58] Req Time Stats(rid=…, bootstrap_room=429370141581859857, input len=32768, output len=1, type=prefill): bootstrap_queue_duration(4.29ms) = bootstrap(4.28ms) + alloc_wait(0.01ms); queue_duration=0.70ms, forward_duration=5910.10ms, start=2756907.582, transfer_speed=1.31GB/s, transfer_total=3968.00MB, #retries=0</pre>
+<p>세 번째는 a31 32k(TCP): 전달 3968 MB ÷ 1.31 GB/s ≈ 3.03 s, forward 5.91 s에 전달이 포함됨(§7 규칙대로 prefill = forward − 전달 ≈ 2.9 s). decode 줄(하네스는 읽지 않음, type=prefill만 정규식에 걸림):</p>
+<pre>[2026-11-22 12:02:13] Req Time Stats(rid=…, bootstrap_room=172416495193848972, input len=128, output len=3338, type=decode): prealloc_queue_duration(1.07ms) = bootstrap(0.29ms) + alloc_wait(0.78ms); transfer_duration=54.35ms; queue_duration=0.07ms, forward_duration=47965.69ms, start=2755860.041</pre>
+<ul>
+<li>파서: prefill 줄 nv1 135 / tcp1 129 / a31tcp 모두 <b>정규식 일치 100%</b>(줄 수 = 파싱 수).</li>
+<li>전달 시간 복원(<code>total ÷ 1024 ÷ speed</code>) vs 지표 차분(<code>kv_transfer_latency_ms</code>): nv1 R 이벤트 24건에서 최대 상대 차 0.1% 미만(예: 7.6114 ms vs 7.6115 ms).</li>
+<li>시계: <code>start − t_send</code>(R 이벤트, 최소·중앙·최대): nv1 7.6·28.4·68.7 ms / tcp1 8.0·29.5·57.4 ms / a31 8.4·48.4·57.0 ms → 전부 [0, 0.5 s]. 서버 줄의 <code>start</code>가 클라이언트 <code>perf_counter</code>보다 항상 몇~수십 ms 뒤이므로 두 시계가 같다는 결론이 맞다(다른 기준시계면 부팅 시각 차만큼 어긋났을 것). 전달 완료 시각(<code>start + 세 duration</code>)과 decode 첫 토큰 시각의 차: 1.8–20 ms(중앙 7.7–12 ms) — 양의 값, 일관됨.</li>
+<li>보내는 쪽 n=16 동시 전송(4k)에서 <code>start − t_send</code> 최대 0.526 s(16개 스레드 시작 지연 포함). R 이벤트 창 정렬엔 쓰지 않는 값.</li>
+</ul>
+
+<h2>3. P3 — 배경 정상 상태(전달 없음) 토큰 간격</h2>
+<p>b건의 배경 스트림(입력 128, 출력 4000)을 하네스 <code>Bg</code>로 올리고 정착(첫 chunk + 3 s) 후 <b>45 s</b> 동안 전달·긴 요청 없이 기록(nv1, b=8 → 16 순). chunk 합쳐짐 = 한 chunk에 토큰 2개 이상 = <b>0%</b>(전 부팅 전 chunk 15.4만·16.3만·6.6만 구간에서 0건). 단, 한 chunk에 한 토큰씩이면서 서로 3 ms 안에 붙어 도착하는 chunk가 0.2–0.4%(긴 요청 도착 직후의 밀린 토큰 — §4).</p>
+<table>
+<tr><th rowspan="2">b</th><th rowspan="2">풀링 step (ms)</th><th rowspan="2">토큰당 간격 p1/p10/중앙/p90/p99 (ms)</th><th colspan="6">비중첩 창 평균의 상대 표준편차</th><th rowspan="2">3 step 창 MDE(n=16 / 12)</th><th rowspan="2">5 s 블록 평균 step 처음 → 끝 (ms)</th><th rowspan="2">스트림 1개의 3 step 창 sd</th></tr>
+<tr><th>1 step</th><th>3 step</th><th>10 step</th><th>0.25 s</th><th>1 s</th><th>3 s</th></tr>
+<tr><td>b=8</td><td>14.21</td><td>12.9 / 13.7 / 14.19 / 14.7 / 15.6</td><td>2.90%</td><td>1.23%</td><td>0.57%</td><td>0.55%</td><td>0.51%</td><td>0.51%</td><td>0.54% / 0.64%</td><td>14.10 → 14.32</td><td>1.33%</td></tr>
+<tr><td>b=16</td><td>16.30</td><td>14.8 / 15.5 / 16.26 / 17.1 / 18.0</td><td>1.72%</td><td>1.02%</td><td>0.83%</td><td>0.82%</td><td>0.81%</td><td>0.80%</td><td>0.45% / 0.53%</td><td>16.09 → 16.50</td><td>1.34%</td></tr>
+</table>
+<ul>
+<li><b>요청 간 흔들림</b>: 스트림 8(16)개의 평균 step 차이 6e-6(1.7e-5) 상대 — 한 decode 배치의 스트림은 같은 step에 토큰을 받아 완전히 lockstep이다. 그래서 스트림을 풀링해도 평균 효과(√b)로 sd가 줄지 않는다(스트림 1개 sd 1.33% ≈ 풀링 1.23%).</li>
+<li><b>시간 간 흔들림</b>: 무작위 성분이 아니라 단조 드리프트(문맥이 쌓이며 step이 늘어남): Nano 45 s에 +1.6%(b=8) / +2.5%(b=16), a31은 같은 방식에서 <b>12 s에 약 +7%</b>(§5 rev1). 3 step 창의 최대 이탈 +14%(b=8, 드문 한 번) / +5%(b=16); p95 +1.6%.</li>
+<li><b>PREREG 검출 조건 sd ≤ 0.228 (n=16, MDE ≤ 10%)</b>: 3 step 창 sd 1.0–1.2% → 충족, 여유 약 19배. n=10(K=5×2부팅)에서도 sd ≤ 0.172 필요 → 충족. 따라서 <b>사건 16건에서 창 평균 +10% 증가는 검출 가능</b>(Nano, 이 측정 조건). 이 결론은 NVLink·TCP 경로 모두에서 같은 배경 상태 위에서 나왔다(전달 없는 구간 = 이벤트 사이 조용한 구간의 sham sd, §5 표).</li>
+<li>decode 서버 step(로그 <code>gen throughput</code>로 환산): b=8 14.19 ms (n=216줄), b=16 16.29 (n=186), 9(graph 12) 15.08, 17(graph 24) 17.73. 클라이언트에서 본 스트림 평균 14.21 / 16.29 ms — 클라이언트 시각열이 서버 step을 왜곡하지 않음.</li>
+</ul>
+
+<h2>4. P4 — 실제 사건(참고값)과 예상 밖 발견</h2>
+<p>각 (부팅, b, 길이)에 대해 하네스 <code>_run_R_phase</code>로 32k 6건·4k 6건을 한 건씩(건 사이 3.5 s, rev0 간격). 에폭이 2–3번 갱신됨(abort 사용). 원자료: <code>raw/*/events.jsonl</code>, <code>bg/*.jsonl.gz</code>; 이벤트별 표 <code>analysis_*.json</code>의 <code>P4_detail</code>; 셀 요약 <code>analysis_cells_*.json</code>.</p>
+<table>
+<tr><th>부팅·b·길이</th><th>전달 시간 (ms, 지표)</th><th>전달 창 상대 증가 (하네스, 점·95%)</th><th>그 창의 최대 가능치*</th><th>sham sd / MDE</th><th>합류 창 증가</th></tr>
+<tr><td>nv1 b8 4k</td><td>3.5–4.6</td><td>+0.7% (0.3, 1.4)</td><td>3 step 창 43 ms에서 4k 전달 정지 시 +8.7%</td><td>0.44% / 0.36%</td><td>+4.2%</td></tr>
+<tr><td>nv1 b8 32k</td><td>6.5–9.3</td><td>+1.4% (1.0, 1.9)</td><td>+16.5%</td><td>0.37% / 0.31%</td><td>+6.5%</td></tr>
+<tr><td>nv1 b16 4k</td><td>3.7–5.7</td><td>+0.4% (0.3, 0.5)</td><td>+7.6%</td><td>0.99% / 0.81%</td><td>+7.9%</td></tr>
+<tr><td>nv1 b16 32k</td><td>6.8–8.1</td><td>+0.15% (−1.4, 1.2)</td><td>+14.4%</td><td>0.63% / 0.52%</td><td>+11.8%</td></tr>
+<tr><td>tcp1 b8 4k / 32k</td><td>156–181 / 485–522</td><td>+0.5% / +0.6% (CI 폭 0.2–0.3%p)</td><td>(창이 전달 길이)</td><td>0.23% / 0.09%</td><td>+4.1% / +6.4%</td></tr>
+<tr><td>tcp1 b16 4k / 32k</td><td>157–185 / 493–521</td><td>+0.4% / +0.6%</td><td>〃</td><td>0.11% / 0.08%</td><td>+8.1% / +11.8%</td></tr>
+<tr><td>a31tcp_rev1 b8 32k</td><td>2911–2963</td><td>+0.5% (0.3, 0.6)</td><td>〃</td><td>0.14% / 0.17% (n=4; sham 8개)</td><td><b>+24.7%</b></td></tr>
+<tr><td>a31tcp_rev1 b8 4k</td><td>374–386</td><td>+0.5%</td><td>〃</td><td>sham 4개(&lt;5) → 없음</td><td>+4.3%</td></tr>
+</table>
+<p class="note">* NVLink에서는 전달(3.5–9 ms)이 한 step(14–16 ms)보다 짧아 3 step 창(43–49 ms)으로 늘려 평가한다. 전달 시간 동안 decode가 <i>완전히</i> 멈췄다면 창이 늘어나는 비율이 전달 시간 ÷ 창이다. 즉 rev0의 “10% 미만이면 접는다” 기준은 <b>NVLink 4k(전달 3.7 ms ÷ 창 43 ms = 8.7%)에서는 decode가 완전히 멈춰도 10%를 넘지 못한다</b> → 이 경우 기준이 변별력이 없다(§5 D2). 이 표의 단일 부팅·6건 값은 참고값이다.</p>
+<ul>
+<li><b>prefill 서버에서 긴 요청 prefill이 도는 동안(t_send ~ 전달 큐 투입)</b> 배경 step 변화: Nano 32k 0.0…+0.2%(4k −1.5…+0.3%), a31 32k +1.4–2.4%(드리프트 보정 전 값이라 a31의 드리프트 크기와 같음). 배경 요청은 이미 decode로 넘어간 뒤여야 하는 조건은 하네스 정착 규칙(모든 스트림 첫 chunk 후 3 s)과 <code>prefill /get_load</code>(num_reqs 0)로 확인됨. 영향 없음 — 단, 아래 도착 정체는 이 구간의 맨 앞에 있다.</li>
+<li><b>긴 요청 도착 시 토큰 전달 정지</b>(설계 영향이 큰 발견): 32k 요청이 decode 서버에 들어오는 순간(<code>t_send</code> ± 10 ms) 모든 배경 스트림이 <b>50–77 ms 동안 chunk를 받지 못하고</b>, 그 뒤 밀린 토큰이 0.4–4 ms 간격으로 한꺼번에 도착한다(토큰 손실 ≈ 0: 창 [t_send−50 ms, +300 ms]의 토큰 수 손실이 Nano 0–1 ms, a31 −2…+12 ms 상당). 4k에서는 1 step 이내(한 번 26 ms). 별도 프로세스에서 decode 서버에만 32k 요청을 보내고(prefill 없음, 전달 없음) 서버에서 abort한 시험 6회에서도 같은 크기(60–77 ms, 4k는 15–26 ms)로 재현 → <b>클라이언트 GIL이나 전달과 무관한 decode 쪽 요청 도착 처리</b>이며, 토큰이 따라잡히므로 GPU step이 늦은 것이 아니라 <b>chunk가 클라이언트까지 가는 경로(tokenizer manager/HTTP 프로세스 등)가 막힌 것</b>이다(어느 프로세스인지는 이번에 가르지 못함 → <b>후속 프로브 NOTE_arrival_stall_2026-11-22.html에서 규명</b>: HTTP·tokenizer manager 프로세스의 FastAPI 본문 검증). 영향: 전달 창(t_q 이후)과 겹치지 않으므로 rev0 라벨에는 안 들어오지만, <b>이 구간에 창 경계가 걸리면 간격이 왜곡</b>된다(그래서 sham·기준 구간은 t_send − 0.2 s 이전에서만 잡는다 — rev0과 같음). 이벤트마다 기술값으로 기록하도록 분석기에 추가함(§5).</li>
+<li><b>합류 창 증가</b>(Q5): b=8 4k +4.2% / 32k +6.5%, b=16 4k +8% / 32k +11.8%, a31 b=8 4k +4.3% / 32k <b>+24.7%</b>. 배치 크기 +1의 cuda graph 패딩 자체가 큼(로그 step: b=8→9 +6.3%, 16→17 +8.8%, a31 8→9 +21%) → 합류 증가에서 “긴 KV의 효과”는 <b>같은 부팅·같은 b의 32k − 4k 차이</b>로만 말할 수 있다(Nano b8 +2.3%p, b16 +3.9%p, a31 +20%p). rev0 설계(두 길이 모두 같은 부팅)가 이미 허용한다.</li>
+</ul>
+
+<h2>5. D1·D2 근거 요약 (자세한 내용은 PREREG rev1 초안)</h2>
+<ul>
+<li>D1 확인(rev0 코드, a31 TCP 32k b=8, 5건): 전달 창 2.87–3.01 s, <b>sham 0개</b>(<code>placebo_n=0</code>) → UNRESOLVED 확정. Nano 32k·b: 전달 sham은 이벤트당 2개(3개 요청이 맞지 않음), <b>32k 합류 창(1.9–2.3 s) sham은 6건 중 4건에만 있음 → 5개 미만 → 합류 sd 없음</b>. 에폭 첫 이벤트는 직전 조용한 구간이 없어 sham 0.</li>
+<li>D1 수리 확인(rev1 코드, a31tcp_rev1): 같은 셀에서 이벤트당 전달 sham 2개·합류 sham 2개 → <code>placebo_n=8</code>, sd 0.14%, MDE 0.17%.</li>
+<li>드리프트: 베이스라인이 에폭 전체 평균이면 a31(12 s에 +7%)에서 후반 이벤트가 +수% “효과”로 읽힌다. rev1 분석기는 step = a + c·(누적 토큰 수)를 조용한 구간으로 적합하고(그 이벤트 자신의 조용한 구간 제외) 창마다 그 값을 뺀다. 합성 시험이 드리프트 8%/1000토큰에서 점추정 |값|&lt;1%를 보이고, 상수 기준선으로 되돌린 변이에서 실패함.</li>
+</ul>
+
+<h2>6. 확인하지 못한 것</h2>
+<ul>
+<li>(해소됨: NOTE_arrival_stall_2026-11-22.html) decode 서버의 도착 정지가 어느 프로세스(tokenizer manager / detokenizer / scheduler)에서 나는지 — py-spy 한 번 덤프(<code>pyspy_after_warm.json</code>, 부팅 직후 유휴 상태)뿐이고 도착 순간 샘플링은 하지 않음.</li>
+<li>a31 NVLink 경로, a31 b=16 부하, 보내는 쪽(S) 부하의 큐 대기 구조 — 이번에 돌리지 않음. a31 step b=16은 외삽.</li>
+<li>b=0 대조 전달 시간 대비 b≥8 전달 시간(Q3)은 이번에 b=0 셀을 돌리지 않아 계산하지 않음.</li>
+<li>NVLink 전달 끝점이 실제 복사 완료인지(직전 감사의 미해소 항목)는 해소되지 않음.</li>
+<li>TCP 전달 중 22-CPU cgroup throttle 영향: <code>cpu.stat</code> 스냅샷은 events.jsonl MARK에 있으나 이번엔 분석하지 않음. Workspace 호스트가 Job 호스트와 같은 구성이라는 보장 없음.</li>
+<li>모든 단일 부팅 값은 부팅 간 재현성 미확인.</li>
+</ul>
+
+<h2>7. 파일</h2>
+<ul>
+<li><code>probe_driver.py</code>, <code>arrival_client.py</code> — Workspace에서 돌린 스크립트(<code>probe_analyze.py</code>, <code>arrival_analyze.py</code>, <code>cell_summary.py</code> — 분석 보조).</li>
+<li><code>raw/{nv1,tcp1,a31tcp,a31tcp_rev1}/</code> — 서버 로그(prefill.log·decode.log)(<code>a31tcp/decode.log</code>는 로그 한 줄이 인용금지 정규식에 우연히 걸려 <code>decode.log.gz</code>로 보관, 바이트 동일), events.jsonl, bg/·bg_p3/·bg_arrival/ chunk 시각열(gz), probe_marks.jsonl, boot_facts.json, threads_*.json, pyspy_after_warm.json, stdout.txt.</li>
+<li><code>analysis_nv1.json</code> · <code>analysis_tcp1.json</code> · <code>analysis_a31tcp.json</code> — 로그·P3·P4 상세. <code>analysis_cells_rev1_analyzer.json</code> — 하네스 셀 요약(rev1 분석기). <code>analysis_cells_nv1_tcp1.json</code>·<code>analysis_cells_a31tcp.json</code>은 rev0 분석기(에폭 상수 기준선)의 결과이고 <code>analysis_cells_a31tcp_rev1.json</code>도 같은 옛 분석기 출력이다 — 인용 수치는 rev1 분석기 파일만. <code>analysis_loss_ms.json</code> — 잃은 시간(ms)·비율. <code>analysis_arrival_tcp1.json</code>, <code>analysis_coalesce.json</code>, <code>analysis_misc.json</code>, <code>workspace_facts.txt</code>.</li>
+</ul>
+</body></html>

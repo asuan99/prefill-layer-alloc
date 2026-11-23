@@ -1,0 +1,460 @@
+{
+ "raw": "boot",
+ "model": "nano",
+ "path": "nvlink",
+ "decode_step_ms_by_running_req": {
+  "8": {
+   "n": 190,
+   "median": 14.1,
+   "p10": 13.99,
+   "p90": 14.21
+  },
+  "9": {
+   "n": 34,
+   "median": 15.01,
+   "p10": 14.64,
+   "p90": 15.68
+  },
+  "16": {
+   "n": 185,
+   "median": 16.16,
+   "p10": 15.95,
+   "p90": 16.39
+  },
+  "17": {
+   "n": 33,
+   "median": 17.61,
+   "p10": 17.32,
+   "p90": 18.12
+  }
+ },
+ "R_cells": {
+  "b8|L4096": {
+   "n_events": 5,
+   "transfer_ms": [
+    3.44,
+    3.59,
+    3.62,
+    3.47,
+    3.82
+   ],
+   "transfer_ms_median": 3.59,
+   "loss_ms": {
+    "point": 0.30220300736863387,
+    "lo": 0.22156838740155557,
+    "hi": 0.4083863987590145,
+    "n_events": 5
+   },
+   "loss_fraction": {
+    "point": 0.08498718917111363,
+    "lo": 0.06166791093723038,
+    "hi": 0.11589963280724339,
+    "n_events": 5
+   },
+   "placebo_loss_ms_sd": 0.2217,
+   "mde_loss_fraction_this_n": 0.0589,
+   "mde_loss_fraction_at_n10": 0.0358,
+   "sham_transfer_per_event": [
+    2,
+    2,
+    2,
+    2,
+    2
+   ],
+   "sham_join_per_event": [
+    2,
+    2,
+    2,
+    2,
+    2
+   ],
+   "w_join_s": [
+    1.87,
+    1.88,
+    1.88,
+    1.89,
+    1.87
+   ],
+   "join_extra_ms": [
+    0.59,
+    0.59,
+    0.58,
+    0.58,
+    0.58
+   ],
+   "base_step_ms": [
+    14.04,
+    14.08,
+    14.13,
+    14.18,
+    14.03
+   ],
+   "base_drift_pct_per_1000_tokens": [
+    0.58,
+    0.6,
+    0.6,
+    0.61,
+    0.56
+   ],
+   "arrival_max_gap_ms": [
+    18.0,
+    19.0,
+    15.0,
+    17.0,
+    17.0
+   ],
+   "window_sources": [
+    "server_log"
+   ]
+  },
+  "b8|L32768": {
+   "n_events": 5,
+   "transfer_ms": [
+    8.25,
+    7.5,
+    7.47,
+    8.39,
+    7.53
+   ],
+   "transfer_ms_median": 7.53,
+   "loss_ms": {
+    "point": 0.5069379390214298,
+    "lo": 0.41755914816244005,
+    "hi": 0.5963167298804196,
+    "n_events": 5
+   },
+   "loss_fraction": {
+    "point": 0.0647718148255338,
+    "lo": 0.05303518078588855,
+    "hi": 0.07650844886517905,
+    "n_events": 5
+   },
+   "placebo_loss_ms_sd": 0.118,
+   "mde_loss_fraction_this_n": 0.0149,
+   "mde_loss_fraction_at_n10": 0.0091,
+   "sham_transfer_per_event": [
+    2,
+    2,
+    2,
+    2,
+    2
+   ],
+   "sham_join_per_event": [
+    2,
+    2,
+    2,
+    2,
+    2
+   ],
+   "w_join_s": [
+    1.92,
+    1.93,
+    1.93,
+    1.92,
+    1.92
+   ],
+   "join_extra_ms": [
+    0.9,
+    0.9,
+    0.9,
+    0.93,
+    0.92
+   ],
+   "base_step_ms": [
+    14.07,
+    14.14,
+    14.21,
+    14.03,
+    14.11
+   ],
+   "base_drift_pct_per_1000_tokens": [
+    0.58,
+    0.57,
+    0.59,
+    0.64,
+    0.62
+   ],
+   "arrival_max_gap_ms": [
+    51.0,
+    43.0,
+    55.0,
+    50.0,
+    49.0
+   ],
+   "window_sources": [
+    "server_log"
+   ]
+  },
+  "b16|L4096": {
+   "n_events": 5,
+   "transfer_ms": [
+    3.5,
+    3.74,
+    4.11,
+    3.73,
+    3.71
+   ],
+   "transfer_ms_median": 3.73,
+   "loss_ms": {
+    "point": 0.21911701253535373,
+    "lo": -0.1806383781138992,
+    "hi": 0.5979026403868071,
+    "n_events": 5
+   },
+   "loss_fraction": {
+    "point": 0.058995757480621545,
+    "lo": -0.048121034745129264,
+    "hi": 0.16026271644091736,
+    "n_events": 5
+   },
+   "placebo_loss_ms_sd": 0.173,
+   "mde_loss_fraction_this_n": 0.0442,
+   "mde_loss_fraction_at_n10": 0.0269,
+   "sham_transfer_per_event": [
+    2,
+    2,
+    2,
+    2,
+    2
+   ],
+   "sham_join_per_event": [
+    2,
+    2,
+    2,
+    2,
+    2
+   ],
+   "w_join_s": [
+    2.22,
+    2.23,
+    2.24,
+    2.25,
+    2.22
+   ],
+   "join_extra_ms": [
+    1.31,
+    1.29,
+    1.28,
+    1.26,
+    1.32
+   ],
+   "base_step_ms": [
+    16.04,
+    16.13,
+    16.22,
+    16.32,
+    15.99
+   ],
+   "base_drift_pct_per_1000_tokens": [
+    1.0,
+    1.02,
+    1.02,
+    1.04,
+    1.01
+   ],
+   "arrival_max_gap_ms": [
+    23.0,
+    18.0,
+    17.0,
+    18.0,
+    19.0
+   ],
+   "window_sources": [
+    "server_log"
+   ]
+  },
+  "b16|L32768": {
+   "n_events": 5,
+   "transfer_ms": [
+    7.83,
+    7.45,
+    7.37,
+    6.72,
+    7.31
+   ],
+   "transfer_ms_median": 7.37,
+   "loss_ms": {
+    "point": 0.6474495693824345,
+    "lo": 0.4123685113044294,
+    "hi": 0.8355418774078316,
+    "n_events": 5
+   },
+   "loss_fraction": {
+    "point": 0.08788041686052803,
+    "lo": 0.057687292305736035,
+    "hi": 0.11022367801799768,
+    "n_events": 5
+   },
+   "placebo_loss_ms_sd": 0.2219,
+   "mde_loss_fraction_this_n": 0.0287,
+   "mde_loss_fraction_at_n10": 0.0174,
+   "sham_transfer_per_event": [
+    2,
+    2,
+    2,
+    2,
+    2
+   ],
+   "sham_join_per_event": [
+    2,
+    2,
+    2,
+    2,
+    2
+   ],
+   "w_join_s": [
+    2.31,
+    2.32,
+    2.32,
+    2.3,
+    2.31
+   ],
+   "join_extra_ms": [
+    1.91,
+    1.85,
+    1.77,
+    1.95,
+    1.9
+   ],
+   "base_step_ms": [
+    16.09,
+    16.22,
+    16.35,
+    16.01,
+    16.12
+   ],
+   "base_drift_pct_per_1000_tokens": [
+    1.03,
+    1.02,
+    1.05,
+    1.02,
+    0.95
+   ],
+   "arrival_max_gap_ms": [
+    55.0,
+    61.0,
+    54.0,
+    58.0,
+    61.0
+   ],
+   "window_sources": [
+    "server_log"
+   ]
+  }
+ },
+ "S": {
+  "nano|nvlink|L4096|n1": {
+   "ratio": 0.0084,
+   "ratio_lo_hi": [
+    0.0084,
+    0.0084
+   ],
+   "x_bar_ms": 3.75,
+   "p1_ms": 447.7,
+   "sources": {
+    "metric_sum": 3
+   },
+   "n_requests": 3,
+   "n_joined": 3,
+   "rep_ratio_ci": {
+    "point": 0.008382512905785393,
+    "lo": 0.007590108028158217,
+    "hi": 0.008983701865202308,
+    "n_events": 3
+   },
+   "confirm_delay_P_s": {
+    "min": -0.0004,
+    "median": -0.0003,
+    "mean": -0.0002,
+    "p90": 0.0002,
+    "max": 0.0002
+   },
+   "n_P": 3,
+   "P_missed_same_pass_(>20ms)": 0,
+   "P_missed_frac": 0.0,
+   "P_negative_beyond_tol": 0,
+   "batch_sizes_by_rep": [
+    [
+     1
+    ],
+    [
+     1
+    ],
+    [
+     1
+    ]
+   ],
+   "engine_metric_as_is_ratio": 0.008,
+   "engine_metric_over_p1": 0.008,
+   "rounding_blocks_label": false,
+   "x_bar_ms_by_rep": [
+    3.4,
+    4.02,
+    3.84
+   ],
+   "ratio_by_rep": [
+    0.0076,
+    0.009,
+    0.0086
+   ]
+  },
+  "nano|nvlink|L4096|n16": {
+   "ratio": 0.0171,
+   "ratio_lo_hi": [
+    0.0171,
+    0.0171
+   ],
+   "x_bar_ms": 7.65,
+   "p1_ms": 447.7,
+   "sources": {
+    "metric_sum": 2
+   },
+   "n_requests": 32,
+   "n_joined": 32,
+   "rep_ratio_ci": {
+    "point": 0.01709333987090205,
+    "lo": 0.015807751125364096,
+    "hi": 0.01837892861644001,
+    "n_events": 2
+   },
+   "confirm_delay_P_s": {
+    "min": -0.0119,
+    "median": 0.0074,
+    "mean": 0.593,
+    "p90": 1.7405,
+    "max": 1.7671
+   },
+   "n_P": 32,
+   "P_missed_same_pass_(>20ms)": 12,
+   "P_missed_frac": 0.375,
+   "P_negative_beyond_tol": 0,
+   "batch_sizes_by_rep": [
+    [
+     1,
+     4,
+     4,
+     4,
+     3
+    ],
+    [
+     1,
+     4,
+     4,
+     4,
+     3
+    ]
+   ],
+   "engine_metric_as_is_ratio": 0.1882,
+   "engine_metric_over_p1": 1.234,
+   "rounding_blocks_label": false,
+   "x_bar_ms_by_rep": [
+    7.08,
+    8.23
+   ],
+   "ratio_by_rep": [
+    0.0158,
+    0.0184
+   ]
+  }
+ }
+}

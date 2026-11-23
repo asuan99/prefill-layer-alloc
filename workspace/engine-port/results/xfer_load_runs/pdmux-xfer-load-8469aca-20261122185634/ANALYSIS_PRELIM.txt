@@ -1,0 +1,13 @@
+{
+ "labels": {
+  "R|nvlink": "FOLD",
+  "R|tcp": "UNRESOLVED_not_foldable_(placebo_missing_or_MDE_above_limit)",
+  "S_ref32768x16|nvlink": "DESCRIPTIVE_ONLY",
+  "S_ref32768x16|tcp": "DESCRIPTIVE_ONLY",
+  "S_ref32768x8|nvlink": "DESCRIPTIVE_ONLY",
+  "S_ref32768x8|tcp": "DESCRIPTIVE_ONLY",
+  "S|nvlink": "DESCRIPTIVE_ONLY",
+  "S|tcp": "DESCRIPTIVE_ONLY"
+ },
+ "skipped": []
+}

@@ -1,0 +1,21 @@
+{
+ "prefill": {
+  "max_total_num_tokens": 365069,
+  "max_running_requests": 64,
+  "context_len": 66560,
+  "max_mamba_cache_size": 64,
+  "available_gpu_mem_gb": 23.1,
+  "load_weight_s": 0.05,
+  "ready": true
+ },
+ "decode": {
+  "max_total_num_tokens": 365069,
+  "max_running_requests": 64,
+  "context_len": 66560,
+  "max_mamba_cache_size": 64,
+  "available_gpu_mem_gb": 22.83,
+  "load_weight_s": 0.05,
+  "cuda_graph_s": 37.24,
+  "ready": true
+ }
+}

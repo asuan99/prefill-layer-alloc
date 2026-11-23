@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>사전등록 rev1 전문 v8 — 공개 분리 모드의 KV 전달 시간: 보내는 쪽 부하와 받는 쪽 부하</title><style>body{font-family:-apple-system,'Noto Sans KR',sans-serif;max-width:1100px;margin:2em auto;line-height:1.55;color:#222;padding:0 1em}
+h1{font-size:1.5em} h2{margin-top:1.8em;border-bottom:1px solid #ccc;padding-bottom:.2em}
+table{border-collapse:collapse;margin:.8em 0;font-size:.88em} td,th{border:1px solid #bbb;padding:.25em .6em;text-align:right;vertical-align:top}
+th{background:#f0f0f0} td:first-child,th:first-child{text-align:left} code,pre{background:#f4f4f4;padding:0 .25em} pre{padding:.5em;overflow-x:auto;font-size:.8em;white-space:pre-wrap}
+.warn{background:#fff4d6;border-left:4px solid #e0a800;padding:.5em .9em;margin:1em 0}
+.no{background:#fde8e8;border-left:4px solid #c0392b;padding:.5em .9em;margin:1em 0}
+.ok{background:#e6f5e6;border-left:4px solid #2e8b2e;padding:.5em .9em;margin:1em 0}
+td.l{text-align:left} .note{color:#555;font-size:.92em}
+.prop{background:#e8f1ff;border-left:4px solid #3b78d8;padding:.5em .9em;margin:1em 0}</style></head><body>
+<h1>사전등록 rev1 전문 v8 — 공개 분리 모드의 KV 전달 시간: 보내는 쪽 부하와 받는 쪽 부하</h1>
+<div class="warn"><b>(v8.1: 이 문서 확정 뒤 하네스 지문을 만든다 — 봉인 기록은 <code>SEAL_NOTE_2026-11-23.txt</code>. 아래는 v8 작성 시점의 문장이다.)</b> <b>봉인하지 않았다(2026-11-23, rev1 v8 전문).</b> 하네스 지문(<code>HARNESS_DIGEST.txt</code>)이 없으므로 <code>xl_job.sh</code>는 <code>PDMUX_XLOAD_SEALED=1</code> 없이는 시작하지 않는다(rc 16). 제출·이미지 빌드·push·Workspace 조작·GPU 사용은 하지 않았다. 기술 측정이며 정책 결론이 없다.
+<br><b>이 문서는 봉인용 전문이다</b>: rev0(<code>PREREG_XFER_LOAD_rev0_2026-11-22.html</code>)과 rev1 차분 초안 v6(<code>PREREG_XFER_LOAD_rev1_DRAFT_2026-11-22.html</code>)에 v7(Nano 출력 대조를 앞 16토큰으로, 러너가 출력 토큰 id를 남김)을 더해 하나로 합쳤다. 두 초안 파일은 그대로 남겼다. 구성: 변경 기록(v7 → v2) → rev1 절 §0–§16(현재 정의) → 부록 A(rev0 원문과 절별 상태). <b>충돌하면 rev1 절이 우선</b>이고, rev1 절 안에서는 v8(보내는 쪽 기술값 강등)이 아래 v7 이하 서술보다 우선한다. 사용자 결정 기록은 §15, 하네스 감사 처리는 §13, 봉인 전 검증 프로브 계획은 §16.
+<br>근거는 Workspace 프로브 <code>probe_2026-11-22/</code>(참고값·측정 아님, 부팅 1–2회, 인용 금지)이며 이 문서의 숫자도 설계 입력이다. <b>프로브 원자료를 본 뒤 고친 항목(v2 이후, v5, v7)은 변경 기록에 그렇게 표시했다.</b> 하네스 코드(<code>xl_spec.py · xl_runner.py · xl_analyze.py · xl_job.sh</code>)는 이 문서와 맞게 고쳤고(branch xfer-load-r1) 봉인 시 <code>xl_digest.py make</code>가 지문을 만든다. <code>HARNESS_DIGEST</code>는 이 html을 덮지 않으므로 본문은 git 커밋으로만 고정된다(§13 m8; 봉인 때 커밋 해시를 기록).</div>
+
+<h2>변경 기록 v8 → v8.1 (2026-11-23 — 2차(마지막) 하네스 감사 수리; 판정 = 수리 후 봉인, BLOCKER 0 · MAJOR 0 · MINOR 6)</h2>
+<div class="warn">감사 2회를 모두 썼고 추가 감사는 없다. 새 측정 자료를 본 변경이 아니다. 셀·러너·시간 예산·분석 규칙은 바뀌지 않았고 시험 1개와 문서 문장만 바뀌었다.</div>
+<table>
+<tr><th>#</th><th class="l">감사 지적</th><th class="l">처리</th></tr>
+<tr><td>MINOR-1</td><td class="l">S 판정 셀의 불일치가 R 라벨 입력에 섞이는 오염을 잡는 시험이 없음.</td><td class="l">수리: <code>test_S_judging_cell_mismatch_does_not_reach_the_R_label_input</code> 추가(R 라벨 입력이 <code>[0, 0]</code>이고 R 라벨이 UNRESOLVED_token_mismatch로 시작하지 않음). 변이 검증: <code>r_tokmm</code> 계산에 S 판정 셀 불일치 건수를 더하면 이 시험이 <code>[2, 2]</code>로 실패, 되돌리면 통과. CPU 시험 4개 파일 합계 <b>142개</b> 통과.</td></tr>
+<tr><td>MINOR-2</td><td class="l">§13 m7, §4 M2 문단, §14 C3·C4에 S 판정 어휘(접음·보류 등)가 남음.</td><td class="l">수리: C3′·C4′로 값 서술로 고쳐 쓰고, m7·M2 문단·§13 M2 칸은 “값” 또는 v8 표지(판정 철회)를 붙임.</td></tr>
+<tr><td>MINOR-3</td><td class="l">R 쪽 caveat 두 가지 누락.</td><td class="l">공시: C2에 앞 16토큰 규칙이 프로브 1을 본 뒤 정해졌고 프로브 3의 R 갈림이 index 16이었다는 문장, C5에 Nano 출력 일치가 상태 전달의 정확함을 뜻하지 않는다는 문장을 합침. 결과당 인용 금지 문장은 R = C1, C2+, C5+ / S = C3′, C4′ 로 5개 이내.</td></tr>
+<tr><td>MINOR-4</td><td class="l"><code>structural_hold</code> 필드와 뒤쪽 불일치 건수의 보고 방식.</td><td class="l">공시: <code>structural_hold</code> 필드는 결과 보고서에서 “Nano 동시 1건 비 ≥ 0.2 여부”로만 옮긴다. 뒤쪽(17번째 이후)만 갈린 R 건수는 <code>token_check.full_output_by_boot_pair_and_cell</code>·<code>late_only_mismatch_pairs_by_cell</code>에 있으며 분석 보고서가 R 라벨 옆에 옮겨 적는다.</td></tr>
+<tr><td>MINOR-5</td><td class="l">S 불일치 요청을 S 값에서 빼지 않는 이유가 문서에 없음.</td><td class="l">공시: 빼면 묶음 n건 결합이 깨져 <code>metric_sum</code> 출처가 <code>log_rounded</code>로 넘어가고, 그 대체는 4k·16 셀에서 쓸 수 없다(§4).</td></tr>
+<tr><td>MINOR-6</td><td class="l">봉인 기록 부족.</td><td class="l">봉인 노트 <code>SEAL_NOTE_2026-11-23.txt</code>에 커밋 해시·파일 sha256·시험 통과 수·지문 값·회수 뒤 로컬 분석 전 <code>xl_digest.py check</code> 절차를 적는다.</td></tr>
+</table>
+
+<h2>변경 기록 v7 → v8 (2026-11-23 — 사용자 결정 U8; <b>프로브 3 데이터를 본 뒤 내린 변경</b>)</h2>
+<div class="warn"><b>이 강등은 프로브 3(§16.1) 데이터를 본 뒤 내렸고 사용자 결정(2026-11-23, “권고대로 진행”)이다.</b> 보내는 쪽(S)은 접음/유지/보류 판정 라벨을 내지 않고 <b>라벨 없는 기술값</b>으로 보고한다. 받는 쪽(R)의 판정과 “얹고 있는 비용”의 식 대조(Q7)는 바뀌지 않는다.
+<br><b>강등 사유 3가지.</b> (1) S|tcp는 Nano 동시 1건 비(약 0.36)가 이미 접는 선 0.2 위라 구조적 보류만 가능하다(C4, U6). (2) S|nvlink는 프로브 3회에서 비가 0.017·0.07로 사실상 예고된 값이다. (3) S 4k·동시 16건의 앞 16토큰 불일치(프로브 3: NVLink 대 TCP 4/32, NVLink 부팅 사이 6/32; 갈린 위치 1, 3, 13, 14)의 원인이 미규명이다 — 동시 배치 구성에 따른 수치 차인지, 동시 전달에서 state 전달이 깨진 것인지 가를 대조(통합 모드 등)가 이 Job에 없다. v7 규칙대로면 S 라벨이 UNRESOLVED가 되고 봉인 보류였다(§16 읽는 규칙).</div>
+<table>
+<tr><th>#</th><th class="l">바뀐 절</th><th class="l">무엇이</th><th class="l">이유</th></tr>
+<tr><td>v8-1</td><td class="l">§4 보내는 쪽 상자, 코드 <code>xl_analyze.s_label · analyze</code></td><td class="l"><code>labels["S|&lt;경로&gt;"]</code>와 <code>S_ref…</code>는 입력과 무관하게 고정 문자열 <code>DESCRIPTIVE_ONLY</code>다(게이트 INVALID 경로만 <code>INVALID_gate</code>). 접음·유지·보류·UNRESOLVED·NOT_ADJUDICATED 문자열은 S에 나오지 않는다. 값은 전부 그대로 보고한다: 비(X̄ ÷ P1)·부팅별 값·반올림 구간·<code>rounding_interval_crosses_line</code>·<code>structural_hold</code>·<code>x_rep_sources</code>·함께 읽는 값. 이 값들은 <code>label_detail["S|…"]</code>에서 새 위치 <code>S_descriptive[&lt;경로&gt;]</code>로 옮겼다. 반올림 구간 표시와 구조적 표시는 <b>기술용 참고선 0.2·0.5</b>에 대한 사실일 뿐 판정 문턱이 아니다(<code>xl_spec.S_FOLD_BELOW / S_KEEP_FROM</code>은 참고선으로 남김).</td><td class="l">사용자 결정 U8.</td></tr>
+<tr><td>v8-2</td><td class="l">§4 v6 보강 1, 코드 <code>xl_analyze.token_cross_check · s_token_descriptive · token_mismatch_report</code></td><td class="l">S의 앞 16토큰 불일치는 더 이상 UNRESOLVED·분석 입력 제외 사유가 아니다. S 요청은 입력에 남고, 불일치는 기술값으로 보고한다(<code>S_token_descriptive[모델]</code>: 부팅 쌍별·셀별 비교 건수/앞 16 불일치 건수/뒤쪽만 갈린 건수, 요청별 처음 갈린 위치 <code>first_diff_index</code>와 그 자리의 토큰 쌍 <code>first_diff_tokens</code>, 부팅 메타). 두 모델·두 경로·부팅 2회 모두 담는다(a31은 dummy 가중치 변형이라 그 불일치는 같은 모델의 부팅 사이만 뜻한다). <code>token_check</code>의 기존 S 건수 항목은 유지한다. <b>R 쪽 규칙(판정 셀 32k·b=16, 앞 16 불일치 → 판정 셀 UNRESOLVED, 입력 제외, 손실 비율, MDE)은 바뀌지 않았다.</b></td><td class="l">U8; 불일치를 라벨 봉쇄로 쓰면 원인 미규명인 채 판정에 영향을 주고, 입력에서 빼면 S 값 자체가 불일치 요청을 뺀 값이 된다.</td></tr>
+<tr><td>v8-3</td><td class="l">§14, §15</td><td class="l">§14에 S 판정 문장 금지와 허용 문장(값 + 불일치 n/N건)을 더했다. §15에 U8 추가, U2–U6의 S 라벨 부분은 “측정 셀로 유지, 판정은 철회”로 표기.</td><td class="l">U8.</td></tr>
+<tr><td>v8-4</td><td class="l">셀 구성·시간 예산·§12</td><td class="l"><b>불변</b>: S 셀 전부 그대로 측정(4k·16 판정→기술 셀, reps 5 유지), 러너·spec 셀·시간 예산(110.3분 / 캡 144분) 불변. CPU 시험 4개 파일 합계 <b>141개</b> 통과(v7의 136개; 분석기 시험을 새 동작으로 고치고 5개 추가: S 불일치가 R 라벨·R 값·합류 검사를 바꾸지 않음 / S 불일치 건수·처음 갈린 위치·토큰 쌍이 출력에 실림 / 어떤 입력(비 영역·반올림 표시·불일치 유무·셀 없음)에서도 S 라벨이 고정 문자열 / 옛 규칙을 되돌린 변이를 같은 문자열 검사가 잡음 / <code>s_label</code> 본문에 분기 없음). 봉인은 이 문서를 쓴 작업에서 하지 않았다(<code>xl_digest.py make</code> 미실행).</td><td class="l">—</td></tr>
+</table>
+
+<h2>변경 기록 v6 → v7 (2026-11-23 — <b>프로브 원자료를 본 뒤 고친 항목</b>)</h2>
+<div class="warn"><b>프로브 원자료에서 나온 사실(참고값 · 측정 아님 · 인용 불가).</b> 메인 세션이 <code>probe_2026-11-22/raw/nv1</code>(Nano · NVLink)과 <code>raw/tcp1</code>(Nano · TCP)의 R 이벤트 <code>out_sha</code>(128 출력 토큰 전체의 해시)를 같은 키 (b, 길이, k) 24건에서 대조했다(이 변경 기록을 쓰며 독립으로 다시 세어 같은 결과를 확인함): <b>3건이 불일치</b> — (b, L, k) = (8, 4096, 0), (8, 4096, 2), (8, 32768, 4). <b>b=16의 12건은 전부 일치</b>(셀당 6건: (8,4096)·(8,32768)·(16,4096)·(16,32768)). a31nv1 대 a31nv2(dummy 가중치, 같은 경로·다른 부팅)는 20/20 일치. 그 기록에는 토큰 id가 없어서 <b>어디서 갈렸는지 알 수 없다</b>: 첫 토큰부터 갈렸다면 상태 전달 실패 의심, 뒤쪽에서 갈렸다면 배경 배치 구성에 따른 수치 차 의심이다. 불일치가 b=8에만 있고 b=16에는 없다는 사실은 이 24건에서 그렇다는 것뿐이다(셀당 6건, 부팅 쌍 1개).
+<br><b>v6 규칙 그대로 봉인하면</b> (i) 판정 셀(32k·b=16)에서 뒤쪽 수치 차 한 건에도 받는 쪽 Nano 라벨이 근거 없이 UNRESOLVED가 되거나, (ii) 반대로 실제 전달 실패를 수치 차로 오인할 수 있다. 이 규칙 변경은 <b>프로브 원자료(3/24 불일치)를 본 뒤 한 것</b>이다. 접는 기준·문턱·판정 셀·시간 예산은 바뀌지 않았다.</div>
+<table>
+<tr><th>#</th><th class="l">바뀐 절</th><th class="l">무엇이</th><th class="l">이유</th></tr>
+<tr><td>v7-1</td><td class="l">§4 v6 보강 1, 코드 <code>xl_analyze.tok_view · first_diff_index · token_cross_check · token_mismatch_report</code></td><td class="l"><b>라벨을 막는 Nano 출력 대조 = 앞 16토큰</b>(S 전체 16, R 앞 16). 앞 16 불일치 → <code>TOKEN_MISMATCH</code> 제외, 판정 셀에 1건이라도 있으면 UNRESOLVED(기존 규칙). <b>뒤쪽만 갈린 요청은 제외하지 않는다.</b> 전체 128토큰 불일치는 기술값: 부팅 쌍별·셀별 건수와 <b>처음 갈린 위치(토큰 index)</b>.</td><td class="l">직전 Job(xfer_time)의 게이트·대조가 16토큰이었고 감사 B1의 수리안도 “R은 앞 16토큰”이었다. 상태가 누락·오래된 값이면 첫 decode 토큰들에서 갈린다는 것이 이 방어의 논리다. 128토큰 대조는 v6에서 러너가 앞 16토큰 해시를 남기지 않은 결과였지 의도한 규칙이 아니었다(v6 §4 보강 1이 그렇게 적었다).</td></tr>
+<tr><td>v7-2</td><td class="l">코드 <code>xl_runner.dual_send</code>(R·S 긴 요청), <code>xl_spec.PREFIX_N</code></td><td class="l">러너가 긴 요청의 <code>out_ids</code>(S 16, R 128), <code>out_sha16</code>(앞 16), <code>out_sha</code>(전체, 그대로)를 기록한다. <b>클라이언트 쪽만 바뀌었다</b>: 서버에 보내는 요청·순서·시간은 불변이고 도착 시각을 찍는 읽기 루프는 바뀌지 않았다(아래 근거).</td><td class="l">v7-1이 앞 16토큰 id와 처음 갈린 위치를 필요로 한다. 스트림 chunk는 누적 <code>output_ids</code>를 싣는다(<code>managers/tokenizer_manager.py:1606-1618</code>)이므로 <b>마지막 chunk 하나</b>에 전체가 들어 있다.</td></tr>
+<tr><td>v7-3</td><td class="l">§4 v7 한계 상자(아래), §14</td><td class="l">“앞 16토큰 일치가 상태 전달 성공의 충분한 증거인가”의 한계와 직전 감사 판정을 적었다. §14 마지막 문장에 뒤쪽만 갈린 요청 수와 처음 갈린 위치를 더했다. M1 문구(“라벨 값은 전달 창과 합류 첫 step을 분리하지 못하며 방향은 한쪽이 아니다 — 프로브: a31은 끝 고정 값이 작고 Nano는 큼”)는 v6이 이미 그렇게 적었으므로 그대로 둔다(§4 v6 보강 3, §13 M1, §14 C1).</td><td class="l">—</td></tr>
+<tr><td>v7-4</td><td class="l">§16 신설, §12</td><td class="l">봉인 전 Workspace 검증 프로브의 <b>계획만</b> 적었다(실행은 사용자 승인 뒤). §12 결정 칸을 채웠다.</td><td class="l">v7-1의 근거(“앞 16토큰 일치”)가 Nano 실제 출력에서 성립하는지는 이 사전등록 단계에서 확인되지 않았다.</td></tr>
+<tr><td>v7-5</td><td class="l">이 문서</td><td class="l"><b>rev0 + rev1 차분을 하나의 전문으로 합쳤다</b>(rev1 절이 현재 정의, 부록 A가 rev0 원문과 우선순위 표). 초안 파일(<code>PREREG_XFER_LOAD_rev0_2026-11-22.html</code>, <code>PREREG_XFER_LOAD_rev1_DRAFT_2026-11-22.html</code>)은 그대로 남겼다.</td><td class="l">봉인 가능한 단일 문서 필요.</td></tr>
+<tr><td>v7-6</td><td class="l">§6, §7</td><td class="l">시간 예산 <b>불변</b>(러너 110.3분 / 하드 캡 144분 / 3.68 GPU-시간 / 4.80; <code>xl_runner.py plan</code> 재확인, plan sha 불변). CPU 시험 4개 파일 합계 <b>136개</b> 통과. dry-run 재기록 <code>DRYRUN_launch_rev1_v7_2026-11-23.txt</code>(제출 없음). 봉인 안 함.</td><td class="l">—</td></tr>
+</table>
+<div class="warn"><b>v7 한계 상자 — 앞 16토큰 일치는 상태 전달 성공의 충분한 증거인가.</b>
+<ol>
+<li><b>직전 감사의 판정</b>(xfer_time 감사, <code>results/xfer_time/VERDICT_xfer_time_r1_2026-11-22.html</code>; 메인 세션이 전한 요지): Nano 실제 가중치에서 decode 15토큰의 일치면 충분하다고 봤다(첫 토큰은 prefill이 내고 그 뒤 15 step이 전달된 상태를 읽는다). 이 Job의 S 요청(16토큰)은 같은 조건이고 R(앞 16)도 같다.</li>
+<li><b>한계</b>: (a) 일치는 greedy argmax의 일치이지 상태 값의 일치가 아니다 — 작은 수치 오차나 부분적으로 어긋난 상태는 15 step 동안 argmax를 바꾸지 않을 수 있다. (b) 대조는 Nano 부팅끼리(경로 2 × 블록 2)의 일치이며 통합 서버 기준값과의 일치는 게이트(<code>gate.json</code>)가 맡는다. 같은 결함이 모든 분리 부팅에 똑같이 있으면 부팅 간 일치로는 못 잡는다. (c) 17번째 이후의 갈림은 이 규칙에서 보이기만 하고 막지 않는다 — 뒤쪽 갈림의 원인(수치 차 vs 상태)을 이 Job은 가르지 못한다. (d) a31은 dummy 가중치라 이 대조의 대상이 아니다.</li>
+<li><b>그래서</b> 결과 보고에는 앞 16 불일치 건수만이 아니라 뒤쪽만 갈린 건수와 처음 갈린 위치 분포를 함께 적는다(§14). 프로브 원자료의 3건은 위치를 알 수 없으므로 이 한계를 줄이는 것은 §16의 검증 프로브다.</li>
+</ol></div>
+<div class="ok"><b>마지막 chunk만 파싱해도 도착 시각 기록에 영향이 없다는 근거.</b> (1) 읽기 루프(<code>XLClient.stream_ts</code>)는 줄이 도착하면 시각을 찍고 <code>completion_tokens</code>를 꼬리 정규식으로만 읽는다 — 이 루프는 v7에서 한 줄도 바뀌지 않았다. (2) JSON 파싱(<code>json.loads(last_line)</code>)은 <b>이미 v6 이전부터</b> 스트림이 끝나고 <code>end_ns</code>를 찍은 <b>뒤</b> 마지막 payload 하나에 대해서만 한 번 일어난다(오류·finish_reason를 읽기 위해). v7이 더한 것은 그 결과 객체에서 <code>output_ids</code> 리스트의 참조를 꺼내 16토큰의 해시를 한 번 더 계산하는 것뿐이다(기존 전체 해시와 같은 종류, 수십 마이크로초). (3) 그 계산은 <code>dual_send</code> 안에서 마지막 chunk 도착 <b>뒤</b>에 일어나므로 어떤 chunk 시각에도 들어가지 않는다. (4) 마지막 chunk 원문은 변수 하나가 참조를 쥘 뿐 복사하지 않는다(chunk마다 원문을 모으지 않는다). (5) 시험이 이를 고정한다: 9 chunk 스트림에서 payload 파싱은 정확히 1회이고 그 호출 시각이 <code>end_ns</code>와 마지막 chunk 시각 이후다(<code>test_the_final_chunk_is_parsed_once_and_after_the_stream_ended</code>). 한계: 마지막 chunk를 받은 직후의 파싱·해시가 <b>같은 스레드에서 다음 요청 전송 전</b>에 일어난다는 점은 바뀌지 않았으나 R 이벤트는 요청이 하나씩이라 그 시간(수 ms 이하)은 이벤트 사이 쉬는 구간(5.8–8.9 s)에 흡수된다. 배경 스트림은 <code>keep_last=False</code>라 아무것도 남기지 않는다.</div>
+
+<h2>변경 기록 v5 → v6 (하네스 감사 2026-11-23, claims-auditor 1회 — 판정 = 수리 후 제출)</h2>
+<table>
+<tr><th>#</th><th class="l">바뀐 절</th><th class="l">무엇이</th><th class="l">이유(감사 발견)</th></tr>
+<tr><td>v6-1</td><td class="l">§4 v6 보강, §13, 코드 <code>xl_analyze.token_cross_check</code>·<code>s_section</code>·<code>r_boot</code>·<code>s_label</code>·<code>r_label</code>·<code>analyze</code></td><td class="l"><b>Nano 출력 해시 일치 검사</b>를 분석기에 넣었다(★R의 대조 범위 128토큰 전체는 v7-1이 앞 16토큰으로 바꿨다). 같은 (프롬프트) 키의 Nano <code>out_sha</code>를 Nano 부팅 4개(경로 2 × 블록 2) 사이에서 대조한다. 키: S = (길이, n, rep, i), R = (b, 길이, k). 불일치 키의 요청은 모든 부팅에서 <code>TOKEN_MISMATCH</code>로 분석 입력에서 빠지고(건수는 <code>token_check</code>와 <code>label_detail</code>에), 판정 셀에 1건이라도 있으면 그 경로의 그 라벨(S 또는 R)은 <b>UNRESOLVED</b>다. 배경 요청(입력 128, 출력 4000)은 해시가 기록되지 않고 대조 대상이 아니다.</td><td class="l">B1: 직전 Job(xfer_time <code>xt_analyze.py:167-170</code>)은 승인된 규칙으로 같은 검사를 하는데 이 Job은 <code>out_sha</code>를 기록만 했다.</td></tr>
+<tr><td>v6-2</td><td class="l">§4 v6 보강, 코드 <code>xl_analyze.r_event_contrasts</code>·<code>r_cell_summary</code>·<code>r_label_detail</code></td><td class="l"><b>전달 창 끝을 t_c에 고정한 변형</b> [t_c − w, t_c](w = 라벨이 쓰는 3 step 패딩 창의 폭)의 잃은 시간(ms)·비율(점·95%)과 창이 t_c를 넘는 길이(<code>window_past_tc_ms</code>)를 <b>병기 기술값</b>으로 추가. 라벨 입력은 그대로(패딩 창). sham 창은 폭이 같아 같은 창이다(위치는 임의).</td><td class="l">M1: 대칭 3 step 패딩 때문에 창이 전달 완료 t_c 뒤로 넘어가 합류한 긴 요청의 첫 step과 겹친다(<code>xl_analyze.py:189-194, 470</code>).</td></tr>
+<tr><td>v6-3</td><td class="l">§4 v6 보강, 코드 <code>xl_analyze.s_structural_hold</code></td><td class="l"><code>label_detail["S|경로"]["structural_hold"]</code>: Nano 같은 길이 동시 1건 비가 문턱 0.2 이상이면 <code>structural_hold = true</code>(라벨은 측정이 정한 판정이 아니다); 그런데 판정 셀 Nano 비가 0.2 미만이면 <code>measurement_anomaly = true</code>. <b>라벨 규칙·문턱은 불변</b>.</td><td class="l">M2: Nano 4k는 동시 1건에서도 비 약 0.36 &gt; 0.2라 TCP 보내는 쪽 라벨은 구조적으로 “보류”만 나온다.</td></tr>
+<tr><td>v6-4</td><td class="l">이 표 아래 “사후 선택의 출처”</td><td class="l">받는 쪽 문턱과 보내는 쪽 분자의 사후 선택 출처를 그대로 적었다(아래).</td><td class="l">M3.</td></tr>
+<tr><td>v6-5</td><td class="l">§14 (rev0 §14를 대체)</td><td class="l">말할 수 있는 문장/금지 문장을 현재 정의로 다시 썼고 인용 금지 문장 C1–C5를 결과 문서가 그대로 승계하도록 실었다.</td><td class="l">M4: rev0 §14는 v3 이전 정의(엔진 지표 ÷ prefill)와 rev0 문턱을 전제한다.</td></tr>
+<tr><td>v6-6</td><td class="l">§7, 코드 <code>xl_analyze.r_boot</code>·<code>event_baseline</code>, 시험</td><td class="l">변이 시험 2개 추가: (i) 오류·배경 사망 이벤트에 큰 정지를 넣어도 셀 요약이 불변(필터를 지우면 실패), (ii) leave-one-quiet-out를 끄면 계단형 기준선에서 sham sd가 작아지는 것을 잡음. <b>실패한 이벤트 뒤의 조용한 구간은 조용한 구간 계산에서 제외</b>(코드 수정: 실패 이벤트는 종료 시각이 없을 수 있고 그 구간에 정지가 들어 있다).</td><td class="l">M5.</td></tr>
+<tr><td>v6-7</td><td class="l">§4·§8·§13, 코드 <code>xl_runner.run_event</code></td><td class="l">MINOR 8건 처리(§13 표). 코드가 바뀐 것: m2 <code>bg_alive_before</code>를 전송 <b>전</b>에 기록, m3·m4 <code>label_detail</code>에 확인 지연 &lt; −40 ms 건수와 부팅별 값. 나머지는 문서 정정·공시.</td><td class="l">m1–m8.</td></tr>
+<tr><td>v6-8</td><td class="l">§6, §7</td><td class="l">시간 예산 <b>불변</b>(러너 110.3분 / 하드 캡 144분 / 3.68 GPU-시간 / 4.80). CPU 시험 4개 파일 합계 <b>126개</b> 통과(v5 107개 + 분석기 +18 + 러너 +1). dry-run 재기록 <code>DRYRUN_launch_rev1_v6_2026-11-23.txt</code>(제출 없음). 봉인 안 함.</td><td class="l">—</td></tr>
+</table>
+<div class="warn"><b>사후 선택의 출처(감사 M3, 그대로 공시)</b>
+<ol>
+<li><b>받는 쪽 문턱 0.20 / 0.50은 프로브 1의 손실 비율이 눈에 보이는 상태에서 v2에서 확정됐다.</b> 0.20은 rev0 보내는 쪽 문턱의 재사용이지 받는 쪽 척도에서 독립적으로 정한 값이 아니다. 문턱이 0.10이었다면 프로브 2 기준 a31 NVLink(32k·b=16)는 <b>보류</b>로 예보됐다(구간 상한 0.117–0.133, §11 항목 3). 즉 받는 쪽 “접음”은 이 문턱에서의 판정이다.</li>
+<li><b>보내는 쪽 분자 교체(v3)는 프로브 1 뒤에 했다.</b> 엔진 지표를 그대로 쓰면 a31 NVLink 4k·16의 비는 0.34(§11 항목 4: 0.337 / 0.342)라 문턱 0.2 위여서 <b>접히지 않는다</b>. 교체의 근거는 엔진 코드 추적(prefill overlap 루프의 poll 경로, <code>prefill.py:435 → 443 → 481 → 529-530 → 448</code>: 같은 회차 poll을 놓친 요청은 다음 배치 forward가 끝난 뒤에야 완료로 찍힌다)이며 프로브 값이 아니다. 그러나 교체 시점이 프로브 뒤였고 결과가 접힘 쪽으로 갈라지는 방향이었다. 판정 입력이 decode 확인 기준 분자라는 사실은 §14 C3에 문장으로 못박았다.</li>
+</ol></div>
+
+<h2>변경 기록 v4 → v5 (프로브 2, a31 · NVLink 2회 부팅, 2026-11-22 — <b>프로브 값을 본 뒤 고친 항목</b>)</h2>
+<table>
+<tr><th>#</th><th class="l">바뀐 절</th><th class="l">무엇이</th><th class="l">이유(프로브 2 참고값)</th></tr>
+<tr><td>v5-1</td><td class="l">§2, §6, 코드 <code>xl_spec.STEP_S / STEP_PER_G_S["a31"]</code></td><td class="l"><b>a31 decode step 모형 교체.</b> step = 8.53 ms + 0.1906 ms × (cuda graph 크기). v4: 5.7 + 0.518 g (b=16은 외삽 14.0 ms).</td><td class="l">decode 로그 중앙값(부팅 2회 평균): b=8 9.9–10.0 ms, b=9(graph 12) 11.2–11.3, <b>b=16 11.3–11.5</b>, b=17(graph 24) 13.2–13.7. v4 외삽은 b=16에서 24% 높았다. 새 식의 잔차 ≤ 0.4 ms. 단 이 step들은 문맥이 쌓이는 중(드리프트 6–11%/1000 토큰)의 혼합값이다(§11 항목 1).</td></tr>
+<tr><td>v5-2</td><td class="l">§2, 코드 <code>xl_spec.join_window_nominal_s / join_window_s / JOIN_MARGIN</code></td><td class="l"><b>합류 창 모형에 긴 요청 자신의 문맥 항과 여유 1.25배 추가.</b> 합류 창 = 128 × (step(b+1) + (2s + k·L)/BW) × 1.25. 쉬는 구간 <code>quiet_s</code>가 이 값 2개를 담도록(식은 §2).</td><td class="l">프로브 2 부팅 1에서 <b>b=8·32k의 합류 창이 1.57–1.73 s</b>(모형 1.53 s)여서 6건 중 2건의 합류 sham이 1개뿐이었다(전체 24건 중 2건; 전달 sham은 24/24건에서 2개). 수리 뒤 부팅 2는 <b>20건 전부 전달 sham 2 + 합류 sham 2</b>. 합류 창 관측 범위(s): b=8 4k 1.27–1.42, 32k 1.57–1.73; b=16 4k 1.47–1.75, 32k 2.06–2.26 — 새 모형(여유 포함) 1.77 / 2.06 / 2.14 / 2.42가 전부 덮는다(시험 <code>test_v5_join_window_holds_the_probe2_observed_windows_twice</code>).</td></tr>
+<tr><td>v5-3</td><td class="l">§6, 코드 <code>xl_spec.BOOT_S</code></td><td class="l">부팅 시간 모형 Nano 75 → 111 s, a31 60 → 105 s(<code>xt_spec.BOOT_S</code>는 봉인된 xfer_time용이라 그대로).</td><td class="l">프로브 부팅 준비 시간: a31 105 s(첫 부팅)·67 s(둘째)·67 s, Nano 81–111 s. Job은 부팅마다 새 캐시라 느린 쪽으로 잡는다.</td></tr>
+<tr><td>v5-4</td><td class="l">§6, <code>xl_job.sh cap_min</code></td><td class="l">러너 추정 102.4 → <b>110.3분</b>, 하드 캡 134 → <b>144분</b>(×1.3), 기대 3.41 → 3.68 GPU-시간(2장), 캡 기준 4.47 → 4.80.</td><td class="l">v5-2(+쉬는 구간 약 +2.5분)와 v5-3(+5.4분)의 합. 프로브 2 실제 소요(K=5, a31 NVLink): R b=8 109 s·b=16 127 s(모형 116 / 132 s), S 4개 셀 12.0 / 27.8 / 15.8 / 52.6 s(모형 13.4 / 30.1 / 16.8 / 55.1 s) — 모형이 실제보다 3–10% 길다.</td></tr>
+<tr><td>v5-5</td><td class="l">§3, §4, §10, §11</td><td class="l">a31 · NVLink의 <b>검출력·보내는 쪽 비·받는 쪽 손실</b>을 프로브 값으로 채움(미확인 셀 (a)(b) 해소, (c)는 b=16 한정 해소).</td><td class="l">v4 §10의 선택지(“a31 NVLink 부팅 1회를 봉인 전에 프로브로”)를 사용자가 승인해 실행했다. <b>라벨 규칙·문턱·K·n은 바꾸지 않았다.</b></td></tr>
+<tr><td>v5-6</td><td class="l">§7</td><td class="l">CPU 시험 4개 파일 합계 <b>107개</b>(v4 103 + 규격 3 + 분석기 1(a31 NVLink 실제 로그 fixture <code>tests/fixtures/xfer_load_probe/a31nv1</code>)) 통과. dry-run 재기록(<code>DRYRUN_launch_rev1_v5_2026-11-22.txt</code>, 제출 없음).</td><td class="l">v5-1–v5-5.</td></tr>
+</table>
+
+<h2>변경 기록 v3 → v4 (사용자 결정 2026-11-22)</h2>
+<table>
+<tr><th>#</th><th class="l">바뀐 절</th><th class="l">무엇이</th><th class="l">이유</th></tr>
+<tr><td>v4-1</td><td class="l">§4 보내는 쪽, §7, §10</td><td class="l"><b>반올림 로그 대체 시 UNRESOLVED.</b> 보내는 쪽 판정 셀에서 묶음 평균 전달 시간의 출처가 정확한 값(<code>metric_sum</code>)이 아니라 반올림 로그 대체(<code>log_rounded</code>)인 묶음이 있고, 그 반올림 구간이 문턱 0.2 또는 0.5를 가로지르면 그 모델·경로의 라벨은 UNRESOLVED다(점추정 라벨을 내지 않는다). 가로지르지 않거나 모두 <code>metric_sum</code>이면 기존대로. 반올림 구간을 알 수 없으면(출력된 속도 한계 없음) 가로지르는 것으로 본다. 구현: <code>xl_analyze.s_cell_summary</code>(필드 <code>any_log_rounded_rep</code>, <code>rounding_blocks_label</code>), <code>s_label(ratio_by_model, blocked)</code>, <code>analyze</code>. 셀이 없으면 먼저 NOT_ADJUDICATED.</td><td class="l">v3 §10은 구간을 “표시만” 하고 점추정 라벨을 냈다. 프로브에서 Nano NVLink 4k·16은 로그 복원으로는 X̄ 구간이 수십 ms로 쓸 수 없다(§7 시험 <code>test_nano_burst_without_the_metric_sum_...</code>). 정확한 출처가 없을 때 구간이 문턱에 걸린 점을 라벨로 내면 라벨이 반올림 폭에 좌우된다.</td></tr>
+<tr><td>v4-2</td><td class="l">§0 #10, §4 reps 문단·표</td><td class="l">판정 셀(4k·동시 16건) 반복 수 <b>5회 확정</b>(v3까지는 사용자 결정 칸). 값은 코드가 이미 5다(<code>S_REPS_CELL</code>); 러너 102.4분·캡 134분 그대로.</td><td class="l">사용자 결정.</td></tr>
+<tr><td>v4-3</td><td class="l">§4 보내는 쪽 “함께 읽는 값” 신설, §7</td><td class="l">보내는 쪽 라벨 옆에 같은 경로의 <b>a31 비 ÷ Nano 비</b>와 두 모델의 분자 X̄ 절대값(ms)을 보고한다(<code>label_detail["S|경로"]["read_together"]</code>, 함수 <code>xl_analyze.s_read_together</code>). <b>라벨 입력이 아니고 접는 기준 문턱(0.2·0.5)은 그대로다.</b></td><td class="l">4k에서는 hybrid도 고정 state가 전달량의 대부분이라 hybrid 비가 0.2 아래로 내려가지 않을 것으로 모형이 예상하므로 라벨은 “보류”가 될 가능성이 크고, 그 라벨만으로는 두 모델의 차이(모형 0.89 대 9.4)가 보이지 않는다. <b>이 항목은 프로브 참고값을 본 뒤(2026-11-22) 추가된 것이다</b>(라벨 규칙의 사전 설계가 아니라 보고 항목의 추가이며, 라벨 계산에는 들어가지 않는다).</td></tr>
+<tr><td>v4-4</td><td class="l">§7</td><td class="l">CPU 시험 4개 파일 합계 <b>103개</b>(v3 97개 + 분석기 6개) 통과, dry-run 재기록. 시간 예산 변동 없음.</td><td class="l">v4-1·v4-3.</td></tr>
+</table>
+
+<h2>변경 기록 v2 → v3</h2>
+<table>
+<tr><th>#</th><th class="l">바뀐 절</th><th class="l">무엇이</th><th class="l">이유</th></tr>
+<tr><td>v3-1</td><td class="l">§0 #12, §4 보내는 쪽(분자·분모·기대값·프로브 참고값), §5, §8</td><td class="l"><b>보내는 쪽 비의 정의 교체.</b> 분자 X = (decode가 Success를 본 시각) − (prefill 전달 큐 투입 시각), 분모 P1 = 같은 부팅·같은 길이 n=1 prefill 중앙값. 엔진 지표 그대로의 옛 정의는 병기값으로 남기고 라벨 입력이 아니다. 확인 지연 P = (prefill poll 완료) − (decode가 Success를 본 시각)를 별도 기술값으로.</td><td class="l">엔진 지표 <code>sglang:kv_transfer_latency_ms</code>와 로그 복원값(total ÷ 1024 ÷ speed)의 끝점은 “전송 완료”가 아니라 prefill 스케줄러가 poll로 Success를 확인한 시각이다. overlap 루프에서 같은 회차 poll을 놓친 요청은 다음 배치 GPU forward가 끝난 뒤에야 완료로 찍힌다. 프로브 NVLink·Nano·4k·16건의 0.2–1.7 s는 이 확인 지연이고 decode 쪽 확인 기준 전달은 3–8 ms였다(§4 표). v2의 4k·16 기대값·프로브 해석(“원인 미규명”)이 이 정의 위에서 틀렸다.</td></tr>
+<tr><td>v3-2</td><td class="l">§4 분모 문단</td><td class="l">요청별 prefill 시간(그 요청 로그 줄의 forward_duration − 전달)을 분모에서 뺐다. 분모 = 같은 부팅 n=1 prefill 중앙값. 배치 구성(<code>forward_entry</code>가 같은 요청 묶음), <code>max_prefill_tokens</code>와 Prefill batch 줄 히스토그램을 분석 출력에 기록.</td><td class="l">16건은 <code>max_prefill_tokens=16384</code> 때문에 1/1/4/4/4/2 등으로 나뉘고, 요청별 prefill_s에는 앞 배치의 GPU 대기가 섞인다(“k × 단독 prefill”이라는 v2 설명과 불일치). 단독 prefill은 배치 구성에 안 묶인다.</td></tr>
+<tr><td>v3-3</td><td class="l">§4 기대값 표</td><td class="l">새 정의로 모형을 다시 계산하고, 프로브 원자료(nv1, tcp1, a31tcp, a31tcp_rev1)에 새 정의를 적용한 참고값 표를 옛 정의와 나란히.</td><td class="l">v3-1.</td></tr>
+<tr><td>v3-4</td><td class="l">§1 Q7, §9 신설</td><td class="l"><b>받는 쪽 합류 뒤 지속 비용</b>을 등록 예측과 함께 일급 기록으로: 같은 부팅·같은 b에서 (32k 합류 창 증가) − (4k 합류 창 증가)를 모델별로 내고 해석식 예측 대비 잔차 표. 접는 기준 라벨이 아니다.</td><td class="l">합류 후 batch가 커진 채 이어지는 step당 추가 HBM 트래픽은 식(2026-10-22 고정)이 예측하는 양이다. 측정이 식과 맞는지가 비용 모델 칸이다.</td></tr>
+<tr><td>v3-5</td><td class="l">§10 신설</td><td class="l">a31·NVLink 셀과 a31 b=16 셀이 프로브로 확인되지 않았음을 미확인으로 적고, 그 셀에서 sham 부족·검출 조건 미달이면 UNRESOLVED가 되는 규칙이 작동함을 시험으로 확인.</td><td class="l">v2 §4 끝의 선택지(프로브 먼저)를 규칙·시험으로 닫음.</td></tr>
+<tr><td>v3-6</td><td class="l">§6, §7</td><td class="l">시간 예산 재계산(<b>변동 없음</b>: 러너 102.4분, 캡 134분), CPU 시험 97개(v2 75개) 통과, dry-run 재기록.</td><td class="l">새 정의는 이미 쓰는 <code>decode.log</code>·<code>prefill.log</code>·지표 스크레이프만 읽는다(요청·실행 시간 추가 없음).</td></tr>
+</table>
+
+<h2>0. rev0 → rev1 변경 요약</h2>
+<table>
+<tr><th>#</th><th class="l">변경</th><th class="l">근거(프로브, 참고값)</th><th class="l">코드·시험</th></tr>
+<tr><td>1</td><td class="l"><b>D1</b> 이벤트 사이 쉬는 시간을 상수 3.5 s에서 <code>quiet_s(모델, 경로, 길이, b)</code>로: 쉬는 구간이 가장 긴 등록 창(전달 창 = 기대 전달 시간 × 1.25 또는 3 step, 합류 창 = 128 step) <b>2개</b>를 담도록. 에폭 첫 이벤트 앞에도 같은 쉬는 시간. b=0은 1.0 s.</td><td class="l">rev0 간격(조용한 구간 약 2.9 s)에서 a31·TCP·32k 전달 창 2.87–3.01 s → sham 0개 실측. Nano 32k 합류 창(1.9–2.3 s) sham은 6건 중 4건만 → 5개 미만 → 합류 sd 없음. 에폭 첫 이벤트는 sham 0.</td><td class="l"><code>xl_spec.quiet_s</code>, 러너 <code>_run_R_phase</code>; 시험 <code>QuietIntervalTest</code> 5개, 러너 시험 1개. a31 TCP rev1 코드 확인 부팅에서 sham 이벤트당 2+2.</td></tr>
+<tr><td>2</td><td class="l"><b>D2</b> 사건 수 K 8 → <b>5</b>(셀당 n=10).</td><td class="l">sham sd(3 step 창) ≤ 1.0%(Nano), MDE(n=10) = 0.58·sd ≤ 0.6%. 필요 sd ≤ 0.172.</td><td class="l"><code>K_EVENTS=5</code></td></tr>
+<tr><td>3</td><td class="l"><b>D2</b> 기준선을 에폭 평균 상수에서 <b>드리프트 보정(step = a + c·누적 토큰) + 그 이벤트 자신의 조용한 구간 제외</b>로.</td><td class="l">a31 기준 step이 12 s에 +7%(9.06 → 10.42 ms), Nano 45 s에 +1.6–2.5%. 상수 기준선이면 후반 이벤트가 +수% “효과”로 읽힘.</td><td class="l"><code>xl_analyze.quiet_fit</code>, <code>r_boot</code>; 합성 드리프트 시험 + 되돌린 변이 시험.</td></tr>
+<tr><td>4</td><td class="l"><b>D2</b> 전달 창에서 <b>잃은 decode 시간(ms)과 전달 시간 대비 비율</b>을 함께 낸다(v2: 받는 쪽 라벨 입력으로 확정, §4). sham에도 같은 값.</td><td class="l">NVLink 전달(3.5–9 ms)이 창(43–49 ms)보다 짧아 “창 평균 +10%”는 4k에서 전달 동안 decode가 완전히 멈춰도 넘지 못함(3.7 ÷ 43 = 8.7%).</td><td class="l"><code>transfer_loss_ms</code>, <code>transfer_loss_fraction</code>, <code>mde_loss_*</code>; 시험 1개.</td></tr>
+<tr><td>5</td><td class="l">sham 창 수 이벤트당 3 → <b>2</b>(전달 창·합류 창 각각).</td><td class="l">쉬는 시간 절감. 이벤트 16건 × 2 = 32 sham ≫ 5.</td><td class="l"><code>SHAM_PER_EVENT=2</code></td></tr>
+<tr><td>6</td><td class="l">긴 요청 도착 구간 [t_send − 50 ms, +300 ms]의 <b>토큰 전달 정지(가장 긴 무수신 시간)와 토큰 손실</b>을 이벤트마다 기록(기술값, 라벨 입력 아님; v2: 원인 = 접수 경로, §8).</td><td class="l">32k 요청이 decode 서버에 들어오는 순간 모든 배경 스트림이 50–77 ms 수신 정지 후 밀린 토큰이 몰려옴(토큰 손실 ≈ 0, 4k는 1 step 이내). 전달·합류와 무관(별도 프로세스·전달 없는 시험으로 재현).</td><td class="l"><code>arrival_max_gap_ms</code>, <code>arrival_token_loss_ms</code>; 시험 1개.</td></tr>
+<tr><td>7</td><td class="l">시간 모형: decode step을 프로브 로그 값(Nano 14.19 / 16.29 ms, 패딩 포함)으로, 에폭 첫 이벤트 쉬는 시간 포함.</td><td class="l">rev0 step 12.5 + 0.4·b 가정 대비 b=8에서 +14%.</td><td class="l"><code>step_s</code>, <code>graph_size</code>, <code>r_phase_s</code></td></tr>
+<tr><td>8</td><td class="l"><b>받는 쪽 접는 기준 = 전달 시간 대비 잃은 decode 시간 비율</b>(사용자 확정 2026-11-22): 두 모델 모두 &lt; 20% → 접음 / a31 ≥ 50% 이고 Nano &lt; 20% → 유지 / 그 외 보류. 절대 잃은 시간(ms)과 창 평균 증가율은 병기(라벨 입력 아님). 판정 통계는 rev0 방식(95% 구간: 접음은 상한, 유지는 하한).</td><td class="l">NVLink 4k에서 rev0의 “창 평균 +10%”는 decode가 완전히 멈춰도 못 넘음(§4 원문 문제).</td><td class="l"><code>xl_analyze.r_label</code>·<code>r_label_detail</code>, <code>xl_spec.R_FOLD_BELOW_FRAC/R_KEEP_FROM_FRAC/R_RESOLVE_MAX_FRAC</code>; 시험 3개(변이: 창 증가율을 독약 값으로 둬도 라벨 불변).</td></tr>
+<tr><td>9</td><td class="l"><b>보내는 쪽 판정 셀 = 4k·동시 16건</b>(rev0: 32k·동시 8건). 32k·8건과 Nano 32k·16건은 참고 라벨(<code>S_ref32768x8</code>, <code>S_ref32768x16</code>). 비 = X ÷ P1(v3 정의, §4; v2·rev0는 엔진 지표의 전달 시간 ÷ 요청별 prefill), 점추정, &lt;0.2 접음 / a31 ≥0.5·Nano &lt;0.2 유지 / 그 외 보류(문턱 그대로).</td><td class="l">사용자 결정. 분모 정의와 기대값은 §4.</td><td class="l"><code>xl_spec.S_CRIT_CELL, S_REF_CELLS</code>; 분석기 라벨 키 변경.</td></tr>
+<tr><td>10</td><td class="l">판정 셀 4k·16건의 반복(reps) <b>2 → 5 (v4에서 확정)</b>(부팅 2회 → 셀당 10 rep, 160 요청).</td><td class="l">§4 검토: 모형 값이 경계(0.2) 근처이고 프로브와 어긋남.</td><td class="l"><code>xl_spec.S_REPS_CELL, s_reps()</code>; 시험 1개.</td></tr>
+<tr><td>11</td><td class="l">분석기: rep 수준 95% 구간 병기(라벨 입력 아님). (v2의 “분모 = n=1 prefill 병기”는 v3에서 라벨 분모가 됐다 — v3-2.)</td><td class="l">분모가 배치 구성에 의존(§4).</td><td class="l"><code>s_cell_summary</code>; 시험 2개.</td></tr>
+<tr><td>12</td><td class="l"><b>v3</b> 보내는 쪽 정의 교체(변경 기록 v3-1·v3-2): 분자 X, 분모 P1, 확인 지연 P, 엔진 지표 그대로(병기).</td><td class="l">엔진 코드 추적(§4)과 프로브 원자료 재적용(§4 표).</td><td class="l"><code>xl_analyze.parse_decode_stats · confirm_row · rep_x · solo_prefill_s · s_cell_summary · batch_sizes · boot_log_facts</code>; 시험: 라벨 입력 변이·실로그 fixture 포함(§7).</td></tr>
+<tr><td>13</td><td class="l"><b>v3</b> 합류 뒤 지속 비용 식 대조(§9).</td><td class="l">프로브 참고 대조(§9 표).</td><td class="l"><code>xl_spec.join_extra_ms_pred · HBM_BYTES_PER_S</code>, <code>xl_analyze.boot_ci_diff · join_diff_check</code>(출력 <code>JOIN_CHECK</code>), 이벤트 기록 <code>join_extra_ms</code>.</td></tr>
+<tr><td>14</td><td class="l"><b>v3</b> a31 NVLink·b=16 미확인 셀의 UNRESOLVED 규칙 시험(§10).</td><td class="l">—</td><td class="l"><code>UnresolvedRuleTest</code> 3개.</td></tr>
+<tr><td>15</td><td class="l"><b>v7</b> Nano 출력 대조를 앞 16토큰으로, 러너가 긴 요청의 출력 토큰 id를 남김(변경 기록 v7).</td><td class="l">프로브 원자료 nv1 대 tcp1의 R 128토큰 해시 24건 중 3건 불일치(b=8, 위치 미상).</td><td class="l"><code>xl_runner.dual_send</code>, <code>xl_spec.PREFIX_N</code>, <code>xl_analyze.tok_view · first_diff_index · token_cross_check</code>; 시험 8 + 2.</td></tr>
+</table>
+
+<h2>1. 이 Job이 끝나면 답이 나오는 질문</h2>
+<p>rev0 Q1–Q6 그대로, 줄이는 질문 없음(Q6의 토큰 일치는 v7에서 <b>앞 16토큰 대조 + 전체 128토큰 기술값</b>으로 정의가 구체화됐다 — §4 v6 보강 1). <b>v3: Q1의 비가 새 정의(X ÷ P1)로 바뀌었고, Q7(아래)이 늘었다. 새 질문 때문에 줄인 arm·셀은 없다(추가 실행 0, 분석만 추가).</b> 바뀐 것: <b>Q1의 등록 셀이 (32k, n=8)에서 (4k, n=16)으로</b>(§4), <b>Q4의 라벨이 “창 평균 증가”에서 “전달 시간 대비 잃은 decode 시간 비율”로</b>(§4). Q4·Q5에 값이 늘었다: 전달 창에서 잃은 시간(ms)과 창 평균 증가(병기). Q5는 같은 부팅·같은 b의 <b>32k − 4k 차이</b>로 읽는다(합류 증가는 배치 크기 +1의 cuda graph 패딩이 지배: 로그 step b=8→9 +6.3%, 16→17 +8.8%, a31 8→9 +21%).
+<b>Q7(v3, 라벨 없음 — 식 대조)</b>: 긴 요청이 합류한 뒤 batch에 남아 있는 동안 배경 스트림의 step이 늘어나는 양이 길이(4k → 32k)에 따라 얼마나 더 늘어나며, 그 차이가 해석식 예측((2s+k·c)÷BW의 길이 차이)과 얼마나 다른가(모델별, 같은 부팅·같은 b, §9).<br>기술값 질문 1개(라벨 없음): 긴 요청이 decode 서버에 도착할 때 배경 스트림이 토큰을 못 받는 시간(§0 #6). 원인은 접수 경로의 이벤트 루프 점유로 확인됐다(§8) — 이 Job이 재는 전달·합류와 무관한 값이지만 도착 직후 창을 왜곡하므로 기록은 계속한다.</p>
+
+<h2>2. 쉬는 구간(D1)의 수식과 값</h2>
+<p><code>quiet_s</code> = 0.4(앞 여유) + 2 × max(전달 창, 합류 창) + 0.2(뒤 여유) + 0.3(클라이언트 간접비); 전달 창 = max(3 step, 1.25 × 기대 전달 시간(xt_spec 모형)), <b>합류 창(v5) = 1.25 × 128 × (step(b+1) + (2s + k·L)/BW)</b>(v4: 128 × step(b+1)).
+다음 이벤트의 길이로 잡는다(길이 블록이 바뀌는 지점에서 짧은 쪽 간격에 긴 쪽이 오는 것을 막음).</p>
+<table>
+<tr><th>모델·경로</th><th>4k b=8</th><th>4k b=16</th><th>32k b=8</th><th>32k b=16</th><th class="l">지배 항</th></tr>
+<tr><td>Nano TCP / NVLink</td><td>5.8 s</td><td>6.8 s</td><td>5.9 s</td><td>6.9 s</td><td class="l">합류 창(2.46–3.0 s, 여유 포함)</td></tr>
+<tr><td>a31 NVLink</td><td>4.4 s</td><td>5.2 s</td><td>5.0 s</td><td>5.7 s</td><td class="l">합류 창(1.77 / 2.14 / 2.06 / 2.42 s)</td></tr>
+<tr><td>a31 TCP</td><td>4.4 s</td><td>5.2 s</td><td><b>8.9 s</b></td><td><b>8.9 s</b></td><td class="l">32k: 전달 창 3.2 s × 1.25 × 2</td></tr>
+</table>
+<p>(rev0: 모두 3.5 s; v4: Nano 4.8 / 5.6 s, a31 NVLink 4.0 / 5.5 s. Nano의 합류 창 여유는 v5의 구조적 변경이며 Nano 프로브 2는 하지 않았다 — Nano 값은 모형이다.) 프로브 확인: rev1 코드로 a31 TCP 32k b=8을 4건 돌린 부팅에서 전달 sham 8개(sd 0.14%), 합류 sham 8개(sd 0.09%) — rev0 같은 셀은 0개였다.
+한계: 쉬는 구간 길이는 기대 전달 시간 모형 기준이다. 부하 때문에 실제 전달이 1.25배보다 길어지면 그 이벤트는 sham이 모자랄 수 있다(분석기는 모자란 만큼만 내고 5개 미만이면 UNRESOLVED).</p>
+
+<h2>3. 검출력 사전 계산 (D2) — 프로브의 sham sd로 (참고값, 부팅 1개, 셀당 4–6건)</h2>
+<table>
+<tr><th class="l">셀</th><th>전달 시간</th><th>sham sd(상대)</th><th>MDE n=10</th><th>필요 sd (MDE≤10%, n=10)</th><th>sham sd (ms 환산)</th><th>MDE(ms) n=10</th><th>그 MDE ÷ 전달 시간</th></tr>
+<tr><td class="l">Nano NVLink 4k b8 / b16</td><td>3.7 ms</td><td>0.44% / 0.99%</td><td>0.26% / 0.57%</td><td rowspan="9">0.172 (n=8이면 0.149, n=16이면 0.228)</td><td>0.18 / 0.48 ms</td><td>0.11 / 0.28 ms</td><td>2.9% / 7.5%</td></tr>
+<tr><td class="l">Nano NVLink 32k b8 / b16</td><td>7.1 ms</td><td>0.37% / 0.63%</td><td>0.21% / 0.37%</td><td>0.16 / 0.31 ms</td><td>0.09 / 0.18 ms</td><td>1.3% / 2.5%</td></tr>
+<tr><td class="l">Nano TCP 4k b8 / b16</td><td>162 ms</td><td>0.23% / 0.11%</td><td>0.13% / 0.06%</td><td>0.39 / 0.17 ms</td><td>0.22 / 0.10 ms</td><td>0.14% / 0.06%</td></tr>
+<tr><td class="l">Nano TCP 32k b8 / b16</td><td>508 ms</td><td>0.09% / 0.08%</td><td>0.05%</td><td>0.46 / 0.40 ms</td><td>0.27 / 0.23 ms</td><td>0.05%</td></tr>
+<tr><td class="l">a31 TCP 32k b8</td><td>2.94 s</td><td>0.14%</td><td>0.08%</td><td>4.1 ms (n=8 sham)</td><td>2.4 ms</td><td>0.08%</td></tr>
+<tr><td class="l">정상 상태 3 step 창(P3, b8 / b16)</td><td>—</td><td>1.23% / 1.02%</td><td>0.7% / 0.6%</td><td>0.52 / 0.50 ms</td><td>—</td><td>—</td></tr>
+</table>
+<p>해석: <b>창 평균 +10% 증가의 검출</b>에는 모든 셀에서 17배 이상의 여유가 있어 K=5(n=10)로 충분하다(K=4, n=8도 충족: 필요 sd 0.149). 그러나 <b>NVLink에서 “+10%”가 무엇을 뜻하는지</b>는 별개의 문제다(§4). 위 표는 프로브 1(Nano, a31 TCP·b=8) 값이다. <b>(v5) a31 NVLink·b=8/16은 프로브 2로 채웠다 — 아래 표.</b> 예보가 미달인 셀은 없다(미달 시 §4 라벨은 UNRESOLVED가 되고 접지 않는다, rev0과 같음).</p>
+
+
+<p><b>(v5) 프로브 2 — a31 · NVLink, 부팅 2회(각 K=6 / K=5), <code>xl_analyze.r_boot / r_cell_summary</code>(드리프트 보정·leave-one-quiet-out 후 sham)</b>. 참고값·측정 아님·인용 불가.</p>
+<table>
+<tr><th class="l">셀(a31 NVLink)</th><th>전달 시간(ms, 중앙, 범위)</th><th>sham sd (ms, 부팅 1 / 2)</th><th>MDE ÷ 전달 (그 부팅 n)</th><th>MDE ÷ 전달 (2부팅 합 11건)</th><th>필요 ≤ 10%</th></tr>
+<tr><td class="l">4k · b=8</td><td>8.5–9.8 (8.1–10.5)</td><td>0.39 / 0.25</td><td>3.7% / 2.4%</td><td>2.2%</td><td>예 (4.5배 여유)</td></tr>
+<tr><td class="l">4k · b=16</td><td>8.5–9.5 (8.1–10.5)</td><td>0.32 / 0.36</td><td>3.1% / 3.6%</td><td>2.1%</td><td>예 (4.8배)</td></tr>
+<tr><td class="l">32k · b=8</td><td>25.0–25.4 (23.2–27.6)</td><td>0.21 / 0.16</td><td>0.7% / 0.6%</td><td>0.4%</td><td>예</td></tr>
+<tr><td class="l"><b>32k · b=16 (판정 셀)</b></td><td>24.8–25.7 (23.6–27.7)</td><td>0.26 / 0.38</td><td>0.9% / 1.4%</td><td>0.7%</td><td><b>예 (14배)</b></td></tr>
+</table>
+<p>전달 시간이 모형(4k 10.6 ms, 32k 42.4 ms)보다 짧다(관측 8.5–9.8 / 24–28 ms). 3 step 창은 a31 b=16에서 약 36 ms라 4k 전달(8–10 ms)은 창의 1/4, 32k(25 ms)는 2/3다. 창 길이를 전달 길이로 맞추기엔 3 step 하한이 걸린다 — <b>그래서 판정 척도를 창 평균 증가가 아닌 “전달 시간 대비 잃은 시간”으로 둔 v4 결정이 이 셀에서도 맞다</b>(§4). K=5 · 2부팅(n=10)에서 MDE 비율 판정 셀 약 1%·4k 셀 약 2–3%. 예보가 미달인 셀은 없다.</p>
+
+<h2>4. 접는 기준 <span style="color:#2e8b2e">(사용자 확정 2026-11-22)</span></h2>
+<div class="ok"><b>받는 쪽(셀 = 32768 · b=16, 경로별).</b> 통계량 = 전달 창에서 잃은 decode 시간 ÷ 그 전달의 길이(<code>transfer_loss_fraction</code>; 창 길이 × (1 − 기준 step ÷ 창 step) ÷ 전달 시간, 이벤트마다, 부팅 안 이벤트를 재표집하는 군집 부트스트랩 95% 구간 — rev0 방식 그대로).
+접음 = 두 모델 모두 구간 <b>상한</b> &lt; 20% / 유지 = a31 구간 <b>하한</b> ≥ 50% 이고 Nano 구간 상한 &lt; 20% / 그 밖 = 보류(INTERMEDIATE).
+검출 조건: 두 모델 모두 sham 기반 최소 검출 비율(<code>mde_loss_fraction</code>, 단측 95%) ≤ 10%(접는 선의 절반); 미달·sham 없음 = UNRESOLVED(접지 않음). rev0의 “두 모델 점추정 차 &lt; 0.10” 조건은 새 척도에서 의미가 없어 뺐다.
+<b>병기(라벨 입력 아님)</b>: 절대 잃은 시간(ms, 점·95%), 창 평균 증가율(점·95%), 도착 정지 기술값. 출력 위치 <code>labels</code>(라벨) · <code>label_detail</code>(병기 값) · 셀 요약 <code>R</code>.</div>
+<div class="warn"><b>v8(2026-11-23, 사용자 결정 U8): 이 상자의 접음/유지/보류와 v4 막음 규칙은 철회됐다 — 보내는 쪽은 라벨 없는 기술값이다.</b> 아래 정의·식은 값(비 X̄ ÷ P1 등)의 정의로만 유효하고, 문턱 0.2·0.5는 판정 문턱이 아니라 기술용 참고선이다. 출력 <code>labels["S|…"]</code> = <code>DESCRIPTIVE_ONLY</code>, 값은 <code>S</code>·<code>S_descriptive</code>·<code>S_token_descriptive</code>. 변경 기록 v8.</div>
+<div class="ok"><b>보내는 쪽(셀 = 4096 · 동시 16건, 경로별) — v3 정의(v8: 값의 정의로만 유효, 판정 규칙은 철회).</b> 비 = X ÷ P1 (식과 출처는 아래). 점추정(부팅별 비를 부팅에 대해 평균). 두 모델 모두 &lt; 0.2 → 접음 / a31 ≥ 0.5 이고 Nano &lt; 0.2 → 유지 / 그 밖 보류. 문턱 0.2·0.5와 판정 문장은 rev0 그대로다. 32k·8건과 Nano 32k·16건은 <b>참고 라벨</b>(<code>S_ref32768x8</code>, <code>S_ref32768x16</code>), 접는 근거가 아니다.
+<br><b>v4 막음 규칙.</b> 한 모델의 판정 셀에 <code>log_rounded</code> 출처의 묶음이 있고 그 모델의 반올림 구간(<code>ratio_lo/hi_mean_over_boots</code>)이 0.2 또는 0.5를 가로지르면(구간을 알 수 없는 경우 포함) 그 경로의 라벨은 <b>UNRESOLVED</b>다. 모두 <code>metric_sum</code>이면 구간 폭 0이라 막히지 않는다. 가로지르지 않으면 점추정 라벨 그대로.
+<br><b>함께 읽는 값(v4, 라벨 입력 아님; 문턱 0.2·0.5 그대로).</b> 같은 경로에서 <b>a31 비 ÷ Nano 비</b>와 두 모델의 분자 X̄ 절대값(ms)을 라벨 옆에 보고한다. 이유: 4k에서는 hybrid도 고정 state가 전달량의 대부분이라 hybrid 비가 0.2 아래로 내려가지 않을 것으로 모형이 예상하므로 라벨은 “보류”가 될 가능성이 크고, 그 라벨만으로는 두 모델의 차이(모형 0.89 대 9.4)가 보이지 않는다. 이 항목은 프로브 참고값을 본 뒤 추가됐다(변경 기록 v4-3, 2026-11-22).</div>
+
+<div class="warn"><b>v6 보강(감사 2026-11-23). 문턱 0.2·0.5, 판정 셀, 라벨 입력 식은 바뀌지 않았다.</b>
+<ol>
+<li><b>[v8: 아래 규칙 중 S에 관한 부분(S 요청 제외, S 판정 셀 UNRESOLVED)은 철회됐다 — S는 불일치를 기술값으로만 보고한다. R에 관한 부분은 그대로다.]</b> <b>Nano 출력 일치(B1; 두 쪽 라벨 공통) — v7 규칙. 라벨을 막는 대조는 앞 16토큰이다.</b> 같은 프롬프트의 Nano 출력은 Nano 부팅 4개(경로 2 × 블록 2)에서 같아야 한다(greedy, 같은 가중치). 러너는 긴 요청(S·R)의 출력 토큰 id를 남긴다: <code>out_ids</code>(S 16개, R 128개), <code>out_sha16</code>(앞 16토큰의 해시), <code>out_sha</code>(전체의 해시, 그대로). 대조 규칙:
+<ul>
+<li><b>앞 16토큰</b>(S는 전체 16, R은 앞 16)이 부팅 사이에 다르면 그 키는 <code>TOKEN_MISMATCH</code>다. 그 키를 가진 모든 부팅의 요청이 분석 입력에서 빠지고(어느 부팅이 틀렸는지 알 수 없다), 건수는 <code>token_check</code>·<code>label_detail</code>에 라벨 옆에 보고하며, <b>판정 셀(S: 4k·16 Nano, R: 32k·b=16 Nano)에 1건이라도 있으면 그 경로의 해당 라벨은 UNRESOLVED</b>(<code>UNRESOLVED_token_mismatch_…</code>; 셀 없음 NOT_ADJUDICATED가 먼저)다. v6의 라벨 규칙 그대로다.</li>
+<li><b>앞 16토큰이 일치하고 17번째 이후에서만 갈린 요청은 제외하지 않는다.</b> 이것은 기술값이다: 부팅 쌍별·셀별로 (비교 건수, 앞 16 불일치 건수, 뒤쪽만 갈린 건수, <b>처음 갈린 위치(토큰 index, 0부터)의 목록</b>)를 <code>token_check.full_output_by_boot_pair_and_cell</code>와 셀별 합계 <code>late_only_mismatch_pairs_by_cell</code>에 보고한다. 앞 16 불일치 키는 <code>mismatch_groups[].first_diff_index</code>(부팅 쌍별)에 처음 갈린 위치가 남는다.</li>
+<li>오류 난 요청과 한 부팅에만 있는 키는 대조하지 않는다(단일 부팅 키 수를 보고). a31은 dummy 가중치 변형이라 대조하지 않는다. 배경 요청(입력 128, 출력 4000)은 대조 대상이 아니다. <code>out_ids</code>가 없는 기록(프로브 원자료 등 옛 형식)은 <code>out_sha</code>를 그대로 대조에 쓰고(R이면 128토큰 전체라 더 엄격하다) 그 건수를 <code>legacy_records_without_ids</code>로 보고한다. 본 Job의 러너는 항상 <code>out_ids</code>를 남기므로 이 경로는 쓰이지 않는다.</li>
+</ul>
+<b>왜 앞 16토큰인가</b>(규칙을 바꾼 이유는 아래 “v7 보강” 상자): 이 방어의 논리는 상태가 누락되었거나 오래된 값이면 첫 decode 토큰들에서 갈린다는 것이다. 직전 Job(xfer_time)의 게이트·대조가 16토큰이었고 하네스 감사 B1의 수리안도 “R은 앞 16토큰”이었다.</li>
+<li><b>(v8 표지: S 판정 철회, 아래는 값에 대한 서술이다.) 보내는 쪽 TCP 값은 구조적 하한이 정하며 판정이 아니다(M2).</b> Nano 4k는 동시 1건에서도 비가 약 0.36(프로브 1 tcp1 4k·1건 0.355)으로 문턱 0.2 위라서, 동시 접수를 16건으로 올려도 Nano 비가 0.2 아래로 내려갈 수 없다. 따라서 TCP 보내는 쪽 Nano 비는 측정이 정한 값이 아니라 Nano 동시 1건 하한이 정한 값이다(v8: 라벨 없음). <b>Nano &lt; 0.2로 나오면 측정 이상으로 본다</b>(<code>measurement_anomaly</code>). 분석기가 <code>label_detail["S|경로"]["structural_hold"]</code>(<code>structural_hold</code>·<code>nano_n1_ratio_floor</code>·<code>measurement_anomaly</code>)로 표시한다. 라벨 문자열과 규칙은 불변.</li>
+<li><b>받는 쪽 라벨 값은 전달 창과 합류 첫 step을 가르지 못한다(M1).</b> 라벨의 창은 전달 [t_q, t_c]를 3 step으로 대칭 패딩한 창이라(전달이 3 step보다 짧은 NVLink) 창 끝이 t_c 뒤로 넘어가 합류한 긴 요청의 첫 decode step과 겹친다. 라벨 입력은 그대로 두고, 창 끝을 t_c에 고정한 변형([t_c − w, t_c], 같은 폭 w)의 잃은 시간·비율(점·95%)과 창이 t_c를 넘는 길이를 병기 기술값(<code>loss_fraction_end_at_tc</code>·<code>loss_ms_end_at_tc</code>·<code>window_past_tc_ms_median</code>)으로 낸다. <b>라벨 값은 전달 창과 합류 첫 step을 분리하지 못한다.</b> ★<b>방향은 한쪽이 아니다</b>(감사의 요약 “위로만 부풀 수 있다”는 프로브 재계산에서 절반만 맞았다): 합류 첫 step이 패딩에 들어오면 값이 위로 부풀고(a31 32k·b=16 점 0.107 / 0.112 → 고정 0.096 / 0.098; 감사 재계산 a31 0.109 → 0.097), 패딩이 정상 구간을 많이 담으면 아래로 희석된다(Nano nv1 32k·b=16 0.005 → 고정 0.038, 감사 재계산과 같음; <code>probe_2026-11-22/raw</code> 재적용, 참고값·인용 불가). 접음 쪽으로 보수적이라고 일반화하지 않는다. 변형의 sham은 같은 폭의 같은 창이라 sham sd·MDE는 라벨과 같은 수다.</li>
+<li><b>기록·공시(m1·m3·m4·m5).</b> (m3) 판정 셀의 확인 지연 &lt; −40 ms 건수(두 로그의 시계·순서 불일치)가 0보다 크면 라벨 옆에 <code>confirm_delay_negative_below_-40ms</code>로 표시한다. (m4) 부팅별 값을 <code>label_detail</code>에 병기한다: S = <code>ratio_by_boot</code>, R = <code>loss_fraction_by_boot</code>(·<code>…end_at_tc_by_boot</code>). (m5) <b>“MDE”(sham 기반 최소 검출)는 라벨의 검출 한계로 인용하지 않는다</b>: 같은 부팅·같은 프롬프트의 기준선 흔들림이고 부팅 간·프롬프트 간 분산은 아니다. (m1) <code>start=</code> 1 ms 단위로 P·창 위치는 요청마다 ±1 ms(위 정의 문단).</li>
+</ol></div>
+
+<p><b>정의(v3). 출처 필드는 prefill 서버와 decode 서버의 <code>Req Time Stats</code> 줄(<code>--enable-request-time-stats-logging</code>)이다.</b></p>
+<ul>
+<li><b>X<sub>i</sub> = D<sub>i</sub> − E<sub>i</sub></b>. <b>D<sub>i</sub></b> = decode가 Success를 본 시각 = decode 줄의 <code>start + prealloc_queue_duration + transfer_duration</code>(decode 스케줄러가 receiver poll로 Success를 확인한 순간 <code>wait_queue_entry_time</code>을 찍는 <code>disaggregation/decode.py:1030</code>; 줄의 필드 정의는 <code>observability/req_time_stats.py:973-1013</code>). <b>E<sub>i</sub></b> = prefill 전달 큐 투입 시각(<code>disaggregation/prefill.py:530</code> <code>set_prefill_transfer_queue_entry_time</code>; <code>req_time_stats.py:788-790</code>이 엔진 지표를 <code>completion_time − 그 값</code>으로 정의). 두 서버는 같은 노드·같은 CLOCK_MONOTONIC이고 요청은 <code>bootstrap_room</code>으로 결합한다.</li>
+<li><b>E<sub>i</sub>는 줄에 찍히지 않는다.</b> prefill 줄의 <code>start</code>(부트스트랩 큐 투입)·<code>bootstrap_queue_duration</code>·<code>queue_duration</code>의 합 = forward 진입 시각까지만 직접 구해지고(<code>req_time_stats.py:919-975</code>), 줄 끝점 <code>start + bq + q + forward_duration</code> = prefill poll 완료 시각(<code>prefill.py:653</code> <code>set_completion_time</code>)이다. 큐 투입 시각은 이 완료 시각에서 전달 시간을 뺀 값이라 줄만으로는 <code>speed</code>(소수 둘째 자리 반올림, <code>req_time_stats.py:970-975</code>)에 의존한다. 그래서:
+ <ul>
+ <li><b>묶음 평균 X̄는 반올림 없이 구한다</b>(<code>metric_sum</code> 원천, 묶음의 n건이 모두 결합되고 지표 count = n일 때): X̄ = (묶음 스크레이프 전후 <code>sglang:kv_transfer_latency_ms</code> 합의 증가 ÷ n) − P̄. 지표 합은 엔진이 쓴 exact 값이고 P는 두 줄 합의 차다(<b>정정 v6, 감사 m1</b>: 줄의 <code>start=</code>는 <b>1 ms 단위</b>로 찍히므로[예 <code>start=2755679.647</code>] 요청 하나의 P와 그것으로 만든 창 위치는 서로 다른 두 서버의 <code>start</code> 반올림 때문에 약 ±1 ms 어긋난다; 지속 시간 항은 0.01 ms; 묶음 평균에서는 부호가 무작위라 줄어든다. “0.01 ms 단위로 정확하다”고 쓰지 않는다). <b>라벨 입력은 이 묶음 평균이다.</b></li>
+ <li>원천이 모자라면(결합 실패·count ≠ n) <code>log_rounded</code>로 대체: 요청별 X<sub>i</sub> = 지표 지연(= total ÷ 1024 ÷ speed) − P<sub>i</sub>, 구간 [total ÷ 1024 ÷ (speed+0.005), total ÷ 1024 ÷ (speed−0.005)]로 X의 반올림 구간을 <b>함께 보고</b>하고(<code>ratio_lo/hi</code>, 상한은 큐 투입 ≥ forward 진입으로 잘림) 어느 문턱 선을 가로지르는지 표시(<code>rounding_interval_crosses_line</code>, 라벨 입력 아님). <b>요청 하나의 X<sub>i</sub>에는 정확한 원천이 없다</b>(묶음 평균과 n=1 값만 정확).</li>
+ <li><b>이 대체는 Nano 4k·16 판정 셀에서 쓸 수 없다</b>: 프로브 nv1 같은 묶음을 <code>metric_sum</code> 없이 로그만으로 복원하면 X̄가 −55 ms(구간 2.4–22 ms)다(정확값 7.3 ms) — speed 0.03–0.12 GB/s의 반올림이 수십 ms로 들어온다. 그래서 판정 셀은 묶음마다 <code>x_rep_sources</code>가 <code>metric_sum</code>이어야 의미가 있다(분석기가 원천별 rep 수를 출력).</li>
+ </ul></li>
+<li><b>분모 P1</b> = 같은 부팅·같은 길이의 n=1(동시 1건) 묶음에서 (<code>forward_duration</code> − 엔진 지표 지연)의 중앙값 = (전달 큐 투입 − forward 진입). 1건 묶음의 지표는 count=1이라 exact다(<code>solo_prefill_s</code>). 배치 구성에 묶이지 않는다. 판정 셀에서 분모 길이 = 분자 길이(4k).</li>
+<li><b>확인 지연 P<sub>i</sub> = (prefill poll 완료) − D<sub>i</sub></b>: 별도 기술값(분포: 중앙·평균·최대, 요청별). 엔진 코드 추적: prefill overlap 루프에서 같은 회차 poll을 놓친 요청은 다음 배치의 GPU forward가 끝난 뒤(<code>prefill.py:435 → 443 → 481 → 529-530 → 448</code>)에야 완료로 찍힌다. 엔진 지표 = X + P (식 항등: 지표 지연 = X<sub>i</sub> + P<sub>i</sub>).</li>
+<li><b>엔진 지표 그대로</b>(병기, 라벨 입력 아님; 옛 정의): 전달(대기 포함) 평균 = 로그의 지표 지연 평균, ÷ 요청별 prefill(그 요청 줄의 forward_duration − 지연) 평균(<code>engine_metric_as_is</code>), 같은 분자를 P1로 나눈 값(<code>ratio_over_p1</code>).</li>
+<li><b>기록</b>: 묶음별 prefill 배치 구성(<code>forward_entry</code>가 같은 요청 수의 열, 예 [1,1,4,4,4,2]), 부팅 로그의 <code>max_prefill_tokens</code>(16384와 다르면 <code>max_prefill_tokens_mismatch</code>), Prefill batch 줄의 (#new-seq, #new-token) 히스토그램. 전달 바이트는 <code>analytic_terms.py</code>로 계산한다(<code>xt_spec.bytes_model</code>: s + k·L; 로그의 <code>transfer_total</code>은 attention KV 바이트만이고 Mamba state를 포함하지 않으므로 분자에 쓰지 않는다 — 대조용).</li>
+<li><b>검출 한계</b>: D<sub>i</sub>는 decode 스케줄러가 poll한 시각이라 실제 도착보다 decode step 하나(Nano 14–16 ms, a31 10–14 ms)만큼까지 늦을 수 있다. X는 그만큼 과대(평균 약 ½ step), P는 그만큼 과소(음수가 될 수 있음)다. 프로브 확인(참고값): P의 최솟값이 Nano −17 ms, a31 −10.7 ms로 한 step과 맞다. 따라서 X가 한 step(≈10–16 ms) 미만인 차이(NVLink 전달 4–10 ms 자체)는 분해되지 않고, 비에서는 최대 step ÷ P1(Nano 0.036, a31 0.063: 모형)만큼 위로 편향된다. 분석기는 P &lt; −40 ms(2 step 넘게 음수)면 두 로그의 시계·순서 불일치로 세어 낸다(<code>confirm_delay_negative</code>). 또 prefill 쪽 확인 시각 기준의 전달은 이 Job에서 구하지 않는다.</li>
+</ul>
+
+<p><b>프로브 원자료에 새 정의를 적용한 참고값</b>(<code>probe_2026-11-22/probe_newdef.py</code>, <code>analysis_newdef.json</code>; <b>참고값 · 측정 아님 · 인용 불가</b>: 부팅 1회, 4k·16건 묶음 1개씩). 옛 정의 = 엔진 지표 그대로(요청 평균 지연 ÷ 요청 평균 forward−지연).</p>
+<table>
+<tr><th class="l">부팅(경로)</th><th>엔진 지표 평균 지연 [ms]</th><th>옛 정의 비</th><th>X̄ [ms]</th><th>P1 [ms]</th><th><b>새 정의 비</b></th><th>확인 지연 P 중앙 / 평균 / 최대 / 최소 [ms]</th><th>prefill 배치 구성</th></tr>
+<tr><td class="l">nv1 (Nano · NVLink)</td><td>618</td><td>0.224</td><td>7.3</td><td>449</td><td><b>0.016</b></td><td>227 / 673 / 1745 / −2.4</td><td>1,1,4,4,4,2</td></tr>
+<tr><td class="l">tcp1 (Nano · TCP)</td><td>1249</td><td>0.418</td><td>397.1</td><td>450</td><td><b>0.883</b></td><td>1068 / 958 / 1588 / −10.7</td><td>1,4,4,4,3</td></tr>
+<tr><td class="l">a31tcp (a31 · TCP, rev0 쉬는 시간 부팅)</td><td>1954</td><td>1.506</td><td>1851.4</td><td>218</td><td><b>8.50</b></td><td>1.0 / 105 / 454 / −0.3</td><td>1,4,4,4,3</td></tr>
+<tr><td class="l">a31tcp_rev1 (a31 · TCP, rev1 코드 부팅)</td><td>2494</td><td>1.902</td><td>2431.1</td><td>219</td><td><b>11.10</b></td><td>0.8 / 78 / 463 / 0.1</td><td>1,4,4,4,3</td></tr>
+</table>
+<p>다른 프로브 셀(같은 파일; 새 비 / 옛 비): nv1 4k·1건 0.0091 / 0.0086, nv1 4k·4건 0.0193 / 0.226, nv1 32k·1건 0.0022 / 0.0021, tcp1 4k·1건 0.355 / 0.357, tcp1 32k·1건 0.138 / 0.139, a31tcp 4k·1건 1.74 / 1.73, a31tcp 32k·1건 1.04 / 1.04, a31tcp_rev1 4k·1건 1.78 / 1.78, 32k·1건 0.998 / 0.999. <b>읽는 법</b>: n=1에서는 확인 지연이 0이라 두 정의가 같다(P 중앙 −0.4…+0.8 ms). 묶음에서만 갈라지며, 갈라지는 방향은 NVLink에서 옛 값이 크게 부풀고(0.224 → 0.016) TCP Nano에서는 옛 값이 오히려 작다(0.418 → 0.883: 옛 분모가 요청별 prefill에 앞 배치 대기를 포함해 커서). a31 TCP는 옛 1.5–1.9 → 새 8.5–11.1이다(분모가 k × 단독에서 단독으로). <b>이 중 어느 것도 판정 값이 아니다</b>.</p>
+
+<p><b>두 모델의 기대 비 — 새 정의(모형)</b>. “모형” = <code>xl_spec.s_expect_x</code>(첫 원리, <b>측정 아님</b>): prefill을 <code>max_prefill_tokens</code>로 k=4 배치로 직렬 처리, 같은 배치의 요청은 forward가 끝나는 때 전달 큐에 함께 들어가고 전달은 단일 세션 FIFO 1개, 전달 시간은 xt_spec 모형. X = 모형 전달(대기 포함), P1 = <code>XS.prefill_s</code>(단독). “+½/+1 step” = X에 decode 확인 지연의 검출 한계를 더한 비(decode step은 <code>step_s</code>: 4k·16에서 Nano 16.3 ms, a31 v5 모형 11.6 ms [v4 외삽 14.0 ms는 관측 11.3 ms보다 24% 높았다]; 표의 “+½/+1 step” 열은 v4의 14.0 ms를 쓴 값이라 a31 NVLink는 0.152 / 0.184 대신 v5 step으로는 0.146 / 0.173다).</p>
+<table>
+<tr><th>셀</th><th>모델·경로</th><th>X 모형 [s]</th><th>P1 모형 [s]</th><th>모형 비</th><th>+½ step</th><th>+1 step</th><th>옛 정의 모형 비</th><th>프로브 새 정의 비(1묶음)</th><th>모형이 가리키는 라벨 구역</th></tr>
+<tr><td rowspan="4">4k · 16 (판정)</td><td>Nano · TCP</td><td>0.405</td><td>0.454</td><td><b>0.892</b></td><td>0.910</td><td>0.927</td><td>0.223</td><td>0.883</td><td>≥ 0.2: Nano 접음 불가</td></tr>
+<tr><td>Nano · NVLink</td><td>0.0107</td><td>0.454</td><td><b>0.024</b></td><td>0.042</td><td>0.059</td><td>0.006</td><td>0.016</td><td>&lt; 0.2 (한계를 더해도 3배 여유)</td></tr>
+<tr><td>a31 · TCP</td><td>2.077</td><td>0.221</td><td><b>9.42</b></td><td>9.45</td><td>9.48</td><td>2.354</td><td>8.50, 11.10 (부팅 2개)</td><td>≥ 0.5</td></tr>
+<tr><td>a31 · NVLink</td><td>0.0265</td><td>0.221</td><td><b>0.120</b></td><td>0.152</td><td>0.184</td><td>0.030</td><td><b>0.074 / 0.072</b> (프로브 2, 부팅 2개; X̄ 16.3 / 15.8 ms, P1 220 / 219 ms)</td><td>&lt; 0.2 (모형은 한계를 더하면 0.184로 선에 가깝다고 했으나 <b>관측은 0.072–0.074</b>, §11 항목 4)</td></tr>
+<tr><td rowspan="4">32k · 8 (참고)</td><td>Nano · TCP</td><td>0.523</td><td>3.905</td><td>0.134</td><td>0.136</td><td>0.138</td><td>0.134</td><td>(n=1: 0.138)</td><td>—</td></tr>
+<tr><td>Nano · NVLink</td><td>0.0105</td><td>3.905</td><td>0.003</td><td>0.005</td><td>0.006</td><td>0.003</td><td>(n=1: 0.002)</td><td>—</td></tr>
+<tr><td>a31 · TCP</td><td>3.438</td><td>3.133</td><td>1.097</td><td>1.099</td><td>1.101</td><td>1.097</td><td>(n=1: 1.04)</td><td>—</td></tr>
+<tr><td>a31 · NVLink</td><td>0.0424</td><td>3.133</td><td>0.014</td><td>0.015</td><td>0.017</td><td>0.014</td><td>(프로브 없음)</td><td>—</td></tr>
+</table>
+<p>32k·16건(Nano 전용 참고 셀)은 Nano에서 32k·8건과 같은 모형 값(0.134 / 0.003; 검출 한계 열만 step 16.3 ms로 달라 0.136 / 0.005 → 0.138 / 0.007).
+<b>이 표가 말하는 것.</b> (1) 새 정의에서 모형과 프로브가 맞는다: Nano TCP 0.892 대 0.883, Nano NVLink 0.024 대 0.016(X 10.7 대 7.3 ms), a31 TCP 9.4 대 8.5–11.1. v2에서 “모형과 크게 어긋난다”던 것은 모형이 아니라 옛 정의(확인 지연 포함)였다. (2) 라벨 구역(모형·프로브 공통): <b>TCP는 보류(INTERMEDIATE)</b> — Nano가 0.2 위(≈0.9)라 유지·접음 모두 아니다(rev0의 32k·8에서는 Nano 0.134·a31 1.10으로 유지 구역이었으나, 판정 셀을 4k·16으로 옮기고 정의를 바꾼 결과다). <b>NVLink는 접음 구역</b>(Nano 0.024, a31 모형 0.120) — a31 NVLink는 모형이 검출 한계(최대 +1 step)를 더하면 0.184로 0.2 선에 가깝다고 했으나 프로브 2의 관측은 0.072–0.074로 선에서 0.126 떨어져 있고, decode 확인 한 step 편향은 비를 위로만 올리므로(최대 step ÷ P1 = 11.5 ms ÷ 220 ms = 0.052) 편향을 빼면 더 내려간다(§11 항목 4). (3) 접는 기준을 바꾸지 않았다: 문턱은 같고 비의 정의만 바꿨다.</p>
+
+<p><b>reps(2건뿐이면 판정 셀로 충분한가) 검토 — v3 갱신.</b> rev0·v1의 4k·16 셀은 부팅당 2 rep → 부팅 2회 합쳐 rep 4개(요청 64건, 그러나 요청은 같은 묶음 안에서 서로 독립이 아님: 배치 구성·전달 큐를 공유). 라벨이 점추정이다. v2는 모형이 경계(Nano TCP 0.223 vs 0.2)에 있고 프로브와 2배 어긋난다고 보고 5로 늘렸는데, <b>v3 정의에서는 두 근거가 모두 사라졌다</b>(§4: Nano TCP 0.89, NVLink 0.02 — 문턱에서 먼 값; 모형과 프로브 일치). 남는 근거는 (i) 묶음 안 배치 구성(1,1,4,4,4,2 대 1,4,4,4,3)이 rep마다 달라 X̄가 퍼질 수 있다는 점과 (ii) 점추정의 rep 수준 구간을 보고하기 위해 표본 4개는 너무 적다는 점이다. 비용이 작아(한 rep ≈ 6–10 s; 프로브 2 a31 NVLink 4k·16 5 rep = 27.8 s) <b>5로 확정(사용자 결정 2026-11-22, v4)</b>한다(2로 되돌리면 v5 러너 106.8분이지만 하지 않는다).</p>
+<table>
+<tr><th class="l">4k·16 reps (v5 모형)</th><th>러너 추정(분)</th><th>기대 GPU-시간(2장)</th><th>하드 캡(분)</th><th>캡 기준 GPU-시간</th><th>판정 셀 rep 수(부팅 2회 합)</th></tr>
+<tr><td class="l">2</td><td>106.8</td><td>3.56</td><td>139</td><td>4.63</td><td>4</td></tr>
+<tr><td class="l">3</td><td>108.0</td><td>3.60</td><td>141</td><td>4.70</td><td>6</td></tr>
+<tr><td class="l"><b>5 (확정 v4)</b></td><td><b>110.3</b></td><td><b>3.68</b></td><td><b>144</b></td><td><b>4.80</b></td><td><b>10</b></td></tr>
+<tr><td class="l">8</td><td>113.8</td><td>3.79</td><td>148</td><td>4.93</td><td>16</td></tr>
+</table>
+<p class="note">5 → 8의 추가 비용은 3.5분이지만 보내는 쪽 라벨이 점추정이라 rep가 많아도 라벨 규칙은 안 바뀐다(구간은 병기). 5로 확정(v4).</p>
+
+<h3>받는 쪽 검출력(판정 셀 32k·b=16, 손실 비율 기준; 프로브 참고값)</h3>
+<table>
+<tr><th class="l">셀(경로·모델)</th><th>전달 시간</th><th>sham sd(ms 환산)</th><th>MDE(ms, n=10)</th><th>MDE ÷ 전달 = MDE(손실 비율)</th><th>필요 ≤ 10% 충족</th></tr>
+<tr><td class="l">NVLink·Nano 32k b16</td><td>6.8–8.1 ms</td><td>0.31 ms</td><td>0.18 ms</td><td>2.5%</td><td>예</td></tr>
+<tr><td class="l">NVLink·a31 32k b16</td><td>23.6–27.7 ms (프로브 2; 모형 42 ms)</td><td>0.26 / 0.38 ms</td><td>0.14 / 0.19 ms (11건 합: 0.18 ms)</td><td>0.9% / 1.4% (합 0.7%)</td><td>예(14배 여유)</td></tr>
+<tr><td class="l">TCP·Nano 32k b16</td><td>493–521 ms</td><td>0.40 ms</td><td>0.23 ms</td><td>0.05%</td><td>예</td></tr>
+<tr><td class="l">TCP·a31 32k b8 (b16 외삽)</td><td>2.94 s</td><td>4.1 ms (n=8 sham)</td><td>2.4 ms</td><td>0.08%</td><td>예</td></tr>
+</table>
+<p class="note">접음 판정의 다른 조건은 구간 <b>상한</b> &lt; 20%다. 프로브(참고값): Nano NVLink 점추정 5–8%, 95% 상한 11–16%; TCP는 0.4–0.6%. 점이 낮아도 n=10 구간이 20%에 걸리면 접음이 아니라 보류다. <b>(v5) a31 NVLink는 프로브 2로 채웠다(위 표 + §3): 전달 24–28 ms, sham sd 0.16–0.38 ms, MDE 비율 0.6–1.4%로 예보 미달이 아니다. 점추정은 잃은 시간 비율 10.7–12.1%(구간 상한 11.7–13.3%)로 접는 선 20%보다 낮고, 구간 상한도 선에서 7%p 이상 떨어진다(§11 항목 3).</b> 이 점들은 참고값이며 판정이 아니다. (v4 문구: “K=8로 올리면 n=16… 모형 시간이 +25.8분… 권하지 않는다” — v5 모형 기준 K=8은 138.3분·캡 180분이고 권하지 않는 이유는 그대로다.)</p>
+
+<h2>5. rev0에서 바뀌지 않는 것</h2>
+<p>(접는 기준은 §4로 바뀌었다: 받는 쪽 척도·보내는 쪽 판정 셀.) 이미지·서버 인자(로그 옵션 포함)·모델·경로·b·길이·n·reps·부팅 순서·게이트·상태 규칙·말할 수 있는 문장/금지 문장(§14: v6에서 재작성, rev0 §14를 대체)·분석 입력 필터(§7 끝; v6 보강은 아래): 받는 쪽 라벨 입력 필터: <code>kind=R_event, 오류 없음, bg_alive_before·after 참, TOKEN_MISMATCH 아님(v6)</code>, 그리고 <b>(v6) 실패한(오류·배경 사망) 이벤트 바로 뒤 이벤트는 쓸 수 있는 조용한 구간이 없어 대조에서 빠진다</b>(실패 이벤트의 종료 시각이 없을 수 있고 그 구간에 정지가 들어 있다). 새 기술값(도착 정지·손실 ms·끝 고정 변형)도 같은 필터를 쓴다. 보내는 쪽 라벨 입력 필터: <code>kind=S_rep, phase=meas</code>, 오류 없는 rep의 요청만, TOKEN_MISMATCH 아님(v6), 로그 줄은 bootstrap room 일치만(rev0 §7). 변이 시험(워밍업 섞기)은 그대로 통과한다.
+rev0 §12의 미해결 중 <b>해소됨</b>: (a) 로그 옵션이 prefill·decode 서버에서 줄을 쓰는가 — 예(줄 135/135 파싱, 지표와 0.1% 이내); (b) 시계 동일성 — <code>start − t_send</code> ∈ [7.6, 69] ms(R 이벤트 62건), 같은 시계; (c) abort의 분리 모드 동작 — decode 서버에 보내면 22–52 ms에 끝나고 풀·Mamba 슬롯이 회수되며 다음 묶음이 정상 시작; (d) 전달 스레드·큐 — 산식(풀 6·큐 4·큐당 1)과 실제 스레드 일치(transfer_worker 4개), 단 os.cpu_count=96, cgroup 22 CPU.
+<b>해소됨(v2)</b>: (e) 도착 정지의 발생 프로세스 — HTTP·tokenizer manager 프로세스의 이벤트 루프가 FastAPI 본문 검증(pydantic)으로 길이에 비례해 점유됨(§8). <b>여전히 미해결</b>: NVLink 전달 끝점이 복사 완료인가(v3: decode 확인 기준 3–8 ms는 prefill 확인 지연을 뺀 값이나 “복사 완료”와 같은 것은 아님; decode가 Success를 본 시각 한계 §4); (v5 해소: a31 NVLink·b=16 sham sd; 같은 노드 부팅 2회 사이의 재현성은 전달 시간 중앙 최대 1.3 ms 차, X̄ 0.6 ms 차, 손실 비율 최대 1.8%p 차 — 단 프롬프트·순서가 같아 독립 표본이 아니다); b=0 대비 전달 시간(Q3)의 프로브 값; (v3 해소: 보내는 쪽 16건 묶음에서 엔진 지표의 전달이 모형보다 길었던 원인 = prefill poll 확인 지연, §4); 16건 동시 접수가 각 서버의 HTTP 루프를 직렬로 점유하는 효과(요청당 4k ≈ 5–8 ms × 16)가 요청별 시각에 미치는 영향 — 측정하지 않음.</p>
+
+<h2>6. 시간 예산(재계산 v5 — v4와 다른 값, <code>xl_spec.time_model()</code>)</h2>
+<p><b>v5</b>: v3·v4의 정의·UNRESOLVED 시험은 요청·대기·부팅을 추가하지 않는다(시험 <code>test_v5_time_budget</code>가 새 값을 고정). 바뀐 것은 (i) 부팅 시간 모형(a31 60→105 s, Nano 75→111 s; v5-3)과 (ii) 쉬는 구간(합류 창 문맥 항·여유 1.25배; v5-2)이다. 정본안은 <b>러너 110.3분, 하드 캡 144분(×1.3), 기대 3.68 GPU-시간(2장), 캡 기준 4.80 GPU-시간</b>이다. 러너 밖 15–30분(이미지 pull, install_runtime, a31 변형, 분석; 직전 Job 값, 미측정) 더하면 벽시계 약 2.2–2.4 시간 [추정]. 아래 표의 v4 이하 행은 그 판 모형(step·부팅·쉬는 구간)의 값이다 — 비교용이며 v5 값이 아니다. v5 같은 모형으로 다시 계산한 변형은 표 아래에.</p>
+<table>
+<tr><th class="l">안</th><th>러너 추정(분)</th><th>기대 GPU-시간(2장)</th><th>하드 캡(분, ×1.3)</th><th>캡 기준 GPU-시간</th></tr>
+<tr><td class="l">rev0 (원 모형, K=8, 쉬는 3.5 s)</td><td>111.9</td><td>3.73</td><td>146</td><td>4.87</td></tr>
+<tr><td class="l">rev0 설계에 D1 수리만(K=8, step·쉬는 시간 갱신)</td><td>124.7</td><td>4.16</td><td>163</td><td>5.43</td></tr>
+<tr><td class="l">v1 초안(K=5, 4k·16 reps 2)</td><td>98.9</td><td>3.30</td><td>129</td><td>4.30</td></tr>
+<tr><td class="l">v2–v4 정본안(K=5, 4k·16 reps 5)</td><td>102.4</td><td>3.41</td><td>134</td><td>4.47</td></tr>
+<tr><td class="l"><b>v5 정본안(K=5, 4k·16 reps 5)</b></td><td><b>110.3</b></td><td><b>3.68</b></td><td><b>144</b></td><td><b>4.80</b></td></tr>
+<tr><td class="l">v2, K=4 (n=8)</td><td>93.0</td><td>3.10</td><td>121</td><td>4.03</td></tr>
+<tr><td class="l">v2, Nano 32k n=16 참고 셀 제외</td><td>93.7</td><td>3.12</td><td>122</td><td>4.07</td></tr>
+<tr><td class="l">v2, b {0, 16}만</td><td>84.5</td><td>2.82</td><td>110</td><td>3.67</td></tr>
+<tr><td class="l">v2, K=4 + Nano 32k n=16 제외</td><td>84.3</td><td>2.81</td><td>110</td><td>3.67</td></tr>
+<tr><td class="l">(검토만) v2, K=8</td><td>128.2</td><td>4.27</td><td>167</td><td>5.57</td></tr>
+</table>
+<p>v5 모형 같은 기준 변형(러너분 / 캡분 / 기대 GPU-시간 / 캡 GPU-시간): K=4 101.2 / 132 / 3.37 / 4.40; K=8 138.3 / 180 / 4.61 / 6.00; Nano 32k n=16 참고 셀 제외 101.6 / 133 / 3.39 / 4.43; b {0, 16}만 91.0 / 119 / 3.03 / 3.97. 부팅 쌍별(분, v5 정본안): Nano TCP 14.5, Nano NVLink 14.2, a31 TCP 13.4, a31 NVLink 10.1 + 게이트 6.1(부팅 8회 ×2블록 합산 + 게이트; v4: 13.4 / 13.1 / 12.6 / 9.1). 러너 밖(이미지 pull, install_runtime, a31 변형 생성, 분석) 15–30분 추가(직전 Job 값 기준, 미측정). 하드 캡 144분은 <code>xl_job.sh cap_min=144</code>(시험이 <code>xl_spec.HARD_CAP_MIN</code>과 일치 확인). v4 대비 늘어난 7.9분은 부팅 시간 모형(+5.4분)과 합류 창 여유(+2.5분). 줄이는 순서·질문 영향은 rev0 §13과 같음(첫 단계 = Nano 32k n=16 참고 셀 제외: 이제 이 셀은 참고 라벨 하나만 잃는다). 시간 모형의 decode step은 프로브 로그 중앙값이다(v5: a31은 b=8·9·16·17의 관측 직선).</p>
+
+<h2>7. 시험·봉인</h2>
+<p><b>v7</b>: CPU 시험 4개 파일(<code>test_xfer_load_{spec,runner,analyze,job}.py</code>) 합계 <b>136개</b> 통과(v6의 126개 + 분석기 +8 + 러너 +2). 분석기 +8: 뒤쪽만 갈린 R 요청은 제외되지 않고 처음 갈린 위치가 보고됨 / 앞 16에서 갈린 R 요청은 제외되고 위치가 보고됨 / 처음 갈린 위치 계산(<code>first_diff_index</code>) / 15번째와 16번째 index 경계 / <code>out_ids</code> 없는 옛 형식은 전체 해시로 대조되고 건수가 보고됨 / 판정 셀(R) 라벨 입력이 앞 16 불일치만 센다(<code>analyze</code> 배선) / 되돌린 변이 2(앞 16 해시를 전체 해시로 되돌리면 뒤쪽만 갈린 요청이 제외되어 시험이 실패, 앞 16 해시를 상수로 만들면 앞 16 불일치를 못 잡아 시험이 실패); 기존 해시 시험 중 S·R 불일치와 <code>analyze</code> 배선 시험은 새 기록 형식(<code>out_ids</code>)으로 고쳤고 옛 형식은 별도 시험이 지킨다. 러너 +2: <code>dual_send</code>가 <code>out_ids</code>·<code>out_sha16</code>·<code>out_sha</code>를 남김(배경 스트림은 남기지 않음) / 스트림의 마지막 chunk만 종료 뒤 한 번 파싱함(파싱 호출 시각 ≥ <code>end_ns</code>, 호출 1회). 손으로 되돌린 변이 확인은 §7 끝 “v7 되돌린 변이”에 적었다. <code>check_citation_stops</code> 0 위반. 봉인은 하지 않았다(<code>xl_digest.py make</code> 미실행). 아래는 v6 문단이다: <b>v6</b>: CPU 시험 4개 파일 합계 <b>126개</b> 통과(v5의 107개 + 분석기 +18 + 러너 +1). 분석기 +18: 해시 일치 검사 7(일치→제외 0·S 불일치가 모든 부팅에서 빠짐·R 불일치 이벤트가 대조에서 빠짐·오류 요청은 대조 안 함·단일 부팅 키는 미확인으로 보고·두 라벨 UNRESOLVED·<code>analyze</code> 배선과 검사를 끈 변이), 구조적 보류 4, 끝 고정 변형 4(라벨이 변형·부팅별 값을 읽지 않음 포함), 변이 3(실패 이벤트가 셀 요약을 못 바꿈·실패 이벤트 자신과 그 뒤 이벤트는 대조 없음·leave-one-quiet-out). 러너 +1: <code>bg_alive_before</code>가 전송 전에 읽힘(스텁이 prefill 서버 요청 수를 호출 시점에 기록). 변이를 손으로 되돌려 확인했다: (a) <code>r_boot</code>의 오류·배경 생존 필터 삭제 → 실패 이벤트 시험 2개 실패, (b) 실패 이벤트 뒤 구간 제외 삭제 → 같은 2개 실패, (c) R의 TOKEN_MISMATCH 제외 삭제 → R 불일치 시험 실패, (d) <code>event_baseline</code>이 leave-one-quiet-out를 안 하면 → sham sd 시험 실패(그 시험은 꺼진 판과 켜진 판의 sd를 비교: 0.0275 대 0.0172). 합성 자료의 정지를 이동된 시간축으로 맞추고(앞 정지가 뒤 토큰을 밀므로) 청크 격자 위에 놓이지 않게 했다(기존 시험 값 불변). 프로브 재적용: <code>probe2_analyze.py</code>를 <code>raw/a31nv1, raw/a31nv2</code>에 다시 돌려 <code>analysis2_a31nv1/2.json</code>과 <b>전부 같음</b>(차이 0), 실제 로그 fixture 시험 통과. 아래는 v5 문단이다: CPU 시험 4개 파일 합계 <b>107개</b> 통과(v5: v4의 103개에 규격 +3(a31 step 모형·합류 창이 프로브 2 관측 창을 덮음·부팅 시간) + 분석기 +1(a31 NVLink 실제 로그 fixture <code>test_a31_nvlink_burst_probe2</code>: metric_sum 5/5 출처, 비 0.075, 엔진 지표 그대로의 비 0.34); 규격의 시간 예산 시험은 새 값(110.3 / 144)으로 교체. v4: v3의 97개에 분석기 +6 — <code>RoundingBlocksLabelTest</code> 4(막음 규칙: 가로지르면 UNRESOLVED·아니면 점추정 라벨·구간 미상은 막음·정확한 출처는 안 막음·셀 없음이 먼저·<code>analyze</code> 배선) + <code>ReadTogetherTest</code> 2(함께 읽는 값이 라벨을 안 움직임). 변이: <code>s_label</code>이 막음 인자를 무시하도록 되돌리면 <code>test_crossing_interval_blocks_...</code>와 <code>test_analyze_wires_...</code>가 실패함을 확인했다. v3 시 97개 = v2 75개; v3 순증 22 = 분석기 +19, 규격 +3. 분석기 +19: 보내는 쪽 요약 재작성 +3(라벨 입력 변이 1 포함), 결합·확인 지연·반올림 구간 포함·배치 구성·로그 사실 5, 반올림 구간 2, <b>실제 프로브 로그 발췌 fixture</b> 3(<code>tests/fixtures/xfer_load_probe/{nv1,a31tcp_rev1}</code>: 4k·16 묶음과 n=1 묶음의 실제 prefill·decode 줄과 묶음 레코드를 새 분석 코드가 읽음), UNRESOLVED 규칙 3, 식 대조 3; 규격 +3: v3 기대값, 식 예측, 시간 예산 고정). 변이: (a) 라벨 입력이 옛 정의(엔진 지표 지연 ÷ …)를 읽으면 <code>test_label_mutation_engine_metric_poison_does_not_move_the_label</code>이 실패한다(독약 값: 엔진 지연 0.9 s인데 X는 0.05 s). (b) 받는 쪽 라벨이 창 평균 증가율을 읽으면 <code>test_r_label_ignores_window_increase</code>가 실패한다(v2와 같음). (c) 워밍업·shape-warm 레코드를 섞으면 S·R 출력이 달라지는 변이 시험은 그대로 통과한다. <code>check_citation_stops</code> 0 위반. 봉인은 사용자 확정(§4 reps·K 선택) 후 <code>xl_digest.py make</code>. 제출은 <code>launch.sh</code> dry-run → 사용자 승인 → <code>--submit</code>(이 초안 단계에서 제출하지 않았다). dry-run은 v5 하네스 커밋으로 다시 찍어 <code>DRYRUN_launch_rev1_v5_2026-11-22.txt</code>에 기록했다(cap 144분; 제출 없음).</p>
+<p><b>v7 되돌린 변이(손으로 되돌려 시험을 돌린 결과; 2026-11-23).</b> (a) <code>tok_view</code>의 <code>p16</code>을 앞 16토큰 해시 대신 전체 해시로 되돌림 → 분석기 시험 75개 중 3개 실패: <code>test_R_late_only_difference_is_not_excluded_and_reports_the_first_differing_index</code>, <code>test_judging_cell_R_label_input_counts_first16_differences_only</code>, <code>test_token_15_vs_16_boundary</code>(뒤쪽만 갈린 요청이 제외되고 판정 셀 입력이 셈). (b) <code>p16</code>을 상수로 만듦(아무것도 막지 않음) → 6개 실패(R·S 불일치 제외 시험, 앞 16 위치 보고 시험, 판정 셀 배선 시험, 경계 시험). (c) 러너의 <code>out_ids</code> 기록 삭제 → <code>test_dual_send_records_the_ids_and_the_first_16_hash</code> 오류(러너 시험 22개 중 1개). 되돌린 뒤 4개 파일 전부 통과로 복구했다.</p>
+
+<h2>8. 한계·해석 — 도착 정지(기술값, 라벨 없음)</h2>
+<p>긴 요청이 서버에 도착하는 순간 그 서버의 모든 스트림이 길이에 비례해 멈췄다 따라잡는 현상(32k 약 50–60 ms, 4k 한 step 이내)의 <b>원인은 요청 접수 경로</b>다(<code>probe_2026-11-22/NOTE_arrival_stall_2026-11-22.html</code>, 참고값): HTTP·tokenizer manager 프로세스의 이벤트 루프가 FastAPI의 본문 검증(<code>ModelField.validate</code> → pydantic, <code>GenerateReqInput.input_ids</code>의 <code>Union[List[List[int]], List[int]]</code>)과 JSON 디코드로 약 1.1–1.3 ms/1k 토큰씩 막힌다(루프 지연의 96.5%가 이 두 함수, 범위 90–100%, n=12). 컨텍스트 초과로 <b>거부되는</b> 요청도 같고(스케줄러·GPU·전달과 무관), 통합 서버·prefill 서버에서도 재현된다. 토큰 손실 ≈ 0, 밀린 토큰이 따라잡는다.</p>
+<ul>
+<li><b>해석 규칙</b>: 이 정지는 KV 전달·분리 모드·decode 동작의 성질이 아니라 SGLang HTTP 접수의 성질이다. 이 Job의 결과에서 “긴 요청이 decode를 방해한다”의 근거로 쓰지 않는다. 받는 쪽 라벨(전달 창 안의 손실)은 이 정지와 시간적으로 겹치지 않는다(전달 창은 prefill 뒤다: <b>정정 v6(감사 m6)</b> Nano는 4k ≥ 0.45 s, 32k ≥ 3.9 s이나 <b>a31은 4k prefill이 약 0.22 s(P1 220 ms), 32k 약 3.1 s</b>이므로 “4k ≥ 0.45 s”가 맞지 않는다(도착 창 [t−50 ms, t+300 ms] 끝은 a31 4k에서 전달 창 시작과 겹칠 수 있다). 그러므로 <b>a31 4k 도착 기술값(<code>arrival_*</code>)에는 전달 손실이 섞일 수 있다</b>(공시; 라벨 입력 아님)).</li>
+<li><b>회피 설정</b>: 공개 서버 설정으로 없애는 방법을 찾지 못했다. <code>--tokenizer-worker-num 2</code>는 같은 worker의 스트림만 멈추게 한다(8개 중 1–7개). text 입력은 서버 쪽 토크나이저 호출이 루프를 막아 32k에서 3–4배 더 길다. 이 Job은 서버 인자를 바꾸지 않는다(rev0 §2 그대로).</li>
+<li><b>보내는 쪽 16건 동시 접수에 대한 주의</b>: 4k 요청 하나도 접수에 ≈ 5–10 ms 루프를 점유하므로(프로브 4k 셀 핸들러 진입 중앙 7.7 ms), 16건이 한꺼번에 들어오면 각 서버의 접수가 ≈ 0.1 s에 걸쳐 직렬화될 수 있다. 이것이 요청별 <code>start</code>·bootstrap 시각, 따라서 전달(대기 포함)·prefill 시간 분모에 들어오는지는 <b>측정하지 않았다</b>(§5 미해결). 4k·16 판정 셀의 비는 서버 로그 시각에서 온다. v3 정의의 분자는 전달 큐 투입 이후의 구간이고 분모는 n=1 묶음이라 접수 직렬화(forward 진입 이전 시각)가 분자·분모에 직접 들어오지 않는다. 다만 접수 지연이 전달 큐 투입 간격(= 큐 대기)을 바꿀 수 있는 효과는 측정하지 않았다.</li>
+<li>도착 정지는 기술값(<code>arrival_max_gap_ms</code>, <code>arrival_token_loss_ms</code>)으로 계속 기록한다. 라벨 입력이 아니다.</li></ul>
+
+<h2>9. 합류 뒤 지속 비용 — 식 대조 (Q7, 라벨 아님)</h2>
+<p><b>양.</b> 긴 요청 하나가 decode batch에 합류해 있는 동안 배경 스트림이 내는 step 증가(<code>join_extra_ms</code> = 합류 창 step − 그 창의 드리프트 보정 기준 step, ms; 상대값 <code>join</code>은 기존). 같은 부팅·같은 b에서 <b>(32k 합류 창 증가) − (4k 합류 창 증가)</b>를 모델별로 낸다(<code>JOIN_CHECK</code>: 부팅별 차의 평균, 각 부팅 안 두 길이의 이벤트를 따로 재표집하는 군집 부트스트랩 95%; 두 길이가 모두 있는 부팅만). 배치 크기 +1의 cuda-graph 패딩과 상태 항 2s는 같은 b의 두 길이에서 상쇄된다.</p>
+<p><b>등록 예측(식).</b> 요청 하나가 합류할 때 step당 추가 HBM 트래픽 = <b>(2s + k·c) ÷ BW</b>(<code>reports/cost_model/ANALYTIC_COST_FORMULAS.md</code>, <code>analytic-v1 (2026-10-22)</code>; 2s = 상태 read+write, k·c = 컨텍스트 c 토큰의 KV read, BW = A100 SXM 2.039 TB/s 피크). 계산은 <code>xl_spec.join_extra_ms_pred</code> → <code>analytic_terms</code>(s = 143,548,416 B(Nano)·0(a31), k = 16,384 B/토큰(Nano)·126,976 B/토큰(a31)). c = 길이(합류 중 128 토큰 증가 ≤ 0.4%는 무시). 피크 대역폭 기준이라 <b>시간의 하한</b>이고, 실제 달성 대역폭이 낮으면 측정이 예측보다 큰 쪽이 정상이다. <b>예측은 프로브 값을 보고 맞춘 것이 아니다</b>: 식은 2026-10-22 고정본이고 조정한 매개변수가 없다(BW는 정본 문서 표의 값). 아래 프로브 대조는 예측을 쓴 뒤에 나란히 놓은 것이다.</p>
+<table>
+<tr><th class="l">모델</th><th>예측 4k [ms]</th><th>예측 32k [ms]</th><th><b>예측 차 32k−4k [ms]</b></th><th>모형 step b=8 / 16 [ms]</th><th>예측 차 ÷ step b=8 / 16</th></tr>
+<tr><td class="l">Nano</td><td>0.174</td><td>0.404</td><td><b>0.230</b></td><td>14.18 / 16.26</td><td>1.62% / 1.42%</td></tr>
+<tr><td class="l">a31</td><td>0.255</td><td>2.041</td><td><b>1.786</b></td><td>9.84 / 13.99 [b=16 외삽]</td><td>18.1% / 12.8%</td></tr>
+</table>
+<p>step은 <code>xl_spec.step_s</code>(프로브 decode 로그 중앙값 보간)이고 측정의 기준 step은 이벤트마다 실측 드리프트 보정 기준이다. 길이별 절대 값(예측 4k·32k, 측정 4k·32k)은 패딩(b→b+1)과 2s가 섞여 있어 기술값이고, 식 대조의 본 항목은 <b>차</b>이다.</p>
+<p><b>잔차 표(출력 형식).</b> 모델 · 경로 · b마다: 측정 차(ms, 점·95%), 측정 차(상대), 예측 차(ms), <b>잔차 = 측정 − 예측</b>(점·구간 양끝), 길이별 측정(ms·%). 접는 기준과 무관하고 라벨 입력이 아니다. 구간은 사건 재표집(부팅 1회로는 부팅 간 변동 포함 안 됨; 본 Job은 부팅 2회).</p>
+<p><b>프로브 참고값(참고값·측정 아님·인용 불가; <code>probe_2026-11-22/analysis_newdef.json</code>; 부팅 1회, 사건 4–6건)</b></p>
+<table>
+<tr><th class="l">부팅</th><th>b</th><th>측정 4k [ms (%)]</th><th>측정 32k [ms (%)]</th><th>측정 차 [ms] (사건 95%)</th><th>측정 차(상대)</th><th>예측 차 [ms (%)]</th><th>잔차 [ms]</th><th>측정 ÷ 예측</th></tr>
+<tr><td class="l">nv1 (Nano·NVLink)</td><td>8</td><td>0.60 (4.2%)</td><td>0.92 (6.5%)</td><td>0.33 [0.32, 0.33]</td><td>2.3%</td><td>0.230 (1.6%)</td><td>+0.09</td><td>1.41</td></tr>
+<tr><td class="l">nv1</td><td>16</td><td>1.29 (7.9%)</td><td>1.91 (11.8%)</td><td>0.62 [0.56, 0.68]</td><td>3.9%</td><td>0.230 (1.4%)</td><td>+0.39</td><td>2.70</td></tr>
+<tr><td class="l">tcp1 (Nano·TCP)</td><td>8</td><td>0.58 (4.1%)</td><td>0.91 (6.4%)</td><td>0.33 [0.32, 0.34]</td><td>2.3%</td><td>0.230 (1.6%)</td><td>+0.10</td><td>1.43</td></tr>
+<tr><td class="l">tcp1</td><td>16</td><td>1.32 (8.1%)</td><td>1.91 (11.8%)</td><td>0.59 [0.53, 0.66]</td><td>3.7%</td><td>0.230 (1.4%)</td><td>+0.36</td><td>2.58</td></tr>
+<tr><td class="l">a31tcp (rev0 쉬는 시간)</td><td>8</td><td>0.35 (3.7%)</td><td>2.55 (25.1%)</td><td>2.19 [2.05, 2.38]</td><td>21.4%</td><td>1.786 (18.1%)</td><td>+0.41</td><td>1.23</td></tr>
+<tr><td class="l">a31tcp_rev1</td><td>8</td><td>0.42 (4.3%)</td><td>2.63 (24.7%)</td><td>2.20 [2.11, 2.29]</td><td>20.4%</td><td>1.786 (18.1%)</td><td>+0.42</td><td>1.23</td></tr>
+</table>
+<p>프로브 대조의 읽는 법(해석 아님): 차의 부호·크기 등급이 식과 같은 방향이다(Nano 0.2–0.6 ms, a31 2 ms). 측정이 예측 이상인 것은 피크 대역폭 하한과 일관되나, b=16에서 Nano 측정 ÷ 예측이 2.6–2.7로 b=8(1.4)보다 크다는 점은 이 프로브만으로 원인을 구분할 수 없다(사건 4–6건, 부팅 1회). 프로브는 a31 b=16과 a31 NVLink를 포함하지 않는다(§10). 이 Job의 값만이 Q7의 답이다.</p>
+
+<h2>10. 미확인 셀과 UNRESOLVED 규칙</h2>
+<p><b>프로브로 확인되지 않은 셀(미확인) — v5 갱신</b>: v4의 (a) a31 · NVLink 전체 (b) a31 b=16 (c) a31 TCP·b=16, a31 NVLink·32k의 sham sd와 MDE 중 <b>(a)와 (b)는 프로브 2(a31 NVLink, 부팅 2회)로 해소</b>됐다(§3, §4, §11: 전달 시간·sham·보내는 쪽 비·step). <b>남은 미확인</b>: (c) a31 <b>TCP</b> b=16의 sham sd·MDE(프로브는 TCP b=8만) (d) <b>Nano의 합류 창 여유 1.25배</b>(v5 구조 변경이나 Nano 프로브 2는 하지 않았다; 프로브 1의 Nano 값은 rev0 쉬는 간격에서 얻은 것이다) (e) Nano NVLink 4k·16의 <code>metric_sum</code> 출처가 Job에서도 잡히는가(프로브 2는 a31에서만 5/5 확인; 프로브 1 nv1은 1묶음에서 metric_sum 확인).</p>
+<p><b>그 셀에서 일어날 일(규칙, v2와 같음)</b>: 받는 쪽 라벨은 두 모델 모두 sham 창 ≥ 5개이고 sham 기반 최소 검출 비율 ≤ 10%여야 하며, 아니면 <b>UNRESOLVED</b>(접지 않음)다. 보내는 쪽에는 sham이 없다: 묶음 평균 X̄의 원천이 <code>metric_sum</code>이 아니면(<code>log_rounded</code>) 반올림 구간이 보고되고, <b>(v4) 그 구간이 0.2 또는 0.5를 가로지르면 그 모델·경로의 라벨은 UNRESOLVED다</b>(§4 막음 규칙). 셀이 아예 없으면 NOT_ADJUDICATED. <b>시험으로 확인함</b>(<code>UnresolvedRuleTest</code> 3개): (1) a31 셀에 sham 4개 → sd 없음 → UNRESOLVED, 5개 → sd 있음 → 판정 가능 (2) a31 NVLink 길이(전달 42 ms)에서 sham sd가 커서 MDE &gt; 10%면 UNRESOLVED, sd가 작으면 풀림 (3) a31 셀이 분석에 없으면 R·S 라벨 모두 NOT_ADJUDICATED_missing_cell. a31 NVLink 프로브(v2 §4 끝의 선택지)는 사용자 승인으로 실행됐다(프로브 2).</p>
+
+
+<h2>11. 프로브 2 — a31 · NVLink(2회 부팅)로 본 판정 가능성 (<b>참고값 · 측정 아님 · 인용 불가</b>)</h2>
+<p>Workspace <code>pdmux-disagg</code>(A100 ×2, 호스트 <code>main-wsp-0wi0wa3c075o-0</code>, GPU UUID 프로브 1과 같음, 드라이버 580.178.04, SM 1410 MHz·throttle 플래그 0 — 부팅 시작·끝 스냅샷). Job 아님, 대조 arm·봉인·사전등록 없음. 하네스(v4)의 <code>xl_runner._run_step / _run_R_phase / Bg / run_burst</code>와 <code>xl_analyze.r_boot / r_cell_summary / s_summaries</code>를 그대로 쓰고 구동 스크립트(<code>probe2_driver.py</code>)와 요약 스크립트(<code>probe2_analyze.py</code>)만 새로 썼다. 부팅 1 = v4 코드(K=6, 정상 상태 60 s), 부팅 2 = v5 수리 뒤(K=5, 정상 상태 45 s). a31 dummy 변형·NVLink·cudagraph ON·disagg 기본 서버 인자(<code>xl_spec.server_argv</code>). 원자료·요약 json은 <code>probe_2026-11-22/{raw/a31nv1, raw/a31nv2, analysis2_a31nv1.json, analysis2_a31nv2.json, analysis2_a31_pooled_2boots.json}</code>.</p>
+<table>
+<tr><th>#</th><th class="l">질문</th><th class="l">답 (참고값)</th><th>판정 가능?</th></tr>
+<tr><td>1</td><td class="l">평소 토큰 간격의 흔들림이 검출 조건(<code>mde_loss_fraction</code> ≤ 0.10, 사건 n=10)을 허용하는가</td><td class="l">허용한다. 단 <b>드리프트 보정이 필수</b>다(아래).</td><td><b>가능</b></td></tr>
+<tr><td>2</td><td class="l">step 모형·<code>quiet_s</code>·sham 개수가 맞는가</td><td class="l">step 모형은 24% 틀렸고(수리), 합류 sham은 24건 중 2건 부족했다(수리). 수리 뒤 20/20건 충족.</td><td><b>수리 뒤 가능</b></td></tr>
+<tr><td>3</td><td class="l">NVLink 전달 구간의 방해(잃은 시간, 비율)</td><td class="l">32k 11%(구간 상한 ≤ 13.3%), 4k 4–5%(상한 ≤ 6.7%). 접는 선 20% 아래.</td><td><b>가능</b></td></tr>
+<tr><td>4</td><td class="l">보내는 쪽 4k·16: 새 정의의 비, 출처, 문턱과의 거리</td><td class="l">비 0.072–0.074, 출처 metric_sum 5/5(두 부팅 모두), 문턱 0.2까지 0.126(0.2는 관측의 2.7배).</td><td><b>가능</b></td></tr>
+</table>
+
+<h3>항목 1 — 평소 토큰 간격의 흔들림 (배경 decode 정상 상태, 전달·긴 요청 없음)</h3>
+<table>
+<tr><th class="l">b</th><th>풀링 step (ms)</th><th>5 s 블록 평균 처음 → 끝 (ms)</th><th>드리프트</th><th>3 step 창 (ms) sd(상대): 원 → 직선 보정 뒤</th><th>합류 길이 창 sd: 원 → 보정 뒤</th><th>보정 뒤 단일 3 step 창 최대 이탈</th></tr>
+<tr><td class="l">8</td><td>10.26 (36 s)</td><td>9.35 → 11.11</td><td>+18.8%/36 s (5.8%/1000 토큰)</td><td>30.8 ms: 6.0–6.1% → <b>1.0–1.2%</b></td><td>1.58 s: 5.9% → 0.12–0.13%</td><td>6–12%</td></tr>
+<tr><td class="l">16</td><td>11.93 (41 s)</td><td>10.09 → 13.78</td><td>+36.6%/41 s (10.6%/1000 토큰)</td><td>35.8 ms: 10.5% → <b>1.4%</b></td><td>1.98 s: 10.1% → 0.04%</td><td>8–16%</td></tr>
+</table>
+<p>보정 = 이벤트와 같은 방식(<code>quiet_fit</code>: step = a + c·N, N = 스트림 평균 누적 토큰). 두 부팅이 0.1%p 안에서 같다(프롬프트·순서가 같아 독립 표본이 아님). a31의 드리프트는 Nano(+1.6–2.5%/45 s, 프로브 1)의 10배 이상이고 <b>원 sd(6–10%)의 대부분이 드리프트</b>다. 이벤트 분석에서 실제 쓰는 spread는 <b>leave-one-quiet-out 뒤 sham 창</b>의 값이다(§3 표: 0.16–0.38 ms). <b>검출 조건</b>(<code>mde_loss_fraction</code> ≤ 0.10, n=10 환산): 판정 셀 32k·b=16 = 0.9% / 1.4%(부팅별 n=6 / 5), 11건 합 0.7%; 4k·b=16 = 3.1% / 3.6%, 합 2.1%; b=8도 같은 대역. 충족, 여유 4.5–14배. 드리프트 보정 없이 상수 baseline이면 b=16 3 step 창 sd 10.5% × 36 ms ≈ 3.8 ms가 되어 4k 셀 MDE가 전달 시간(9 ms)의 약 20%로 올라 미달이다(산술; 그 경로는 분석기에 없다) — 즉 <b>quiet_fit가 이 셀의 검출력을 지탱한다</b>. 드물게 한 3 step 창이 6–16% 이탈(보정 뒤)하는 것은 sham 평균에 들어간다.</p>
+
+<h3>항목 2 — 실제 decode step 시간, <code>quiet_s</code>, sham 개수</h3>
+<table>
+<tr><th class="l">decode 로그 step (ms, 중앙) — 부팅 1 / 2</th><th>b=8</th><th>b=9 (graph 12)</th><th>b=16</th><th>b=17 (graph 24)</th></tr>
+<tr><td class="l">관측 (n = 343 / 315, 40 / 35, 360 / 307, 42 / 33 줄)</td><td>9.91 / 10.00</td><td>11.20 / 11.34</td><td><b>11.30 / 11.48</b></td><td><b>13.15 / 13.65</b></td></tr>
+<tr><td class="l">v4 모형 (5.7 + 0.518 g)</td><td>9.84</td><td>11.92</td><td><b>13.99 (외삽)</b></td><td>18.1</td></tr>
+<tr><td class="l">v5 모형 (8.53 + 0.1906 g)</td><td>10.05</td><td>10.82</td><td>11.58</td><td>13.10</td></tr>
+</table>
+<p>v4 모형은 b=16·17에서 22–38% 높았다(이전 프로브는 b=8·9만 있어 b=16은 외삽이었다). 위 step은 문맥이 쌓이는 중의 혼합값이다(항목 1의 드리프트). <b>sham 개수</b>(이벤트당 규칙 = 전달 창 2개 + 합류 창 2개; 이벤트 = 4k·32k × b=8·16, 부팅당 5–6건씩):</p>
+<table>
+<tr><th class="l">부팅</th><th>이벤트</th><th>전달 sham 2개</th><th>합류 sham 2개</th><th>부족한 곳</th></tr>
+<tr><td class="l">1 (v4 <code>quiet_s</code>)</td><td>24</td><td>24 / 24</td><td>22 / 24</td><td>b=8·32k 2건이 합류 sham 1개 (합류 창 1.57–1.73 s &gt; 모형 1.53 s)</td></tr>
+<tr><td class="l">2 (v5 <code>quiet_s</code>)</td><td>20</td><td>20 / 20</td><td>20 / 20</td><td>없음</td></tr>
+</table>
+<p>v5 쉬는 구간(a31 NVLink): 4.4 / 5.2 / 5.0 / 5.7 s(4k b8 / 4k b16 / 32k b8 / 32k b16). 분석 입력 이벤트 수: 4k·32k 각각 b=8·16에서 6건(부팅 1), 5건(부팅 2) — 요청한 5건 이상. 소요(부팅 2, K=5): R b=8 109 s, b=16 127 s(모형 116 / 132 s).</p>
+
+<h3>항목 3 — NVLink 전달 구간의 방해 (a31, 2부팅 11건 합; 하네스 <code>r_cell_summary</code>, 점·95% 군집 부트스트랩)</h3>
+<table>
+<tr><th class="l">셀</th><th>전달 시간(ms) 범위</th><th>잃은 decode 시간(ms)</th><th>전달 대비 잃은 비율</th><th>(접는 선 20%까지)</th><th>합류 뒤 step 증가(ms, 점)</th></tr>
+<tr><td class="l">4k · b=8</td><td>8.1–10.5</td><td>0.46</td><td>5.2% (3.7–6.7%)</td><td>13.3%p 이상</td><td>0.45</td></tr>
+<tr><td class="l">4k · b=16</td><td>8.1–10.5</td><td>0.35</td><td>3.8% (1.7–5.9%)</td><td>14.1%p 이상</td><td>0.94</td></tr>
+<tr><td class="l">32k · b=8</td><td>23.2–27.6</td><td>2.98</td><td>11.9% (11.1–12.9%)</td><td>7.1%p 이상</td><td>2.61</td></tr>
+<tr><td class="l"><b>32k · b=16 (판정 셀)</b></td><td>23.6–27.7</td><td>2.74</td><td><b>10.9% (10.1–11.7%)</b></td><td>8.3%p 이상</td><td>4.85</td></tr>
+</table>
+<p>부팅별 점추정(첫째 / 둘째): 4k b8 6.1 / 4.3%, 4k b16 3.8 / 3.8%, 32k b8 12.1 / 11.6%, 32k b16 10.7 / 11.2%. 이 값은 <b>접는 규칙의 입력 그대로</b>(<code>transfer_loss_fraction</code>)이지만 Nano 쪽이 없고 두 부팅이 같은 프롬프트라 라벨이 아니다. 전달 시간 중앙: 부팅 1 / 2 = 4k b8 8.5 / 9.8, 32k b16 24.8 / 25.7 ms — xt_spec 모형(4k 10.6, 32k 42.4 ms)보다 짧다(<code>xt_spec</code>은 봉인된 xfer_time과 공유라 바꾸지 않았다; <code>quiet_s</code>의 전달 창에는 보수적).</p>
+
+<h3>항목 4 — 보내는 쪽 4k·동시 16건 (새 정의: X̄ = 지표 합 − 확인 지연, 분모 = 같은 부팅 동시 1건 prefill)</h3>
+<table>
+<tr><th class="l">부팅</th><th>X̄ [ms] (묶음별)</th><th>P1 [ms]</th><th><b>비</b> (묶음별)</th><th>출처</th><th>엔진 지표 그대로의 비(병기)</th><th>prefill 배치 구성</th></tr>
+<tr><td class="l">1</td><td>16.3 (16.6 16.6 15.9 16.0 16.4)</td><td>220.4</td><td><b>0.074</b> (0.0752 0.0752 0.0722 0.0728 0.0744)</td><td>metric_sum 5/5</td><td>0.337</td><td>[1,4,4,4,3] × 5</td></tr>
+<tr><td class="l">2</td><td>15.8 (15.0 16.3 16.2 15.8 15.5)</td><td>219.1</td><td><b>0.072</b> (0.0685 0.0746 0.0738 0.0720 0.0706)</td><td>metric_sum 5/5</td><td>0.342</td><td>[1,4,4,4,3] × 3, [1,1,4,4,4,2], [1,3,4,4,4]</td></tr>
+</table>
+<ul>
+<li><b>출처</b>: 두 부팅 모두 80건 전부 결합, 지표 count = n → <code>metric_sum</code> 5/5, <code>rounding_blocks_label</code> 거짓(반올림 대체 없음). n=1(4k·1건): X̄ 9.5 / 8.6 ms, 비 0.043 / 0.039, P 중앙 −0.2 ms.</li>
+<li><b>확인 지연 P</b>(prefill poll 완료 − decode가 Success를 본 시각, 80건): 중앙 0.576 / 0.577 s, p90 0.80 / 0.81 s, 최대 0.82 s, 최소 −9 ms; <b>같은 회차 poll을 놓친 비율(P &gt; 20 ms) 47/80(58.8%) / 49/80(61.3%)</b>; −40 ms 미만(두 로그 불일치) 0건. 엔진 지표를 그대로 쓰면 비가 0.34로 0.2 선 <b>위</b>다 — v3의 정의 교체가 없으면 이 셀은 “접지 않음”으로 읽혔을 것이다(참고값).</li>
+<li><b>decode 확인 한 step 편향</b>: D<sub>i</sub>는 decode poll 시각이라 X가 0–1 step 높게 잡힌다. 비는 위로만 편향된다: 최대 step ÷ P1 = 11.5 ms ÷ 220 ms = 0.052(b=16 관측 step). 따라서 편향을 감안한 진짜 비의 범위는 [0.02, 0.074]이고 <b>문턱 0.2까지 최소 0.126(관측의 2.7배, 편향 폭 0.052의 2.4배)</b>이다. 한계: n=1 묶음은 decode 서버가 놀고 있어 X̄가 R 이벤트 전달(8.5–9.8 ms)과 같고(편향 ≈ 0), n=16 묶음은 편향이 있을 수 있으나 위 상한 안이다.</li>
+<li>모형(<code>s_expect_x</code>)은 0.120(+1 step 0.173 [v5 step], v4 0.184)로 선 가까이라고 했으나 관측은 0.072–0.074 — 모형의 NVLink 전달 시간(4k 10.6 ms)이 관측(8.5–9.8)보다 길고 FIFO 대기 모형이 어긋나 X̄(모형 26.5 ms)가 관측 16 ms의 1.7배였다.</li>
+<li><b>32k·동시 8건</b>(참고 셀): pool에 <b>들어간다</b>(8 × (32768 + 512) = 266k ≤ 0.85 × 365k, 2회씩 두 부팅 모두 VOID 0). X̄ 27.1 / 27.5 ms, P1 2.94 / 2.95 s, 비 0.0092 / 0.0093, metric_sum 2/2, 배치 [1,…,1] × 8, P 중앙 2.94 s(= 32k forward 하나), 놓친 비율 12/16, 13/16, 엔진 지표 그대로 0.43 / 0.45.</li>
+</ul>
+<p><b>판정 가능성</b>: a31 NVLink 보내는 쪽은 문턱에서 먼 값이라 편향·반올림이 라벨을 못 바꾼다. 다만 라벨은 두 모델 모두를 요구하므로 Nano 쪽(모형 0.024, 프로브 1 nv1 0.016)이 Job에서 같은 출처(<code>metric_sum</code>)로 잡혀야 한다(§10 (e)).</p>
+
+<h3>범위 밖 관찰 (추적하지 않음, 본 Job으로)</h3>
+<ul>
+<li>도착 정지: 긴 요청이 decode 서버에 도착할 때 배경 스트림의 최장 침묵 중앙값이 32k 46–72 ms, 4k 11–28 ms(a31 NVLink; §8과 같은 현상).</li>
+<li>합류 뒤 지속 비용 식 대조(§9): 32k − 4k step 증가 차 측정 2.16 ms(b=8) / 3.9 ms(b=16) 대 식 1.79 ms; 잔차 +0.37 / +2.1 ms(부팅 1, 한 부팅이라 구간 폭 큼).</li>
+<li>부팅 준비 시간 105 s(첫 부팅) → 67 s(둘째; 같은 Workspace의 전역 캐시): Job에서 부팅마다 느린 쪽이 나올 수 있다(v5-3).</li>
+<li>두 부팅이 같은 노드·같은 프롬프트라 서로 독립 표본이 아니다: 재현성 점검일 뿐 분산 추정이 아니다.</li>
+</ul>
+
+<h2>12. 사용자 결정 칸</h2>
+<div class="prop"><b>(1) 문턱 근접 항목: 해당 없음.</b> 보내는 쪽 a31 NVLink 비 0.072–0.074(문턱 0.2, 편향 포함 구간 [0.02, 0.074])와 받는 쪽 손실 비율 구간 상한 ≤ 13.3%(문턱 20%) 모두 선을 가로지르지 않는다. 라벨 규칙·문턱은 바꾸지 않았다. <b>편향 범위는 공시한다</b>: 최대 step ÷ P1(Nano 모형 0.036, a31 0.052)을 결과 보고에 적는다(선택지 (B); 라벨 규칙에 넣는 선택지 (A)는 택하지 않는다).<br>
+<b>(2) 시간 예산: 러너 110.3분 / 하드 캡 144분</b>(기대 3.68 GPU-시간, 캡 기준 4.80; v7은 요청·대기·부팅을 추가하지 않아 불변, <code>xl_runner.py plan</code>으로 다시 확인).<br>
+<b>(3) Nano 추가 프로브는 아래 §16의 검증 프로브로 대체한다</b>(Nano NVLink 1부팅 + Nano TCP 1부팅; 출력 대조와 Nano 쉬는 구간의 sham 수를 함께 본다). <b>사용자 승인 대기</b> — 승인 전에는 실행하지 않고 봉인하지 않는다.</div>
+
+<h2>13. 하네스 감사(2026-11-23, claims-auditor 1회)의 판정과 처리</h2>
+<p>판정 = <b>수리 후 제출</b>(BLOCKER 1, MAJOR 5, MINOR 8). 같은 대상에 대한 감사는 최대 2회라 이 처리 뒤 사용자 결정으로 넘어간다. “처리” 열의 코드 위치는 <code>xl_analyze.py</code>(별도 표기 없으면). 런타임(러너가 서버에 보내는 것·순서·시간)은 m2를 빼고 바꾸지 않았다. 시간 예산 불변(§6).</p>
+<table>
+<tr><th>#</th><th class="l">발견</th><th>등급</th><th class="l">처리</th></tr>
+<tr><td>B1</td><td class="l">Nano 출력 해시 일치 검사가 이 Job에서 빠짐(<code>xt_analyze.py:167-170</code>에는 있음; <code>xl_runner.py:168</code>은 <code>out_sha</code>를 기록만).</td><td>BLOCKER</td><td class="l"><b>수리</b>: <code>token_cross_check</code>(§4 v6 보강 1; <b>v7에서 R 대조를 앞 16토큰으로 바꿨다</b>: 변경 기록 v7-1·v7-2). 불일치 요청 제외 + 건수 보고 + 판정 셀 불일치 시 해당 라벨 UNRESOLVED. S는 16토큰 전부, R은 러너가 남기는 토큰 id의 앞 16개(v6은 128토큰 전체 해시였다). 배경 요청은 대조 대상 아님. 시험 7개(v6) + 8개(v7)(되돌린 변이: R 제외 삭제 → 실패; 앞 16 대신 전체 해시로 되돌리면 뒤쪽만 갈린 요청 시험 3개 실패, §7).</td></tr>
+<tr><td>M1</td><td class="l">받는 쪽 전달 창이 3 step 패딩으로 t_c 뒤로 넘어가 합류 첫 step과 겹침(<code>:189-194, 470</code>).</td><td>MAJOR</td><td class="l"><b>수리(감사 권고 (a))</b>: 라벨 입력 그대로, 끝을 t_c에 고정한 변형의 손실 비율·구간과 <code>window_past_tc_ms</code> 병기(sham은 같은 창). “라벨 값은 전달 창과 합류 첫 step을 가르지 못한다”를 §4·§14 C1에 적었다. 프로브 재계산: a31 0.109 → 0.097(감사), 본 재적용 0.107 / 0.112 → 0.096 / 0.098; Nano 0.005 → 0.038. ★<b>“위로만 부풀 수 있다”는 Nano에서 반대 방향이다</b>(고정 값이 더 큼: 패딩이 정상 구간을 담아 희석) — 방향 일반화 문장은 쓰지 않았다. 시험 4개.</td></tr>
+<tr><td>M2</td><td class="l">(v8 표지: S 판정 철회) 보내는 쪽 TCP 값은 구조적 하한이 정함(Nano 4k 동시 1건 비 약 0.36 &gt; 0.2).</td><td>MAJOR</td><td class="l"><b>수리(표시)</b>: §4 v6 보강 2 + <code>label_detail[…]["structural_hold"]</code>(<code>s_structural_hold</code>), 측정 이상 표시. §14 C4. 라벨 규칙 불변. 시험 4개.</td></tr>
+<tr><td>M3</td><td class="l">사후 선택의 출처가 변경 기록에 없음(문턱 0.20/0.50이 프로브 1 손실 비율을 본 뒤, 분자 교체가 프로브 1 뒤).</td><td>MAJOR</td><td class="l"><b>공시</b>: 변경 기록 v6 아래 “사후 선택의 출처”와 §14 C2·C3.</td></tr>
+<tr><td>M4</td><td class="l">§14 “말할 수 있는 문장 / 금지 문장”이 옛 정의(엔진 지표 ÷ prefill)·옛 문턱 기준.</td><td>MAJOR</td><td class="l"><b>재작성</b>: §14(아래). 통계량 정의 정정, 금지 문장 4개 추가, C1–C5 수록.</td></tr>
+<tr><td>M5</td><td class="l">변이 시험 부족: (i) 오류·배경 사망 이벤트 필터(<code>:590</code>), (ii) leave-one-quiet-out(<code>:587</code>); 오류 난 이벤트 뒤 구간이 조용한 구간에 섞임.</td><td>MAJOR</td><td class="l"><b>수리</b>: 시험 2종(3개) 추가, <code>event_baseline</code> 분리(시험이 끌 수 있게), 실패 이벤트 뒤 조용한 구간 제외(코드). 되돌린 변이에서 실패 확인(§7).</td></tr>
+<tr><td>m1</td><td class="l"><code>start=</code> 1 ms 단위라 P·창 위치가 요청마다 ±1 ms.</td><td>MINOR</td><td class="l"><b>정정</b>: §4 정의 문단과 <code>xl_analyze.py</code> 주석(<code>confirm_row</code>·<code>parse_decode_stats</code>·<code>rep_x</code>).</td></tr>
+<tr><td>m2</td><td class="l"><code>bg_alive_before</code>가 전송 후에 기록됨(<code>xl_runner.py:294</code>).</td><td>MINOR</td><td class="l"><b>수리</b>: <code>run_event</code>가 전송 전에 읽는다. 시험 1개(스텁이 prefill 서버 요청 수를 호출 시점에 기록). 런타임 변경은 이것 하나뿐이고 요청·순서·시간은 그대로.</td></tr>
+<tr><td>m3</td><td class="l">확인 지연 &lt; −40 ms 건수를 판정 셀에서 표시하지 않음.</td><td>MINOR</td><td class="l"><b>수리(표시)</b>: <code>label_detail["S|경로"][모델]["confirm_delay_negative_below_-40ms"]</code>.</td></tr>
+<tr><td>m4</td><td class="l">부팅별 값이 라벨 옆에 없음.</td><td>MINOR</td><td class="l"><b>수리(표시)</b>: S <code>ratio_by_boot</code>, R <code>loss_fraction_by_boot</code>·<code>loss_fraction_end_at_tc_by_boot</code>.</td></tr>
+<tr><td>m5</td><td class="l">“MDE”를 라벨 검출 한계로 인용할 위험.</td><td>MINOR</td><td class="l"><b>공시</b>: §4 v6 보강 4. 같은 부팅·같은 프롬프트의 기준선 흔들림이며 부팅 간·프롬프트 간 분산이 아니다. 인용 금지.</td></tr>
+<tr><td>m6</td><td class="l">§8 “전달 창은 4k ≥ 0.45 s”가 a31에서 틀림(P1 0.22 s).</td><td>MINOR</td><td class="l"><b>정정</b>: §8. a31 4k 도착 기술값에 전달 손실이 섞일 수 있음을 공시.</td></tr>
+<tr><td>m7</td><td class="l">전달 큐 투입 시각이 <code>send_kv_chunk</code> 호출 <b>뒤</b>에 찍힘(그 호출이 동기 작업을 포함하는지 미확인).</td><td>MINOR</td><td class="l"><b>공시(한계)</b>: 그 호출에 동기 작업이 있으면 X(= decode 확인 − 큐 투입)는 그만큼 작게 잡히고 비는 아래로 편향된다. 미확인이며 이 Job은 확인하지 않는다. 보내는 쪽 값(v8: 판정 아님)은 이 편향을 포함한 값이다.</td></tr>
+<tr><td>m8</td><td class="l">하드 캡 144분의 여유와 봉인 범위.</td><td>MINOR</td><td class="l"><b>공시</b>: (i) 하드 캡 144분은 <b>DEAD 재부팅 1회 여유뿐</b>이다(러너 110.3분 × 1.3). 그 이상이면 남은 셀은 비고 라벨은 NOT_ADJUDICATED/UNRESOLVED. (ii) <code>HARNESS_DIGEST</code>는 이 PREREG html을 덮지 않는다 — 사전등록 본문은 <b>git 커밋으로만</b> 고정된다(봉인 때 커밋 해시를 기록). (iii) 부팅 하나가 빠지면 남은 부팅 <b>하나로만</b> 평균을 낸다(부팅 간 구간·<code>boot_disagree</code>가 없고, 부팅 간 분산은 보이지 않는다).</td></tr>
+</table>
+
+<h2>14. 말할 수 있는 문장과 금지 문장 (v6 — rev0 §14를 대체; 현재 정의)</h2>
+<p><b>통계량의 현재 정의(문장의 전제).</b> 보내는 쪽 비 = <b>X̄ ÷ P1</b>: X̄ = (decode가 Success를 본 시각 − prefill 전달 큐 투입 시각)의 묶음 평균(decode poll 기준이라 0–1 step 위쪽 편향, 큐 투입 시각은 <code>send_kv_chunk</code> 호출 뒤에 찍힘 [m7]), P1 = 같은 부팅·같은 길이 동시 1건 prefill 중앙값. <b>이 비는 “지연 중 전달의 몫”도 “병목 지표”도 아니다.</b> 4건 배치의 forward는 약 4 × P1이고 전달 큐는 하나(FIFO)라, 링크 사용률이 낮아도 대기 때문에 비가 커진다. 받는 쪽 값 = <b>전달 대비 잃은 decode 시간 비율</b>: 클라이언트 chunk 시각 기준, 드리프트 보정 기준선, 3 step 패딩 창(라벨 입력)과 끝을 t_c에 고정한 변형을 병기.</p>
+<div class="no">
+<p><b>금지</b>(직전 감사의 인용 금지 목록과 rev0 §14를 이어받고 v6에서 늘렸다):</p>
+<ul>
+<li><b>(v8) 보내는 쪽(S)에 대한 “접는다/유지한다/보류한다” 판정 문장.</b> S는 라벨이 없다. “S가 접힌다”, “보내는 쪽 비용은 접을 만하다”, “S|tcp는 보류다” 같은 문장도 금지(구조적 값은 값과 사실로만 서술).</li>
+<li><b>(v8) “동시 요청에서 state 전달이 정확하다”와 “동시 요청에서 state 전달이 깨진다” 둘 다.</b> S 4k·16 앞 16토큰 불일치의 원인은 미규명이고 이 Job에는 통합 모드 대조가 없다. 불일치 건수는 “같은 프롬프트의 출력이 부팅 사이에서 앞 16토큰에서 갈린 요청 수”라는 사실로만 쓴다.</li>
+<li>“부하 시 전달이 X이다” 같은 일반화 — 이 Job은 단일 decode 서버(큐 1개)·두 모델·두 경로·등록한 b·n·길이에서의 값이다. <b>Nano 한 모델의 결과를 hybrid 일반으로 말하는 것</b>, a31 결과를 실제 hybrid 모델의 결과로 쓰는 것(dummy 가중치 변형, attention 31층).</li>
+<li><b>“접음 = 간섭·비용 없음.”</b> 접음은 문턱 아래라는 라벨 규칙의 결과이지 비용이 없다는 문장이 아니다.</li>
+<li><b>“정책 효과.”</b> 이 Job은 전달 시간의 측정이며 어떤 정책의 이득·손실도 재지 않는다.</li>
+<li><b>prefill 쪽 KV 점유 시간(확인 지연 P를 포함한 보내는 쪽 비용)에 대한 문장.</b> 라벨의 분자는 decode 확인 기준이다.</li>
+<li>“받는 쪽 간섭이 없다/있다”를 서버 내부 step 시간에 대한 문장으로 말하는 것(클라이언트 chunk 시각 기준이다).</li>
+<li>UNRESOLVED 셀을 “증가 없음”으로 읽는 것, MDE 없이 “10% 미만”이라 쓰는 것, <b>MDE를 라벨의 검출 한계로 인용하는 것</b>(m5).</li>
+<li>큐 대기를 직접 측정한 값처럼 쓰는 것(추정 대기는 n=1 대비 차이다). 전달 시간과 prefill 시간이 겹치는 정도를 말하는 것.</li>
+<li>“차별점은 노드 간에서만 남는다”, 이 Job의 loopback 값으로 하는 노드 간 망 문장, 실행 중 선점 이전 비용 문장, NVLink 복사 완료까지 시간 문장(직전 금지 목록 그대로).</li>
+</ul>
+<p><b>결과 문서가 그대로 승계하는 인용 금지 문장(C1–C5; 감사 2026-11-23).</b></p>
+<ul>
+<li><b>C1</b> “NVLink 받는 쪽 손실 비율은 전달 창과 긴 요청의 합류 첫 step을 가르지 못한 값이다. ‘전달 자체가 decode를 X% 멈췄다’로 인용하지 않는다.”</li>
+<li><b>C2</b> “받는 쪽 접음은 문턱 0.20에서의 판정이고 이 문턱은 프로브 1 손실 비율을 본 뒤 정해졌다. 0.10이었다면 a31 NVLink는 보류로 예보됐다. R 출력 대조를 앞 16토큰으로 한 규칙(v7)은 프로브 1의 128토큰 불일치 3/24를 본 뒤 정했다. 기존 자료에서는 판정 셀 결과가 128토큰 규칙과 같지만(0건), 프로브 3에서 관측된 R 갈림은 index 16, 곧 경계 바로 다음 토큰이었다.”</li>
+<li><b>C3′</b> “보내는 쪽 비 X̄ ÷ P1은 decode 확인 기준 분자(프로브 뒤 채택)의 값이다. 엔진 지표 그대로면 값이 다르다(a31 NVLink 4k·16: 0.07 대 0.34, 프로브 참고). 판정이 아니며 prefill 쪽 KV 점유 시간에 대한 문장이 아니다.”</li>
+<li><b>C4′</b> “TCP 보내는 쪽 Nano 비는 동시 1건 하한(≈0.36)이 정하는 구조적 값이다. a31÷Nano 비는 사후 병기값이라 차별점의 근거가 아니다.”</li>
+<li><b>C5</b> “같은 노드·단일 decode 세션(큐 1개)·22-CPU cgroup·eager prefill 분모·부팅 2회(구간에 부팅 간 분산 없음)·NVLink 끝점 = Success 통지 범위의 값이다. 접음은 ‘간섭·비용 없음’이 아니며 노드 간·선점 이전·hybrid 일반·정책 효과로 확장하지 않는다. Nano 출력 일치는 부팅 사이 greedy argmax의 일치이지 상태 전달이 정확하다는 증거가 아니다. 무작위 토큰 프롬프트·ignore_eos에서 출력은 상당 부분 프롬프트와 무관한 열로 빠진다(프로브 3: S 33/35, R 4k 10/10, R 32k 0/10). R 판정을 ‘상태 전달이 정확함이 확인된 상태에서’로 서술하지 않는다.”</li>
+</ul></div>
+<p><b>말할 수 있는 문장</b>(결과가 허락하는 범위에서만, 숫자는 분석 보고서에서; 위 금지·C1–C5와 함께):</p>
+<ul>
+<li>“VESSL A100-SXM ×2 한 노드, 공개 SGLang 분리 모드(단일 decode 서버, 전달 큐 1개)에서 (모델, 경로)별 4k·동시 16건 묶음의 X̄ ÷ P1은 …이다(X̄ = decode 확인 − 전달 큐 투입의 묶음 평균, P1 = 같은 부팅 동시 1건 prefill 중앙값; 판정 셀과 참고 셀을 함께).” 이 비는 전달이 지연에서 차지하는 몫이 아니다.</li>
+<li>“decode 서버에 배경 스트림 b개가 있을 때 같은 길이 요청의 지표 전달 시간은 b=0 대비 …배.”</li>
+<li>“클라이언트 chunk 시각 기준으로, 전달 구간(3 step 패딩 창)에서 잃은 decode 시간은 전달 시간의 …(95% 구간 …); 창 끝을 t_c에 고정한 변형은 …; sham 기반 최소 검출은 …였다(또는 UNRESOLVED).” C1이 함께 붙는다.</li>
+<li>“합류 후 토큰 간격은 …(cuda graph 패딩·장문 KV 포함).” “32k − 4k step 증가 차는 …(식 예측 …, 잔차 …).”</li>
+<li><b>(v8) 보내는 쪽(S)에 허용되는 문장은 값과 불일치 건수뿐이다</b>: “보내는 쪽 4k·동시 16건의 X̄ ÷ P1은 (모델, 경로)별 …이다(부팅별 …, 반올림 구간 …); 같은 프롬프트의 출력이 앞 16토큰에서 갈린 요청은 n/N건이었고 처음 갈린 위치는 …였다(부팅 쌍별).” 라벨·판정·원인 문장은 붙이지 않는다.</li>
+<li>“TOKEN_MISMATCH 요청(앞 16토큰 불일치)은 … 건이었고 판정 셀에서 … (없었다 / UNRESOLVED). 뒤쪽만 갈린 요청은 … 건, 처음 갈린 위치는 …(부팅 쌍별).”</li>
+</ul>
+
+
+<h2>15. 사용자 결정 기록</h2>
+<p>아래는 사용자가 정했다고 메인 세션이 전한(또는 이 문서의 변경 기록이 사용자 결정으로 표시한) 항목이다. 날짜가 없는 것은 이 전문을 쓸 때 날짜를 확인하지 못한 것이다(날짜를 추정해 적지 않았다).</p>
+<table>
+<tr><th>#</th><th class="l">결정</th><th class="l">내용</th><th class="l">위치</th></tr>
+<tr><td>U1</td><td class="l">받는 쪽 접는 기준</td><td class="l">기준 = 전달 시간 대비 잃은 decode 시간 비율, 접음 &lt; 20% (두 모델 구간 상한) / 유지 = a31 구간 하한 ≥ 50% 이고 Nano 상한 &lt; 20% / 그 밖 보류. 판정 셀 32k·b=16(2026-11-22 사용자 확정).</td><td class="l">§0 #8, §4</td></tr>
+<tr><td>U2</td><td class="l">보내는 쪽 판정 셀 <b>(v8: 측정 셀로 유지, 판정은 철회 — U8)</b></td><td class="l">4k · 동시 16건(rev0: 32k · 8건), 비 = X̄ ÷ P1, 문턱 0.2 / 0.5. 32k·8건과 Nano 32k·16건은 참고 라벨(2026-11-22 사용자 결정).</td><td class="l">§0 #9, §4</td></tr>
+<tr><td>U3</td><td class="l">반올림 막음 <b>(v8: 라벨이 없어져 막을 대상이 없다; 반올림 구간은 기술값으로 계속 보고 — U8)</b></td><td class="l">판정 셀 묶음 평균이 <code>log_rounded</code> 출처이고 반올림 구간이 0.2 또는 0.5를 가로지르면 그 모델·경로의 라벨은 UNRESOLVED(v4, 2026-11-22 사용자 결정).</td><td class="l">변경 기록 v4-1, §4</td></tr>
+<tr><td>U4</td><td class="l">반복 수 5 <b>(v8: 측정 셀로 유지, 판정은 철회 — U8)</b></td><td class="l">판정 셀(4k·16건) reps 5로 확정(v4, 2026-11-22). 러너 110.3분 / 캡 144분 기준(v5 모형).</td><td class="l">변경 기록 v4-2, §4 reps 표</td></tr>
+<tr><td>U5</td><td class="l">함께 읽는 값 <b>(v8: 라벨 옆이 아니라 값만 병기)</b></td><td class="l">보내는 쪽 라벨 옆에 a31 비 ÷ Nano 비와 두 모델의 X̄(ms)를 병기. 라벨 입력이 아니고 문턱 불변(v4-3; 프로브 참고값을 본 뒤 추가된 보고 항목).</td><td class="l">변경 기록 v4-3, §4</td></tr>
+<tr><td>U6</td><td class="l">S|tcp 구조적 보류 공시 <b>(v8: 라벨이 철회돼 값 옆 표시 <code>structural_hold</code>로만 남음 — U8)</b></td><td class="l">TCP 보내는 쪽 라벨은 Nano 4k 동시 1건 비(약 0.36 &gt; 0.2)가 정하는 구조적 보류이며 측정이 정한 판정이 아니다. 라벨 규칙은 불변, <code>structural_hold</code>·<code>measurement_anomaly</code>로 표시하고 §14 C4에 문장으로 박았다(v6 감사 M2 처리).</td><td class="l">변경 기록 v6-3, §4 v6 보강 2, §14 C4</td></tr>
+<tr><td>U8</td><td class="l">보내는 쪽 기술값 강등 (<b>프로브 3 데이터를 본 뒤</b>, 2026-11-23, “권고대로 진행” = 선택지 가)</td><td class="l">보내는 쪽(S)은 접음/유지/보류 라벨 없이 기술값으로 내리고 봉인한다. 받는 쪽(R) 판정과 얹고 있는 비용의 식 대조는 그대로 둔다. 사유: S|tcp는 구조적 보류만 가능, S|nvlink는 프로브 3회에서 비 0.017/0.07로 사실상 예고, S 4k·16 앞 16토큰 불일치(프로브 3: 4/32, 6/32)의 원인 미규명. S의 불일치는 기술값으로 보고(UNRESOLVED·제외 사유 아님).</td><td class="l">변경 기록 v8, §4, §14</td></tr>
+<tr><td>U7</td><td class="l">§12 결정 칸(이번 작업)</td><td class="l">문턱 근접 해당 없음(편향 범위는 공시) · 시간 예산 110.3분 / 캡 144분 · Nano 추가 프로브는 §16의 검증 프로브로 대체(사용자 승인 대기).</td><td class="l">§12</td></tr>
+</table>
+
+<h2>16. 봉인 전 Workspace 검증 프로브 — <b>계획만</b> (이번 작업에서 실행하지 않았다 · 사용자 승인 대기)</h2>
+<p><b>목적.</b> v7-1의 근거(“앞 16토큰이 일치하면 라벨을 막지 않는다”)가 Nano 실제 출력에서 성립하는지를, 프로브 원자료에서 위치를 알 수 없었던 3/24 불일치와 같은 조건에서 직접 본다. 겸해서 v5에서 바뀐 Nano 쉬는 구간(5.8–6.9 s; Nano 프로브 2를 하지 않았다)에서 sham 수가 충족되는지 본다.</p>
+<table>
+<tr><th class="l">항목</th><th class="l">내용</th></tr>
+<tr><td class="l">환경</td><td class="l">Workspace(A100 × 2; 프로브 2와 같은 종류). Job이 아니고 대조 arm·봉인·사전등록 결과가 아니다 — <b>참고값 · 측정 아님 · 인용 불가</b>. 하네스는 v7 러너·분석기를 그대로 쓰고 구동 스크립트만 프로브 2의 <code>probe2_driver.py</code> 형식을 따른다(실행 전 새로 쓴다).</td></tr>
+<tr><td class="l">부팅</td><td class="l">Nano · NVLink 1부팅 + Nano · TCP 1부팅(순차; 한 부팅이 GPU 2장을 쓴다). 두 부팅은 같은 프롬프트(태그·길이·k)·서버 seed·서버 인자·cudagraph ON. 부팅 순서는 무작위로 정하고 기록한다.</td></tr>
+<tr><td class="l">R 이벤트</td><td class="l">b ∈ {8, 16} × L ∈ {4k, 32k} × <b>5건</b> = 20건/부팅(K=5, 본 Job과 같다; b=0은 하지 않는다). 쉬는 구간·합류 창·sham은 본 Job과 같은 <code>quiet_s</code>.</td></tr>
+<tr><td class="l">S 묶음</td><td class="l">4k · 동시 16건 × <b>2묶음</b> = 32건/부팅(<code>S_REPS_CELL</code> 5가 아니라 2; 출력 대조가 목적이라 줄였다). 형태 워밍업 1회 포함.</td></tr>
+<tr><td class="l">읽는 것</td><td class="l">(1) 두 부팅 사이 같은 키의 <b>앞 16토큰 일치</b> 건수(R 20키, S 32키). (2) 앞 16 불일치가 없을 때도 전체 128토큰 불일치 건수와 <b>처음 갈린 위치 분포</b>(b·L별). (3) Nano 4개 셀(4k/32k × b=8/16)의 전달 sham·합류 sham 개수(이벤트당 2+2 충족 여부)와 sham sd. (4) <code>metric_sum</code> 출처가 S 4k·16 묶음에서 잡히는가(§10 (e)).</td></tr>
+<tr><td class="l">읽는 규칙(실행 전에 적음)</td><td class="l"><b>앞 16 불일치 0건</b> → v7 규칙은 이 프로브에서 라벨을 막지 않는다(뒤쪽 갈림이 있어도 기술값). <b>앞 16 불일치 ≥ 1건</b> → 봉인 보류; 갈린 위치가 앞쪽이면 상태 전달 실패를 의심해 원인 확인이 먼저이고, 수치 차인지 가르려면 같은 경로 두 번째 부팅이 필요하다(아래). 같은 키가 한 부팅에만 있으면 대조에서 빠지므로 키 수가 모자라면(예: 오류·VOID) 그 사실을 적는다. 이 프로브는 <b>부팅 쌍 1개 · 셀당 5키</b>라 불일치율의 추정이 아니다.</td></tr>
+<tr><td class="l">선택(승인 시 함께 정할 항목)</td><td class="l">같은 경로 부팅 하나를 더 하면(Nano · NVLink 2회) 부팅 간 수치 차와 경로 차를 구별할 수 있다(+7.6분 모형). 사용자가 원하면 추가하고, 원하지 않으면 위 두 부팅만 한다.</td></tr>
+</table>
+<p><b>예상 소요</b>(<code>xl_spec</code> 시간 모형 함수로 계산; 모형 값이고 프로브 2에서 모형이 실제보다 3–10% 길었다): 부팅당 — 부팅·정지·연결 워밍업 126 s(부팅 준비 111 s는 느린 쪽 모형; 프로브에서 81–111 s) + 워밍업 13 s + R b=8 140–143 s + R b=16 160–164 s + S 2묶음 20 s. <b>NVLink 7.6분, TCP 7.8분, 합계 약 15.4분</b>(선택 부팅 추가 시 +7.6분). Workspace 시작·이미지·a31 변형 생성이 없고 분석 몇 분을 더해 벽시계 <b>약 20–25분</b> [추정, 미측정], A100 2장 기준 약 0.5 GPU-시간(모형) – 0.8 GPU-시간(25분). 승인 전에는 아무것도 켜지 않는다.</p>
+
+<h3>16.1 실행 결과 (2026-11-23, Workspace 프로브 3 — 참고값 · 측정 아님 · 인용 불가; 위 계획·읽는 규칙은 바꾸지 않았다)</h3>
+<p>부팅 TCP → NVLink(무작위 순서) + 조건부 NVLink 2회. 상세·원자료: <code>probe_2026-11-23/NOTE_probe3_xferload_2026-11-23.html</code>, <code>probe3_summary.json</code>. 모든 부팅 status OK·VOID 0. 계획과 다른 점: S 4k·1을 3회 추가(같은 부팅 P1 확보).</p>
+<table>
+<tr><th class="l">읽는 것</th><th class="l">결과</th></tr>
+<tr><td class="l">(1) 앞 16토큰</td><td class="l">NVLink 대 TCP: R 20키 <b>0</b>/20, S 4k·16 <b>4</b>/32 불일치(처음 갈린 index 3, 13, 13, 14). 같은 경로(NVLink 1 대 2): R 0/20, S 6/32(1, 13, 13, 13, 13, 14); NVLink 2 대 TCP: R 0/20, S 6/32.</td></tr>
+<tr><td class="l">(2) 전체 128토큰(R)</td><td class="l">앞 16 일치 후 뒤에서 갈림: NVLink–TCP 1/20, NVLink 2–TCP 1/20(둘 다 b=16·4k·k=3, index 16), NVLink 1–2 0/20. 기록되는 id 길이 128.</td></tr>
+<tr><td class="l">(3) Nano R 4셀 sham</td><td class="l">3부팅 × 4셀 × 5건 전부 전달 sham 2 + 합류 sham 2(충족). 최소 검출 손실 비율(n=10 환산) NVLink 0.009–0.036, TCP ≤ 0.001 (선 0.10).</td></tr>
+<tr><td class="l">(4) metric_sum</td><td class="l">S 4k·16 출처 <code>metric_sum</code> 2/2묶음(3부팅). X̄/P1 NVLink 0.0171·0.0165, TCP 0.8165; 확인 지연 P 중앙값 7.4·9.1 ms / 1.126 s, 같은 pass 놓친 poll 37.5·40.6 / 81.3%(참고값).</td></tr>
+<tr><td class="l">기록 확인</td><td class="l"><code>out_ids</code>·<code>out_sha16</code>: R 20/20, S 35/35 기록(3부팅); 마지막 chunk에 누적 output_ids 있음.</td></tr>
+</table>
+<p><b>읽는 규칙 적용(위 “읽는 규칙(실행 전에 적음)” 그대로): 앞 16 불일치 ≥ 1건(S 4k·16에서 4건; 같은 경로 부팅 사이 6건) → 봉인 보류.</b> <b>[v8 후속: 같은 날 사용자가 S를 기술값으로 내리는 쪽(U8)을 택했다. 이 규칙은 R에 대해서는 그대로이고(R 불일치 0/60), S에 대해서는 불일치를 봉쇄가 아니라 기술값으로 보고하는 것으로 바뀌었다 — 이 변경은 프로브 3 데이터를 본 뒤에 한 것이다.]</b> 불일치 건의 처음 갈린 index·prefill·decode 로그 줄 발췌는 <code>probe_2026-11-23/log_excerpts_prefix16.txt</code>(decode 로그 mamba 관련 경고·오류 0줄, 원인 단정 없음). 설계·규칙은 바꾸지 않았다; 같은 경로 부팅 사이에도 같은 크기의 불일치가 나왔다는 사실만 메인 세션 판단 자료로 남긴다(제안은 최종 보고에).</p>
+<h2>부록 A. rev0 원문과 우선순위</h2>
+<div class="warn"><b>충돌하면 위의 rev1 절(§0–§16)이 우선한다.</b> 아래는 2026-11-22 rev0 원문을 줄여 쓰지 않고 그대로 옮긴 것이다(봉인 시 한 문서로 고정하기 위함). rev0 원문 안의 “§n”은 이 부록 안의 rev0 절을 가리키고, 제목 앞 <code>[rev0 §n]</code> 표시가 그 번호다. rev0 원문의 “사용자 확정 전 제안”·“봉인하지 않았다” 문구는 rev1에서 해소됐다(§4, §15). 절별 상태:</div>
+<table>
+<tr><th>rev0 절</th><th class="l">상태</th><th class="l">현재 정의가 있는 곳</th></tr>
+<tr><td>§1 질문 Q1–Q6</td><td class="l">유효(Q1 등록 셀·정의, Q4 라벨 바뀜; Q7 추가)</td><td class="l">rev1 §1, §4, §9</td></tr>
+<tr><td>§2 통제와 변인</td><td class="l">유효(K 8→5, 부팅·쉬는 시간은 바뀜)</td><td class="l">rev1 §0, §2, §6</td></tr>
+<tr><td>§3 코드로 확인한 사실</td><td class="l">유효(미해결 일부 해소)</td><td class="l">rev1 §5</td></tr>
+<tr><td>§4 한 부팅 안의 프로그램</td><td class="l">유효(이벤트 사이 3.5 s → quiet_s, K 5)</td><td class="l">rev1 §2, §6</td></tr>
+<tr><td>§5 셀 표와 요청 수</td><td class="l">부분 대체: K=8·기대 비 열은 rev1 값이 아님(K=5, 4k·16 reps 5, 기대 비는 v3 정의)</td><td class="l">rev1 §4, §6</td></tr>
+<tr><td>§6 받는 쪽 이벤트 절차와 기록</td><td class="l">유효 + 기록 항목 추가(<code>out_ids</code>·<code>out_sha16</code>, <code>bg_alive_before</code> 전송 전)</td><td class="l">rev1 v7-2, v6-7</td></tr>
+<tr><td>§7 분석 규칙</td><td class="l">부분 대체(기준선·창·라벨·보내는 쪽 정의·대조)</td><td class="l">rev1 §0, §4, §9, v7</td></tr>
+<tr><td>§8 셀 상태 규칙</td><td class="l">유효</td><td class="l">—</td></tr>
+<tr><td>§9 기대값</td><td class="l">대체</td><td class="l">rev1 §4 표</td></tr>
+<tr><td>§10 검출 한계와 검출력</td><td class="l">부분 대체</td><td class="l">rev1 §3, §10, §11</td></tr>
+<tr><td>§11 접는 기준(제안)</td><td class="l">대체(사용자 확정)</td><td class="l">rev1 §4, §15</td></tr>
+<tr><td>§12 미해결·한계</td><td class="l">부분 해소</td><td class="l">rev1 §5, §10</td></tr>
+<tr><td>§13 시간 예산·축소안</td><td class="l">대체</td><td class="l">rev1 §6</td></tr>
+<tr><td>§14 문장</td><td class="l">대체</td><td class="l">rev1 §14</td></tr>
+<tr><td>§15 시험·봉인·제출</td><td class="l">유효 + rev1 §7</td><td class="l">rev1 §7, §16</td></tr>
+</table>
+<p>선행: <code>results/xfer_time/</code>(동시 1·무경합 전달 시간 Job <code>pdmux-xfer-time-11abc86-20261122082705</code>; 사전등록 rev1, 분석, 감사 1회차 판정).
+그 감사가 “부하 시 전달”이 미측정이라고 지적했고, 사용자가 <b>보내는 쪽 부하와 받는 쪽 부하를 따로</b> 확인하라고 지시했다.
+이 Job은 그 하네스(부팅·게이트·기록·봉인·이미지 env)를 import로 재사용한다(<code>xl_spec.py</code>가 <code>xt_spec.py</code>·<code>xt_runner.py</code>를 가져다 쓴다).
+이미지는 직전과 같은 digest(<code>scripts/vessl/vessl.xfer.env</code>), 새 빌드 없음. 하네스: <code>results/xfer_load/</code>
+(<code>xl_spec.py · xl_runner.py · xl_analyze.py · xl_digest.py · xl_job.sh</code>), 시험 <code>tests/test_xfer_load_*.py</code>.</p>
+
+<h2>[rev0 §1]. 이 Job이 끝나면 답이 나오는 질문</h2>
+<ol>
+<li><b>Q1</b> (보내는 쪽 부하) — 긴 요청 n건이 같은 시각에 들어오면, 요청당 전달 시간(전달 큐 대기 포함)을 그 요청의 prefill 시간으로 나눈 비가 모델·경로·길이·n에 따라 어떻게 달라지는가. 등록 셀 (32k, n=8)에서 §11의 접는 기준 라벨이 어느 구간인가.</li>
+<li><b>Q2</b> (보내는 쪽 부하) — 그 전달 시간 중 큐 대기로 볼 수 있는 부분은 얼마인가. <i>요청별 대기와 전송의 분리는 엔진 수정 없이는 불가능하다</i>(§3 확인 1·3). 같은 부팅의 n=1 중앙값을 뺀 값을 “추정 대기”로만 보고한다.</li>
+<li><b>Q3</b> (받는 쪽 부하 (i)) — decode 서버에 배경 decode 스트림 b개가 돌 때 같은 길이 요청의 전달 시간(보내는 쪽 시계, 지표 차분)은 b=0 대비 얼마인가.</li>
+<li><b>Q4</b> (받는 쪽 부하 (ii)) — 전달 구간 동안 배경 스트림의 토큰 간격이 같은 부팅·같은 b의 전달 없는 구간 대비 얼마나 늘어나는가. 검출 한계(§10) 안에서 판정 가능한 셀은 어느 것인가.</li>
+<li><b>Q5</b> (받는 쪽 부하 (iii)) — 긴 요청이 decode 배치에 합류한 뒤의 정상 상태 토큰 간격은 전달 간섭과 구분해 얼마나 변하는가.</li>
+<li><b>Q6</b> — Nano에서 통합 모드와 분리 모드(경로별)의 greedy 출력 토큰 일치(직전 게이트와 같음; Mamba 상태 전송 실패가 Success로 보고되는 결함의 방어).</li>
+</ol>
+<p>예산 때문에 줄이게 되면 <b>arm이 아니라 질문의 범위를 줄이고 그 사실을 적는다</b>: 줄이는 순서는 §13(① Nano 32k n=16 셀 → ② K 8→6 → ③ b=8 수준). 각 단계에서 사라지는 질문을 §13에 적었다. 이 사전등록의 정본안은 줄이지 않은 안이다.</p>
+
+<h2>[rev0 §2]. 통제(고정)와 변인</h2>
+<table>
+<tr><th>항목</th><th>값</th><th>근거·비고</th></tr>
+<tr><td>이미지</td><td class="l">직전과 같은 digest <code>ghcr.io/asuan99/sglang-py312-xfer-runtime@sha256:9ef3e14e…8d80b00</code></td><td class="l">새 빌드 없음. 엔진 코드는 pristine SGLang(PDMUX_* 노브 없음)</td></tr>
+<tr><td>서버 인자</td><td class="l"><code>xt_spec.server_argv</code>와 같음 + <b><code>--enable-request-time-stats-logging</code> 1개(양쪽 서버)</b></td><td class="l">직전과의 유일한 차이. 요청 완료 시 로그 한 줄을 쓰는 옵션(§3 확인 1). 두 arm 모두 같은 서버에 켜져 있으므로 arm 간 비교는 영향받지 않는다. 직전 Job의 n=1 값과의 비교에는 영향 가능 → 직전 값은 같은 부팅의 n=1 셀로 대체해 비교한다. 이 옵션이 로그를 실제로 내는지는 <b>미검증</b>(§12)</td></tr>
+<tr><td>prefill 서버</td><td class="l">GPU 0, <code>--chunked-prefill-size -1</code>, <code>--enable-metrics</code>, piecewise cuda graph 끔(eager prefill; 직전과 같음), mem-fraction 0.7, context-length 66560</td><td class="l">결과의 분모 prefill은 cuda graph 끈 상태(직전 감사 지적과 같은 범위)</td></tr>
+<tr><td>decode 서버</td><td class="l">GPU 1, <code>--max-running-requests 64</code>(≥33 필수: hybrid pool 표 크기 결함 회피), cuda graph ON(기본), metrics 끔</td><td class="l">decode 서버에는 /metrics가 없다(직전과 같음). 토큰 간격은 클라이언트 chunk 시각으로만 잰다(§3 확인 1)</td></tr>
+<tr><td>모델</td><td class="l">Nano-9B-v2-Base(rev dc0661c8), a31(Nano 골격의 Mamba 27층을 attention으로 바꾼 <b>dummy 가중치</b> 변형, attention 31층)</td><td class="l">a31은 가중치가 dummy라 토큰 게이트 대상이 아니다(직전과 같음)</td></tr>
+<tr><td>전송 경로</td><td class="l">TCP 강제(<code>MC_FORCE_TCP=1</code>) / 노드 안 NVLink(<code>MC_INTRANODE_NVLINK=1</code>, <code>SGLANG_MOONCAKE_CUSTOM_MEM_POOL=INTRA_NODE_NVLINK</code>)</td><td class="l">경로 env는 부팅 단위, 다른 경로의 변수는 제거</td></tr>
+<tr><td>노드·기판</td><td class="l">VESSL A100-SXM ×2 한 노드, 한 Job. 클럭 고정 불가 → 부팅마다 nvidia-smi 스냅샷, 22-CPU cgroup의 <code>cpu.stat</code>(throttle)를 섹션 경계마다 기록</td><td class="l">대조 arm은 모두 같은 Job·같은 부팅 안(b=0, n=1, 전달 없는 구간)</td></tr>
+<tr><td>부팅 순서</td><td class="l">(모델, 경로) 4쌍을 2블록, 블록 2는 블록 1의 역순. 두 블록에서 섹션 순서(보내는 쪽 → 받는 쪽 / 받는 쪽 → 보내는 쪽)도 맞바꿈</td><td class="l">시간·위치와 모델·경로 교락 방지. 부팅 단위 재현 = 2</td></tr>
+<tr><td>프롬프트·seed</td><td class="l">무작위 토큰 id(<code>PROMPT_SEED=7</code>, 태그별 고유), 서버 seed 1, temperature 0, ignore_eos</td><td class="l">같은 (태그, 길이, k) → 모든 부팅에서 같은 프롬프트</td></tr>
+<tr><td>변인 1: 받는 쪽 배경 스트림 수 b</td><td class="l">{0(기준), 8, 16} — 부팅 안에서 b 순서를 무작위</td><td class="l">decode cuda graph 크기: b+1이 graph 크기 사이면 패딩된다(b=8→9는 12, b=16→17은 24). 합류 후 step 변화(Q5)에 이 패딩이 섞인다 — 실제 서빙 동작이므로 제거하지 않고 기록</td></tr>
+<tr><td>변인 2: 보내는 쪽 동시 요청 수 n</td><td class="l">4k: {1, 4, 16}, 32k: {1, 4, 8} (+ Nano만 32k n=16)</td><td class="l">a31 32k n=16은 메모리에 안 들어간다(§5)</td></tr>
+<tr><td>변인 3: 길이</td><td class="l">4096, 32768 (출력: 받는 쪽 긴 요청 128토큰, 보내는 쪽 16토큰, 배경 4000토큰)</td><td class="l">긴 요청 출력을 128토큰으로 한 것은 합류 후 구간(Q5)에 약 100 step을 확보하기 위해서다</td></tr>
+</table>
+
+<h2>[rev0 §3]. 코드로 확인한 사실 (추측 아님; 줄 번호는 <code>sglang_engine_dev/python/sglang/srt/</code> 기준)</h2>
+<p class="note">개발 트리의 줄 번호다. 직전 사전등록이 인용한 <code>disaggregation/prefill.py:529-530</code>이 이 트리에서도 같은 줄이라는 것까지만 이미지의 pristine 트리와 교차 확인했다. 그 밖의 줄은 이미지에서 다시 확인하지 않았다.</p>
+<h3>확인 1 — 엔진 수정 없이 받는 쪽 (ii)를 잴 수 있는가: <b>부분 가능(클라이언트 chunk 시각만)</b></h3>
+<ul>
+<li><b>decode 서버의 step 시간은 step 해상도로 얻을 수 없다.</b> 서버 쪽 decode 로그는 <code>--decode-log-interval</code> 기본 40 iteration마다 한 줄이다(<code>server_args.py:418</code>, <code>observability/scheduler_metrics_mixin.py:534</code>). step ≈ 10–20 ms이므로 한 줄이 0.4–0.8 s를 덮고, 8–25 ms 전달은 그 안에 묻힌다. 이 Job은 decode 서버에 <code>--enable-metrics</code>를 주지 않으므로(직전과 같은 인자) 토큰 간격 히스토그램도 없다(<code>metrics_collector.py:1242</code>의 inter-token 히스토그램은 metrics를 켜야 존재하고, 켜도 tokenizer 쪽이며 버킷이 거칠다).</li>
+<li><b>스트리밍 chunk 시각은 쓸 수 있으나 한계가 있다.</b> chunk는 scheduler가 step마다 내는 출력이 detokenizer → tokenizer manager → HTTP 핸들러를 거쳐 나온 것이다. 기본 설정에서 chunk는 누적 <code>output_ids</code>와 누적 text를 싣는다(<code>managers/tokenizer_manager.py:1606-1618</code>, <code>incremental_streaming_output=False</code>가 직전 부팅 로그의 server_args에 있다). 따라서 (a) 출력이 길수록 chunk가 커져 서버 HTTP 프로세스의 직렬화 비용이 늘고 (b) 처리가 밀리면 여러 토큰이 한 chunk로 합쳐질 수 있다. 각 chunk의 <code>meta_info.completion_tokens</code>(<code>tokenizer_manager.py:2205</code>)를 같이 기록하므로 합쳐진 정도는 직접 보인다.</li>
+<li><b>전달 구간의 시각은 서버 로그 줄에서 얻는다.</b> <code>--enable-request-time-stats-logging</code>를 켜면 요청이 끝날 때 prefill 서버가 한 줄을 쓴다(<code>managers/scheduler_output_processor_mixin.py:1148-1152</code> → <code>managers/schedule_batch.py:1250</code> → <code>observability/req_time_stats.py:919-975</code>). 줄에는 <code>bootstrap_queue_duration, queue_duration, forward_duration</code>(소수 둘째 자리 ms), <code>start=</code>(perf_counter, 소수 셋째 자리 s), <code>transfer_speed=</code>(GB/s, 소수 둘째 자리), <code>transfer_total=</code>(MB)가 있다. 전달 시간(큐 투입→완료, 지표와 같은 구간; <code>req_time_stats.py:788-791</code>) = total ÷ 1024 ÷ speed로 복원하고, 완료 시각 = start + 세 duration의 합이다. perf_counter는 Linux에서 CLOCK_MONOTONIC이라 같은 컨테이너의 클라이언트 <code>time.perf_counter_ns</code>와 같은 시계다 — <b>가정</b>이며 Job 안에서 <code>start − (클라이언트 전송 시각)</code>이 [0, 0.5 s]인지로 검사하고, 어긋나면 클라이언트 시각 + 지표 차분으로 대체한다(§8). 복원 정밀도: speed가 소수 둘째 자리라 NVLink 수십–수백 GB/s에서는 상대 오차 &lt;0.03%, TCP 1.3 GB/s에서 약 0.4%.</li>
+<li>받는 쪽 (ii)·(iii)의 모든 수치는 <b>클라이언트 chunk 시각</b>에서 나온다. 서버 내부 step 시간 변화를 직접 본 것이 아니다.</li>
+</ul>
+<h3>확인 2 — 분리 모드의 배경 decode 요청도 prefill 서버를 거치는가: <b>그렇다</b></h3>
+<p>decode 서버는 prefill이 보낸 KV가 있어야 요청을 시작한다. 이 하네스의 모든 요청은 같은 bootstrap room으로 prefill 서버(비스트림)와 decode 서버(스트림)에 동시에 보내는 이중 전송이다(<code>xt_runner.do_request</code>와 같은 방식). 그러므로 배경 요청도 prefill + 전달을 한 번 겪는다. 섞이지 않게 하는 순서는 다음과 같다.</p>
+<ol>
+<li>배경 b건을 <b>측정 전에</b> 0.15s 간격으로 먼저 넣는다(입력 128토큰, 전달 크기는 모델별 상태 s + 128토큰분으로 작다: Nano 143.5 MB + 2.1 MB, a31 16.3 MB).</li>
+<li>모든 배경 스트림이 첫 토큰(= 그 요청의 전달 완료)을 낸 뒤 3.0s를 더 기다려야 첫 측정 요청을 보낸다. 측정 요청 사이는 3.5s 쉰다(sham 창이 사는 곳).</li>
+<li>배경 출력은 4000토큰(ignore_eos)이다. 선두 스트림의 남은 토큰이 1000 이하가 되면 <b>측정 요청 사이(이벤트 경계)</b>에서만 배경 전체를 <code>POST /abort_request {"abort_all": true}</code>(<code>entrypoints/http_server.py:1300</code>)로 끝내고 새 배경 묶음(epoch)을 위 순서로 올린다. 이 abort가 25s 안에 스트림을 끝내지 못하면 자연 종료까지 기다린다. abort의 분리 모드 동작은 <b>미검증</b>(§12) — 시험은 가짜 서버로만 했다.</li>
+<li>배경이 죽었거나 abort 시각이 이벤트와 겹친 이벤트는 분석에서 제외한다(<code>bg_alive_before/after</code>).</li>
+<li>지속 시간: epoch당 약 36–54 s(step 12–18 ms 가정, <b>미측정</b>). 한 (b, 길이) 블록은 이벤트 8건 × 약 5–12 s.</li>
+</ol>
+<h3>확인 3 — 직전 원자료로 실제 전달 스레드·큐 수가 드러나는가: <b>드러나지 않는다(코드와 CPU 수로 도출만 가능)</b></h3>
+<ul>
+<li>직전 부팅 로그(<code>results/xfer_time_runs/pdmux-xfer-time-11abc86-20261122082705/raw/boots/*/prefill.log</code>, 이 저장소 main에는 없고 <code>prefill-layer-alloc-xfer</code> worktree와 <code>_vessl_fetch/</code>에 있다)에는 전달 스레드·큐 수를 쓴 줄이 없다(<code>thread|queue|executor|pool|cpu</code> grep에서 server_args 줄과 모델 적재 진행줄만 걸림). <code>env.json</code>·<code>boot.json</code>에도 없다.</li>
+<li>코드상 값: 전달 큐 4개(<code>SGLANG_DISAGGREGATION_QUEUE_SIZE</code> 기본 4, <code>environ.py:239</code>), 스레드 풀 = min(max(4, int(0.5·cpu_count)//8), 12)(<code>mooncake/conn.py:209-215</code>), 큐당 executor 스레드 = 풀 ÷ 큐 수(<code>conn.py:221-225</code>), 큐마다 worker 스레드 1개(<code>conn.py:233-246</code>, 본체 <code>:1146</code>). 직전 Job의 <code>meta/cgroup_cpu.txt:2</code>는 <code>nproc=96</code> → 풀 6 → <b>큐당 executor 스레드 1개</b>(os.cpu_count가 96일 때. 128 이상이면 2). os.cpu_count 자체는 기록되지 않았다 — <b>이 도출은 관측이 아니다</b>.</li>
+<li><b>단일 decode 서버 = 세션 1개 → 모든 요청이 같은 큐</b>: 큐 선택이 목적지 세션 포트 합 mod 큐 수다(<code>conn.py:1585-1586</code>). 그러므로 이 Job의 모든 전달은 <b>큐 1개의 worker 1개</b>가 순차로 처리한다(<code>conn.py:1588</code>로 투입). 동시 요청의 전달 대기는 이 구조에서 생긴다. 이 Job은 <code>boot.json</code>/<code>env.json</code>에 같은 산식의 값(os.cpu_count, affinity, 풀, 큐, 큐당 스레드)을 기록한다 — 서버 프로세스에서 읽은 값이 아니라 같은 컨테이너에서 계산한 값이다.</li>
+<li>결과: 전달 시간 중 큐 대기와 전송을 요청별로 가르는 값은 엔진 수정 없이 얻을 수 없다(큐 투입 시각과 worker가 집어간 시각 중 후자는 어디에도 기록되지 않는다 — <code>conn.py:1146-1176</code>). 이 Job은 합계(큐 투입→완료)만 요청별로 얻고, 대기는 §9의 추정 규칙으로만 말한다.</li>
+</ul>
+
+<h2>[rev0 §4]. 한 부팅 안의 프로그램</h2>
+<ol>
+<li>부팅(직전과 같은 인자 + 로그 옵션) → ready → 부팅 사실(풀 크기·mamba 풀 크기; decode mamba 풀 &lt; 64이면 부팅 무효).</li>
+<li>워밍업(전부 <code>WARM</code>로 표시되어 분석에서 제외): 1k 요청 3건, 배경 입력 길이(128) 1건, 길이별(4096, 32768) 단일 1건, 배치 모양 워밍업 1회(4k 4건 동시 = max_prefill_tokens 16384).</li>
+<li>섹션 둘을 이어서(순서는 블록별로 맞바꿈): <b>보내는 쪽 부하</b> — 셀 순서 무작위, 셀마다 n건 동시 전송을 reps회, 전송 사이 2.0s. <b>받는 쪽 부하</b> — b 순서 무작위, b마다(배경 올림·정착 → 길이 순서 무작위로 K=8건씩 한 건씩 전송, 건 사이 3.5s).</li>
+<li>섹션·단계 경계마다 <code>cpu.stat</code> 스냅샷, 부팅 시작·ready·종료 nvidia-smi.</li>
+<li>한 단계가 오류로 끝나면 그 단계만 VOID로 기록하고 이어간다. 서버 프로세스가 죽으면 그 시도는 DEAD, 부팅을 1회 다시 한다. 첫 두 부팅이 모두 decode 사망이면 Job을 멈춘다(직전과 같은 규칙).</li>
+</ol>
+
+<h2>[rev0 §5]. 셀 표와 요청 수 (부팅 1회당; 부팅은 (모델, 경로)마다 2회)</h2>
+<h3>보내는 쪽 부하 (n건 동시, 배경 없음)</h3>
+<table><tr><th>모델</th><th>길이</th><th>n</th><th>reps</th><th>요청 수</th><th>decode 풀 필요 토큰 n·(L+512)</th><th>풀 대비</th><th>KV 전체(GB)</th><th>기대 비 TCP</th><th>기대 비 NVLink</th></tr><tr><td>nano</td><td>4096</td><td>1</td><td>5</td><td>5</td><td>4,608</td><td>0.3%</td><td>0.1</td><td>0.36</td><td>0.009</td></tr><tr><td>nano</td><td>4096</td><td>4</td><td>3</td><td>12</td><td>18,432</td><td>1.4%</td><td>0.3</td><td>0.22</td><td>0.006</td></tr><tr><td>nano</td><td>4096</td><td>16</td><td>2</td><td>32</td><td>73,728</td><td>5.5%</td><td>1.1</td><td>0.22</td><td>0.006</td></tr><tr><td>nano</td><td>32768</td><td>1</td><td>5</td><td>5</td><td>33,280</td><td>2.5%</td><td>0.5</td><td>0.13</td><td>0.003</td></tr><tr><td>nano</td><td>32768</td><td>4</td><td>3</td><td>12</td><td>133,120</td><td>10.0%</td><td>2.1</td><td>0.13</td><td>0.003</td></tr><tr><td>nano</td><td>32768</td><td>8</td><td>2</td><td>16</td><td>266,240</td><td>20.0%</td><td>4.3</td><td>0.13</td><td>0.003</td></tr><tr><td>nano</td><td>32768</td><td>16</td><td>2</td><td>32</td><td>532,480</td><td>39.9%</td><td>8.6</td><td>0.13</td><td>0.003</td></tr><tr><td>a31</td><td>4096</td><td>1</td><td>5</td><td>5</td><td>4,608</td><td>1.3%</td><td>0.5</td><td>1.81</td><td>0.048</td></tr><tr><td>a31</td><td>4096</td><td>4</td><td>3</td><td>12</td><td>18,432</td><td>5.0%</td><td>2.1</td><td>1.13</td><td>0.030</td></tr><tr><td>a31</td><td>4096</td><td>16</td><td>2</td><td>32</td><td>73,728</td><td>20.2%</td><td>8.3</td><td>2.35</td><td>0.030</td></tr><tr><td>a31</td><td>32768</td><td>1</td><td>5</td><td>5</td><td>33,280</td><td>9.1%</td><td>4.2</td><td>1.02</td><td>0.014</td></tr><tr><td>a31</td><td>32768</td><td>4</td><td>3</td><td>12</td><td>133,120</td><td>36.5%</td><td>16.6</td><td>1.05</td><td>0.014</td></tr><tr><td>a31</td><td>32768</td><td>8</td><td>2</td><td>16</td><td>266,240</td><td>72.9%</td><td>33.3</td><td>1.10</td><td>0.014</td></tr></table>
+<p class="note">풀 크기는 직전 부팅 사실(<code>boot.json</code> facts의 <code>max_total_num_tokens</code>: a31 365,069 / Nano decode 1,964,172, prefill 1,333,344)의 작은 쪽. 판정 기준 0.85 이하만 등록(<code>xl_spec.MEM_USE_LIMIT</code>); Job에서 부팅 로그의 실제 풀로 다시 검사하고 안 들어가면 그 셀은 <code>SKIPPED_MEM</code>으로 기록된다.
+KV 바이트·상태 바이트는 <code>scripts/costmodel/analytic_terms.py</code>의 <code>kv_bytes_per_token</code>(a31 126,976 B/토큰, Nano 16,384 B/토큰)로만 계산. <b>a31 32k × 16건</b>은 필요 토큰 532,480 = 풀의 146% → 등록하지 않는다. a31 32k의 한계는 n=11(366,080 &gt; 365,069)이라 n=10 이하이며, 짝 맞춤을 위해 <b>n=8</b>로 했다(풀의 72.9%). Nano는 32k n=16이 풀의 39.9%라 들어가서 추가 셀로 둔다(a31에는 대응 셀이 없다).
+“기대 비”는 첫 원리 모형(<code>xl_spec.s_expect</code>: prefill 직렬·4k는 4건씩 한 배치, 전달 큐 1개 FIFO, 단건 시간은 <code>xt_spec</code>의 모형값)이며 <b>측정이 아니다</b>.</p>
+<h3>받는 쪽 부하 (배경 b건 + 긴 요청 1건씩)</h3>
+<table><tr><th>모델</th><th>b</th><th>길이</th><th>K(긴 요청/부팅)</th><th>배경 스트림 수</th><th>decode 풀 대비(긴 요청 + 배경)</th></tr><tr><td>nano</td><td>0</td><td>4096</td><td>8</td><td>0</td><td>0.4%</td></tr><tr><td>nano</td><td>0</td><td>32768</td><td>8</td><td>0</td><td>2.5%</td></tr><tr><td>nano</td><td>8</td><td>4096</td><td>8</td><td>8</td><td>3.1%</td></tr><tr><td>nano</td><td>8</td><td>32768</td><td>8</td><td>8</td><td>5.3%</td></tr><tr><td>nano</td><td>16</td><td>4096</td><td>8</td><td>16</td><td>5.9%</td></tr><tr><td>nano</td><td>16</td><td>32768</td><td>8</td><td>16</td><td>8.1%</td></tr><tr><td>a31</td><td>0</td><td>4096</td><td>8</td><td>0</td><td>1.3%</td></tr><tr><td>a31</td><td>0</td><td>32768</td><td>8</td><td>0</td><td>9.2%</td></tr><tr><td>a31</td><td>8</td><td>4096</td><td>8</td><td>8</td><td>11.5%</td></tr><tr><td>a31</td><td>8</td><td>32768</td><td>8</td><td>8</td><td>19.3%</td></tr><tr><td>a31</td><td>16</td><td>4096</td><td>8</td><td>16</td><td>21.6%</td></tr><tr><td>a31</td><td>16</td><td>32768</td><td>8</td><td>16</td><td>29.5%</td></tr></table>
+<p class="note">부팅당 긴 요청 48건(= 3 × 2 × 8). 부팅당 총 긴 요청: Nano 48 + 114, a31 48 + 82. 셀당 사건 수 = K × 2 부팅 = 16.</p>
+
+<h2>[rev0 §6]. 받는 쪽 이벤트 한 건의 절차와 기록</h2>
+<ol>
+<li>prefill <code>/metrics</code> 스크랩(m0). t_send = <code>perf_counter_ns</code>. prefill에 비스트림 POST, decode에 스트림 POST(같은 room), 스트림은 chunk마다 (도착 시각 ns, completion_tokens)를 기록한다(JSON 전체를 chunk마다 파싱하지 않는다).</li>
+<li>prefill 응답 시각, decode 첫 chunk·마지막 chunk 시각, m1 스크랩. 전달 시간 (i) = <code>kv_transfer_latency_ms</code> sum 차이(count 차이가 1이어야 유효), 버킷 차이도 저장.</li>
+<li>같은 이벤트 동안 배경 스트림 chunk 열(요청마다 (t, n))은 epoch 파일 <code>bg/bg_b&lt;b&gt;_e&lt;epoch&gt;.jsonl.gz</code>에 저장한다.</li>
+</ol>
+<p><b>기록 항목</b>(<code>raw/boots/&lt;boot&gt;.attempt&lt;k&gt;/</code>): <code>boot.json</code>(풀 크기, mamba 풀, 경로 env 이름, 로그 옵션, 전달 스레드 산식값), <code>events.jsonl</code>(WARM / S_rep / R_event / BG_EPOCH_START·END / MARK(cpu.stat) / VOID), <code>bg/*.jsonl.gz</code>, <code>prefill.log</code>·<code>decode.log</code>, <code>clk_snapshots.json</code>, <code>result.json</code>, 루트에 <code>plan.json · env.json · gate.json · RUN_DONE.json · SHA256SUMS</code>. 요청마다 bootstrap room을 기록해 로그 줄과 1:1로 맞춘다.</p>
+
+<h2>[rev0 §7]. 분석 규칙 (등록; <code>xl_analyze.py</code>, 자료를 본 뒤 규칙을 바꾸지 않는다)</h2>
+<h3>보내는 쪽 부하</h3>
+<ul>
+<li>요청별 전달 시간 = 로그 줄의 total ÷ 1024 ÷ speed. prefill 시간 = forward_duration − 전달 시간(forward_duration은 forward 진입 → 완료이므로 prefill + 전달을 포함한다; 4k 4건 배치는 요청마다 배치 전체의 forward 시간을 갖는다). 같은 로그 줄의 합계 평균이 지표(<code>/metrics</code> 버킷 총합 ÷ 건수)와 어긋나는 최대 상대 차를 셀마다 기록한다(로그 복원의 점검).</li>
+<li>셀 값 = 비 = (요청 전달 시간 평균) ÷ (요청 prefill 시간 평균), 부팅별로 구하고 부팅 평균. 부팅 간 중앙값이 10% 넘게 다르면 <code>boot_disagree</code> 표시(직전과 같은 규칙).</li>
+<li>추정 대기 = 요청 전달 시간 − 같은 부팅·같은 (모델, 경로, 길이) n=1 셀의 전달 시간 중앙값. “추정”이며 직접 관측이 아니다.</li>
+<li>등록 라벨(셀 (L=32768, n=8), 모델·경로별): §11 제안 규칙. 참고 라벨(셀 (4096, 16)): 같은 규칙으로 계산하되 접는 근거로 쓰지 않는다(큐 대기가 드러날 수 있는 셀이라는 이유로 둔 것).</li>
+</ul>
+<h3>받는 쪽 부하</h3>
+<ul>
+<li><b>토큰 곡선</b>: 배경 스트림마다 (chunk 시각, 누적 토큰)을 선형 보간한 N_i(t). 창 [a, b]의 평균 토큰 간격 = (b − a) ÷ (스트림 평균 N_i(b) − N_i(a)). chunk가 하나도 안 도착한 정체 구간도 보간으로 잡힌다(chunk 수가 아니라 토큰 수로 재므로 정체가 사라지지 않는다).</li>
+<li><b>전달 창</b> [t_q, t_c]: 서버 로그의 큐 투입 시각 ~ 완료 시각(클라이언트 시계와의 어긋남 검사 통과 시). 통과 못하면 [클라이언트 prefill 응답 시각 − 지표 전달 시간, 응답 시각](<code>client_fallback</code>, 분석에 표시). 창이 3 step(기준 간격 × 3)보다 짧으면 중심을 유지한 채 3 step으로 늘린다 — <b>짧은 NVLink 전달은 이 늘린 창에서 평가되며, 창을 늘린 만큼 효과가 희석되는 방향이다</b>.</li>
+<li><b>기준</b>: epoch 안의 모든 조용한 구간의 평균 토큰 간격. 조용한 구간 = 직전 긴 요청 종료 후 0.4 s ~ 이번 전송 0.2 s 전(epoch의 첫 이벤트는 정착 직후부터).</li>
+<li><b>이벤트 값</b> = (전달 창 평균 간격 ÷ 기준) − 1. <b>합류 값</b> = (긴 요청 decode 첫 토큰 ~ 마지막 토큰 창의 평균 간격 ÷ 기준) − 1(Q5; 긴 요청 1건 추가 + cuda graph 패딩 + 장문 KV가 함께 반영됨).</li>
+<li><b>sham(플라시보)</b>: 같은 이벤트의 조용한 구간 안에서 전달 창과 같은 길이의 겹치지 않는 창 최대 3개를 배치해 같은 식으로 값을 낸다. 창이 조용한 구간(3.5s 중 약 3.0 s)보다 길면 sham이 없다.</li>
+<li>셀(모델, 경로, b, 길이) 요약: 이벤트 값의 부팅별 평균의 평균, 이벤트를 부팅 안에서 재표집하는 군집 bootstrap 95% 구간(B=2000, seed 고정). 최소 검출 증가 MDE = t<sub>0.95,n−1</sub> · sd(sham 값) ÷ √n(n = 이벤트 수; sham 5개 미만이면 MDE를 내지 않고 <code>UNRESOLVED</code>).</li>
+<li>전달 시간 (i): 이벤트당 지표 차분의 부팅 내 중앙값, 같은 부팅·같은 길이 b=0 중앙값 대비 비.</li>
+<li>등록 라벨(셀 (L=32768, b=16), 경로별): §11 제안 규칙.</li>
+</ul>
+<h3>축약 입력 필터 (라벨마다 한 줄; 분석기도 단계를 분리한다)</h3>
+<ul>
+<li><b>보내는 쪽 라벨</b>: <code>events.jsonl</code>에서 <code>kind=S_rep, phase=meas</code>이고 오류 없는 rep의 요청만, 로그 줄은 그 요청의 bootstrap room이 일치하는 것만. WARM·배치 워밍업(<code>phase=shape_warm</code>)·배경 요청·받는 쪽 이벤트는 입력이 아니다.</li>
+<li><b>받는 쪽 라벨</b>: <code>kind=R_event</code>이고 오류 없고 <code>bg_alive_before/after</code>가 참인 이벤트, 그 이벤트의 (b, epoch) 배경 파일 chunk. 전달 창과 합류 창과 sham 창은 이 이벤트의 시각에서만 만든다. WARM·S_rep·VOID는 입력이 아니다.</li>
+<li>변이 시험(<code>tests/test_xfer_load_analyze.py</code>): 워밍업·배치 워밍업 레코드를 일부러 섞어도 R·S 요약이 바이트 단위로 같아야 통과 — 필터를 지우면 실패한다(시험이 지킴).</li>
+</ul>
+
+<h2>[rev0 §8]. 셀 상태 규칙</h2>
+<table><tr><th>상태</th><th>조건</th><th>분석에서</th></tr><tr><td>VALID</td><td>오류 없음, 로그 줄 있음(보내는 쪽)/전달 창 확보(받는 쪽), 배경 생존</td><td>사용</td></tr><tr><td>VOID</td><td>단계 안 오류(HTTP 오류, 출력 토큰 수 불일치, 배경 정착 실패)</td><td>그 단계(길이 또는 b)만 제외, 사유 기록, 같은 부팅의 다른 단계는 유지</td></tr><tr><td>SKIPPED_MEM</td><td>부팅 로그의 실제 풀로 n·(L+512) &gt; 0.85 × 풀</td><td>셀 결과 없음으로 표시(대체 값 없음)</td></tr><tr><td>DEAD</td><td>서버 프로세스 사망</td><td>그 시도 전체 무효, 부팅 1회 재시도; 재시도도 죽으면 INCOMPLETE(Job rc 17)</td></tr><tr><td>BOOT_INVALID</td><td>decode mamba 풀 &lt; 64</td><td>부팅 무효(재시도 포함)</td></tr><tr><td>게이트 무효 경로</td><td>Nano 토큰 게이트가 PASS가 아닌 경로</td><td>그 경로의 Nano 부팅을 분석에서 제외, 보고서에 표시(직전과 같은 규칙)</td></tr><tr><td>로그 줄 없음</td><td>옵션이 로그를 내지 않음</td><td>보내는 쪽 요청별 값은 NOT AVAILABLE, 합계(지표)만 보고; 받는 쪽은 <code>client_fallback</code> 창으로 평가하고 표시</td></tr><tr><td>시계 어긋남</td><td><code>start − t_send</code> ∉ [0, 0.5 s]</td><td>해당 이벤트 창을 <code>client_fallback</code>으로</td></tr><tr><td>부팅 간 불일치</td><td>두 부팅 중앙값이 10% 넘게 다름</td><td><code>boot_disagree</code> 표시, 라벨은 두 값을 함께 적음</td></tr></table>
+<p>실행 순서는 부팅 블록 안에서 무작위이고, 모든 쌍은 같은 프롬프트(태그·길이·k)와 서버 seed를 쓴다. 자동 재시도는 부팅 1회뿐이다. 재실행(새 Job)이 필요하면 새 job name으로 하고 실패 셀만 골랐다는 사실을 적는다.</p>
+
+<h2>[rev0 §9]. 기대값(첫 원리 모형, 측정 아님)과 어긋날 때의 뜻</h2>
+<ul>
+<li><b>보내는 쪽</b>: 32k는 prefill이 한 건씩 직렬이고 전달이 prefill 뒤를 따라가므로 큐가 거의 쌓이지 않는다 — 기대 비가 n=1과 거의 같다(Nano TCP 0.13, a31 TCP 1.0–1.1, NVLink &lt;0.02). 큐 대기가 드러나는 곳은 <b>4k</b>(4건이 한 배치로 끝나 전달이 1개 큐에 줄 선다): a31 TCP n=16 기대 비 2.35. 그러므로 등록 라벨 셀(32k, n=8)은 <b>n=1 라벨을 거의 그대로 재현할 것으로 예상</b>되고, “큐 대기 때문에 비가 커지는가”의 답은 참고 라벨 셀(4k, n=16)에서 나온다.</li>
+<li>어긋남의 뜻: 32k n=8 a31 TCP 비가 1.3을 넘으면 전달이 prefill을 못 따라가 큐가 쌓이는 것(전달 속도가 동시 요청에서 더 느려짐 — TCP 스레드 1개 가설과 일치하는 방향). Nano TCP가 0.2에 닿으면 상태(143.5 MB) + 동시성 효과.</li>
+<li><b>받는 쪽</b>: 기대를 숫자로 세우지 못한다 — 직전 Job에는 chunk 시각열이 없어 토큰 간격의 변동(sham 분산)을 예보할 자료가 없다. 정성적 가설만 둔다: TCP 경로는 decode 쪽 수신 CPU 스레드와 H2D 복사가 22-CPU cgroup 안에서 decode 스케줄러와 경합할 수 있고(a31 32k는 4.16 GB를 약 3.2 s 동안 받는다), NVLink 경로는 전달이 8–25 ms로 짧아 step 1–3개에 해당한다. 어긋남의 뜻은 결과를 본 뒤 분석 보고서에 적는다.</li>
+</ul>
+
+<h2>[rev0 §10]. 검출 한계와 검출력 사전 계산</h2>
+<ul>
+<li><b>시각 해상도</b>: chunk는 step마다 하나(최대) → 간격 해상도는 1 step(약 10–20 ms, <b>미측정</b> 가정). NVLink 전달 8–25 ms(직전 측정)는 step 1–3개이므로 <b>한 전달 이벤트의 효과는 step 단위 양자화 안에 든다</b>. 3 step으로 늘린 창에서 전달 시간 X만큼 토큰이 정체하면 창 평균 간격은 약 X ÷ (3 step)만큼 늘어난다 — step 12 ms 가정에서 X=8 ms → 약 +22%, X=25 ms → 약 +69%(<b>전체 정지의 상한</b>). 부분 간섭은 이보다 작고, 그 크기를 10% 미만으로 구별할 수 있는지는 아래 sham 분산에 달려 있다.</li>
+<li><b>MDE 조건</b>: 셀 사건 수 n = 16이면 t<sub>0.95,15</sub> = 1.753이므로 MDE ≤ 10%가 되려면 sham 값의 sd ≤ 0.228 (상대, 이벤트당)이어야 한다. 3 step 창의 sham sd가 이 값 이하인지는 <b>자료 없이 예보할 수 없다</b>(단 step 간격 변동의 상대 sd가 s이면 독립 가정에서 3 step 평균의 sd는 s/√3이므로 s ≤ 0.40이면 충족 — 가정, 미측정). 예보가 미달이면 §11 라벨은 <code>UNRESOLVED</code>로 나오고 접지 않는다. <b>제출 전에 이 예보를 닫을 방법은 GPU 시험(리허설)뿐</b>이다 — 이 사전등록은 닫지 못한 채 §12에 남긴다(미달인 채 caveat로만 공시하고 제출하지 않는다는 규칙에 대한 정직한 표시: 사용자 결정 필요).</li>
+<li><b>긴 창의 sham 부재</b>: a31·TCP·32k 전달(약 3.2 s)은 조용한 구간(약 3.0 s)보다 길어 sham 창이 맞지 않을 수 있다 → 그 셀은 <code>UNRESOLVED</code>가 될 수 있다(사전 고지). 이 경우 (i)과 사건 값은 보고하되 접는 근거로 쓰지 않는다.</li>
+<li><b>클라이언트 지터</b>: 배경 16 스트림을 한 파이썬 프로세스의 스레드로 읽는다(GIL; 줄 수신 직후 시각을 찍고 chunk를 파싱하지 않는다). 지터는 sham 분산에 그대로 들어가므로 별도 보정은 없다. 22-CPU cgroup의 throttle(직전 Job: 145 기간 / 429 s)이 같은 방식으로 들어간다 — <code>cpu.stat</code> 스냅샷으로 사후 대조.</li>
+<li><b>completion_tokens 필드</b>: chunk의 <code>meta_info.completion_tokens</code>를 정규식으로 읽는다. 필드가 없으면 토큰 수 −1이 기록되어 곡선이 비고(분석기는 −1을 버린다) 받는 쪽 (ii)·(iii)은 NOT AVAILABLE이 된다(<code>BG_EPOCH_START.tokens_parsed</code>가 거짓).</li>
+<li><b>서버 직렬화 비용</b>: 누적 chunk가 길어질수록(배경 최대 4000토큰) decode 서버의 HTTP 프로세스가 느려진다. epoch 안에서 서서히 변하는 성분이라 같은 이벤트의 조용한 구간(sham)과 같은 시각에서 비교해 상쇄를 기대하지만, 이벤트 자체(긴 요청 chunk 처리 + 전달 완료 처리)가 이 프로세스에 일을 더하는 부분은 구분하지 못한다. 서버 내부 step 시간 변화와 HTTP 프로세스 지연을 이 측정으로 가를 수 없다.</li>
+<li><b>전달 시간 해상도</b>: 직전과 같다 — 끝점은 prefill 스케줄러 루프 한 바퀴(poll)이고 NVLink 끝점은 Success 통지(조기 Success 가능성은 직전 감사의 미해소 항목, 이 Job도 해소하지 못한다). 큐 대기와 전송은 가르지 못한다(§3 확인 3).</li>
+<li><b>보내는 쪽</b>: 라벨 비는 평균의 비이고 분산 예보는 필요 없다(경계는 0.2·0.5, 기대 비와의 거리: 32k는 경계에서 먼 편 — Nano TCP 0.13 vs 0.2 사이 여유가 가장 작다). 부팅 불일치 10%는 직전 Job에서 2셀이 넘은 전례가 있다.</li>
+</ul>
+
+<h2>[rev0 §11]. 접는 기준 — <span style="color:#3b78d8">사용자 확정 전 제안</span> (메인 세션 제안을 옮겨 적음)</h2>
+<div class="prop">
+<p><b>받는 쪽</b>(제안 원문): 32k 한 건 전달 구간에서 배경 요청 토큰 간격의 증가가 기준 구간 대비 10% 미만이고 두 모델 차가 그 안이면 그 경로에서 “받는 쪽 간섭 차별점”을 접는다.</p>
+<p><b>보내는 쪽</b>(제안 원문): n=16·32k에서 전달 시간(대기 포함) ÷ prefill 시간이 두 모델 모두 0.2 미만이면 접는다, a31 ≥ 0.5이고 Nano &lt; 0.2이면 유지한다.</p>
+<p><b>구현 해석(이 사전등록이 코드에 넣은 것 — 확정 전이므로 바꿀 수 있다)</b>:</p>
+<ol>
+<li>받는 쪽 라벨 셀 = (32768, <b>b=16</b>) (가장 센 부하; b=8은 용량 반응으로 보고만). 경로별로 두 모델의 이벤트 값(§7)에 대해: <b>FOLD</b> = 두 모델의 95% 구간 상한이 모두 &lt; 0.10 이고 두 모델 점추정의 차 &lt; 0.10 이고 두 셀 모두 MDE ≤ 0.10. <b>KEEP</b> = 한 모델이라도 95% 구간 하한 &gt; 0.10 (MDE 조건 충족 시). 그 밖에는 <b>INTERMEDIATE</b>, MDE가 한계를 넘거나 sham이 없으면 <b>UNRESOLVED(접지 않음)</b>. 제안 원문에 없는 추가 조건은 “MDE ≤ 0.10”(검출 불가능한 셀을 ‘증가 없음’으로 접는 것을 막기 위함)과 “구간 상한”(점추정이 아니라)이다.</li>
+<li>보내는 쪽 라벨 셀 = (32768, <b>n=8</b>) — <b>제안의 n=16과 다르다</b>: a31 32k × 16건은 메모리에 안 들어간다(풀의 146%). n=8은 a31이 들어가는 같은 n(72.9%)이다. Nano는 (32768, 16)을 추가 셀로 두므로 Nano 쪽은 제안 원문 셀이 존재한다(보고만, 라벨은 n=8로). 규칙은 제안대로: 두 모델 비 &lt; 0.2 → FOLD, a31 ≥ 0.5이고 Nano &lt; 0.2 → KEEP, 그 밖 INTERMEDIATE. 비는 부팅별 평균의 평균.</li>
+<li>참고 라벨 셀 (4096, 16)은 같은 규칙으로 계산하지만 접는 근거가 아니다(§9: 큐 대기가 드러나는 곳).</li>
+</ol>
+<p><b>확정 칸</b>(사용자): 받는 쪽 임계 10%·“두 모델 차” 기준 / 보내는 쪽 임계 0.2·0.5 / n=8 대체 / MDE 조건 추가 — <b>미확정</b>. 확정 전에는 봉인하지 않는다.</p>
+</div>
+
+<h2>[rev0 §12]. 미해결·한계 (확인하지 못한 것)</h2>
+<ul>
+<li><b>로그 옵션의 동작 미검증</b>: <code>--enable-request-time-stats-logging</code>가 이 이미지에서 prefill 서버의 요청 완료 시 위 형식의 줄을 실제로 쓰는지 GPU 없이 확인할 수 없다(줄 형식은 코드 읽기와 CPU 시험의 모조 줄로만 검증). 없으면 §8 “로그 줄 없음” 규칙으로 격하된다(보내는 쪽 요청별 분해 불가).</li>
+<li><b>abort의 분리 모드 동작 미검증</b>(§3 확인 2). 실패하면 배경이 자연 종료될 때까지 기다리는 경로로 떨어져 시간이 늘어난다(시간 모형에 없음).</li>
+<li><b>클라이언트·서버 시계 동일 가정</b>(perf_counter = CLOCK_MONOTONIC): Job 안 검사만 있다.</li>
+<li>첫 원리 시간·기대값은 직전 Job의 측정(전달)과 가정(prefill 효율, decode step, 배경 step)을 섞은 것이다. step 값(Nano 12.5 ms, a31 10 ms, b당 +0.4 ms)은 <b>미측정 가정</b>.</li>
+<li>a31은 dummy 가중치 변형, 직전과 같은 범위의 한계(NVLink a31 출력 일치는 조건부 증거, Success 통지 시점 문제 미해소)를 이어받는다.</li>
+<li>decode 서버가 같은 시각에 받는 전달은 단일 세션이라 큐 1개로 직렬이다(§3 확인 3). 다중 decode 서버·다중 세션(큐 4개 분산)의 동작은 이 Job의 범위 밖이다.</li>
+<li>받는 쪽 (ii)·(iii)를 서버 내부 step 시간으로 확인할 수단이 없다(§3 확인 1) — 클라이언트 chunk 시각 기준이다.</li>
+<li>노드 간(2노드)·실행 중 선점 이전·cuda graph 켠 prefill 분모는 이 Job의 범위 밖이다.</li>
+</ul>
+
+<h2>[rev0 §13]. 시간 예산과 축소안</h2>
+<p>모형은 <code>xl_spec.time_model()</code>(분 단위, 직전 Job에서 러너 추정 75.2분 ↔ 실제 컨테이너 75.2분(1.254 h)이 맞았다는 근거는 있으나 이번 모형의 새 항목(배경 올림·epoch 갱신·abort)은 <b>미측정 가정</b>). A100 2장 기준 GPU-시간 = 2 × 벽시계 시간.</p>
+<table><tr><th>안</th><th>러너 추정(분)</th><th>기대 GPU-시간(2장)</th><th>하드 캡(분, ×1.3)</th><th>캡 기준 GPU-시간</th></tr><tr><td>정본안(이 사전등록)</td><td>111.9</td><td>3.73</td><td>146</td><td>4.87</td></tr><tr><td>축소 A: K 6, Nano 32k n=16 셀 제외</td><td>88.9</td><td>2.96</td><td>116</td><td>3.87</td></tr><tr><td>축소 B: K 8, Nano 32k n=16 셀 제외</td><td>103.1</td><td>3.44</td><td>135</td><td>4.50</td></tr><tr><td>축소 C: K 6, 셀 제외, b {0,16}만</td><td>73.3</td><td>2.44</td><td>96</td><td>3.20</td></tr></table>
+<table><tr><th>(모델,경로) 부팅 1회</th><th>부팅(분)</th><th>워밍업(분)</th><th>받는 쪽(분)</th><th>보내는 쪽(분)</th><th>합계(분)</th></tr><tr><td>nano_tcp</td><td>1.25</td><td>0.22</td><td>7.39</td><td>5.66</td><td>14.77</td></tr><tr><td>nano_nvlink</td><td>1.25</td><td>0.21</td><td>7.12</td><td>5.53</td><td>14.36</td></tr><tr><td>a31_tcp</td><td>1.0</td><td>0.25</td><td>8.12</td><td>3.47</td><td>13.1</td></tr><tr><td>a31_nvlink</td><td>1.0</td><td>0.18</td><td>6.48</td><td>2.74</td><td>10.64</td></tr></table>
+<p>게이트(3부팅) 6.1분 포함, 부팅 8회 + 게이트 3회. 기대 3.73 GPU-시간은 3–4 GPU-시간 지침 안이고, 하드 캡(146분 = 4.87 GPU-시간)은 지침 위지만 <b>상한이지 기대치가 아니다</b>(이 캡은 <code>xl_job.sh</code>의 <code>timeout</code>이며 <code>vesslctl</code>에는 시계 상한 플래그가 없다).
+<b>줄이는 순서(질문이 어떻게 줄어드는가)</b>:
+① Nano 32k n=16 셀 제외 — 잃는 것: 제안 원문 셀(n=16·32k)을 Nano에서 직접 보는 것; ② K 8→6 — 잃는 것: 사건 수 16→12(검출력 하락, MDE ×1.15 정도); ③ b=8 수준 제외 — 잃는 것: 받는 쪽 부하의 용량 반응(b=0 vs 16 두 점만 남음, Q3–Q5의 b 의존성). 축소 C는 ①②③ 전부이며 보내는 쪽 질문(Q1·Q2)은 그대로다.</p>
+<p>예상 소요 = 러너 추정 + 러너 밖(이미지 pull, install_runtime, a31 변형 생성, 분석) 약 15–30분(직전 Job 값 기준, <b>미측정</b>).</p>
+
+<h2>[rev0 §14]. 말할 수 있는 문장과 금지 문장</h2>
+<div class="no">
+<p><b>금지</b>(직전 감사의 인용 금지 목록을 이어받고 이 Job에서 새로 생기는 것을 더한다):</p>
+<ul>
+<li>“부하 시 전달이 X이다” 같은 일반화 — 이 Job은 단일 decode 서버(큐 1개)·두 모델·두 경로·등록한 b·n·길이에서의 값이다.</li>
+<li>“받는 쪽 간섭이 없다/있다”를 서버 내부 step 시간에 대한 문장으로 말하는 것(클라이언트 chunk 시각 기준이다).</li>
+<li>UNRESOLVED 셀을 “증가 없음”으로 읽는 것, MDE 없이 “10% 미만”이라 쓰는 것.</li>
+<li>큐 대기를 직접 측정한 값처럼 쓰는 것(추정 대기는 n=1 대비 차이다). 전달 시간과 prefill 시간이 겹치는 정도를 말하는 것(이 Job은 prefill 종료 시점 전달만 다룬다).</li>
+<li>“차별점은 노드 간에서만 남는다”, 이 Job의 loopback 값으로 하는 노드 간 망 문장, 실행 중 선점 이전 비용 문장, NVLink 복사 완료까지 시간 문장(직전 금지 목록 그대로).</li>
+<li>a31 결과를 실제 hybrid 모델의 결과로 쓰는 것(dummy 가중치 변형, attention 31층).</li>
+</ul></div>
+<p><b>말할 수 있는 문장</b>(결과가 허락하는 범위에서만, 숫자는 분석 보고서에서):</p>
+<ul>
+<li>“VESSL A100-SXM ×2 한 노드, 공개 SGLang 분리 모드(단일 decode 서버, 전달 큐 1개), 긴 요청 n건 동시 전송에서 (모델, 경로, 길이)별 전달 시간(큐 대기 포함) ÷ prefill 시간은 …이다.” (등록 라벨 셀과 참고 라벨 셀을 함께)</li>
+<li>“decode 서버에 배경 스트림 b개가 있을 때 같은 길이 요청의 지표 전달 시간은 b=0 대비 …배.”</li>
+<li>“클라이언트 chunk 시각 기준으로, 전달 구간의 배경 토큰 간격은 같은 부팅의 조용한 구간 대비 …(95% 구간 …), 최소 검출 증가는 …였다(또는 UNRESOLVED).”</li>
+<li>“합류 후 토큰 간격은 …(cuda graph 패딩·장문 KV 포함).”</li>
+</ul>
+
+<h2>[rev0 §15]. 시험·봉인·제출</h2>
+<ul>
+<li>CPU 시험(<code>tests/</code>): <code>test_xfer_load_spec.py</code>(계획·메모리 산술·서버 인자 = 직전 + 로그 옵션·캡·시간 예산), <code>test_xfer_load_runner.py</code>(가짜 prefill/decode 서버로 chunk 시각 기록·이중 전송·동시 전송·배경 epoch와 abort·이벤트·부팅 한 시도 전체·VOID·SKIPPED_MEM·프로세스 사망·재시도·게이트 부팅), <code>test_xfer_load_analyze.py</code>(로그 줄 파싱·토큰 곡선·sham·MDE·라벨 경계·합성 raw 종단 + <b>워밍업 섞기 변이 시험</b>·시계 어긋남 대체), <code>test_xfer_load_job.py</code>(미봉인 거부·배타 모드·지문·<b>Job 배치를 흉내 낸 results→볼륨 심볼릭 링크 배치에서 경로 확인</b>: 옛 <code>${here}/../..</code> 형태가 체크아웃 밖으로 나감을 보이고, 어휘적 부모 경로가 맞음을 확인).</li>
+<li><b>경로</b>: <code>xl_job.sh</code>는 <code>eng="$(dirname "$(dirname "${here}")")"</code>(사전식 부모)로 <code>scripts/</code>를 찾고, 요약은 <code>${here}/../xfer_load_runs/&lt;job&gt;</code> 한 단계만 올라간다. Python 쪽은 <code>os.path.abspath</code>·<code>Path.parent</code>만 쓰고 <code>resolve()</code>를 쓰지 않는다. 직전 첫 제출이 이 때문에 55초 만에 실패했다.</li>
+<li>봉인: <b>하지 않았다.</b> 접는 기준 확정(§11) 뒤 <code>xl_digest.py make</code>(xl_*·xt_* 하네스, analytic_terms, engine_tree, make_variant, 이미지 recipe, <code>vessl.xfer.env</code>, plan sha 포함). 봉인 후 <code>PDMUX_XLOAD_SEALED=1</code>로만 시작한다.</li>
+<li>제출(승인 필요): <code>PDMUX_VESSL_ENV=workspace/engine-port/scripts/vessl/vessl.xfer.env scripts/vessl/launch.sh --campaign xfer_load --target workspace/engine-port/results/xfer_load/xl_job.sh --env PDMUX_XLOAD_SEALED=1</code> (dry-run 출력 기록: <code>DRYRUN_launch_rev0_2026-11-22.txt</code>). 회수: <code>fetch.sh xfer_load &lt;job&gt;</code> → <code>results/xfer_load_runs/&lt;job&gt;/raw/</code>.</li>
+<li>이 Job이 채우는 COSTMODEL 칸: 미지정(메인 세션이 지정).</li>
+</ul>
+
+<p class="note">이 Job이 채우는 COSTMODEL 칸: 미지정(메인 세션이 지정).</p>
+</body></html>

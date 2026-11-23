@@ -1,0 +1,290 @@
+{
+ "whole_job": {
+  "0": {
+   "n": 55766,
+   "frac_any_non_idle_reason": 0.36509701251658716,
+   "bits": {
+    "SwPowerCap_0x4": 20360
+   },
+   "frac_swpowercap": 0.36509701251658716,
+   "busy_sm_mhz_mean": 1382.7156315225363,
+   "max_power_w": 434.23,
+   "min_busy_sm_mhz": 210.0
+  },
+  "1": {
+   "n": 55766,
+   "frac_any_non_idle_reason": 0.0,
+   "bits": {},
+   "frac_swpowercap": 0.0,
+   "busy_sm_mhz_mean": 1409.9768817307877,
+   "max_power_w": 334.62,
+   "min_busy_sm_mhz": 210.0
+  }
+ },
+ "boots": {
+  "XLOAD_b0_a31_nvlink.attempt0": {
+   "ready_utc": 1795374719.0,
+   "end_utc": 1795375172.0,
+   "gpu0": {
+    "n": 4265,
+    "frac_any_non_idle_reason": 0.3765533411488863,
+    "bits": {
+     "SwPowerCap_0x4": 1606
+    },
+    "frac_swpowercap": 0.3765533411488863,
+    "busy_sm_mhz_mean": 1378.4630715123094,
+    "max_power_w": 434.23,
+    "min_busy_sm_mhz": 1245.0
+   },
+   "gpu1": {
+    "n": 4265,
+    "frac_any_non_idle_reason": 0.0,
+    "bits": {},
+    "frac_swpowercap": 0.0,
+    "busy_sm_mhz_mean": 1410.0,
+    "max_power_w": 307.31,
+    "min_busy_sm_mhz": 1410.0
+   }
+  },
+  "XLOAD_b0_a31_tcp.attempt0": {
+   "ready_utc": 1795376844.0,
+   "end_utc": 1795377477.0,
+   "gpu0": {
+    "n": 6316,
+    "frac_any_non_idle_reason": 0.27644078530715643,
+    "bits": {
+     "SwPowerCap_0x4": 1746
+    },
+    "frac_swpowercap": 0.27644078530715643,
+    "busy_sm_mhz_mean": 1386.3766624445852,
+    "max_power_w": 431.5,
+    "min_busy_sm_mhz": 1275.0
+   },
+   "gpu1": {
+    "n": 6316,
+    "frac_any_non_idle_reason": 0.0,
+    "bits": {},
+    "frac_swpowercap": 0.0,
+    "busy_sm_mhz_mean": 1410.0,
+    "max_power_w": 315.36,
+    "min_busy_sm_mhz": 1410.0
+   }
+  },
+  "XLOAD_b0_nano_nvlink.attempt0": {
+   "ready_utc": 1795376089.0,
+   "end_utc": 1795376776.0,
+   "gpu0": {
+    "n": 6854,
+    "frac_any_non_idle_reason": 0.5100671140939598,
+    "bits": {
+     "SwPowerCap_0x4": 3496
+    },
+    "frac_swpowercap": 0.5100671140939598,
+    "busy_sm_mhz_mean": 1376.640647796907,
+    "max_power_w": 429.47,
+    "min_busy_sm_mhz": 1260.0
+   },
+   "gpu1": {
+    "n": 6854,
+    "frac_any_non_idle_reason": 0.0,
+    "bits": {},
+    "frac_swpowercap": 0.0,
+    "busy_sm_mhz_mean": 1410.0,
+    "max_power_w": 334.62,
+    "min_busy_sm_mhz": 1410.0
+   }
+  },
+  "XLOAD_b0_nano_tcp.attempt0": {
+   "ready_utc": 1795375254.0,
+   "end_utc": 1795376006.0,
+   "gpu0": {
+    "n": 7106,
+    "frac_any_non_idle_reason": 0.48086124401913877,
+    "bits": {
+     "SwPowerCap_0x4": 3417
+    },
+    "frac_swpowercap": 0.48086124401913877,
+    "busy_sm_mhz_mean": 1378.1677455671263,
+    "max_power_w": 429.67,
+    "min_busy_sm_mhz": 1260.0
+   },
+   "gpu1": {
+    "n": 7106,
+    "frac_any_non_idle_reason": 0.0,
+    "bits": {},
+    "frac_swpowercap": 0.0,
+    "busy_sm_mhz_mean": 1410.0,
+    "max_power_w": 327.32,
+    "min_busy_sm_mhz": 1410.0
+   }
+  },
+  "XLOAD_b1_a31_nvlink.attempt0": {
+   "ready_utc": 1795379583.0,
+   "end_utc": 1795380037.0,
+   "gpu0": {
+    "n": 4531,
+    "frac_any_non_idle_reason": 0.3833590818803796,
+    "bits": {
+     "SwPowerCap_0x4": 1737
+    },
+    "frac_swpowercap": 0.3833590818803796,
+    "busy_sm_mhz_mean": 1377.7951887000663,
+    "max_power_w": 428.93,
+    "min_busy_sm_mhz": 1245.0
+   },
+   "gpu1": {
+    "n": 4531,
+    "frac_any_non_idle_reason": 0.0,
+    "bits": {},
+    "frac_swpowercap": 0.0,
+    "busy_sm_mhz_mean": 1410.0,
+    "max_power_w": 308.94,
+    "min_busy_sm_mhz": 1410.0
+   }
+  },
+  "XLOAD_b1_a31_tcp.attempt0": {
+   "ready_utc": 1795377545.0,
+   "end_utc": 1795377935.0,
+   "gpu0": {
+    "n": 3714,
+    "frac_any_non_idle_reason": 0.2514808831448573,
+    "bits": {
+     "SwPowerCap_0x4": 934
+    },
+    "frac_swpowercap": 0.2514808831448573,
+    "busy_sm_mhz_mean": 1390.0888529886915,
+    "max_power_w": 425.7,
+    "min_busy_sm_mhz": 1290.0
+   },
+   "gpu1": {
+    "n": 3714,
+    "frac_any_non_idle_reason": 0.0,
+    "bits": {},
+    "frac_swpowercap": 0.0,
+    "busy_sm_mhz_mean": 1410.0,
+    "max_power_w": 300.56,
+    "min_busy_sm_mhz": 1410.0
+   }
+  },
+  "XLOAD_b1_nano_nvlink.attempt0": {
+   "ready_utc": 1795378016.0,
+   "end_utc": 1795378708.0,
+   "gpu0": {
+    "n": 6735,
+    "frac_any_non_idle_reason": 0.510913140311804,
+    "bits": {
+     "SwPowerCap_0x4": 3441
+    },
+    "frac_swpowercap": 0.510913140311804,
+    "busy_sm_mhz_mean": 1376.9331848552338,
+    "max_power_w": 429.77,
+    "min_busy_sm_mhz": 1260.0
+   },
+   "gpu1": {
+    "n": 6735,
+    "frac_any_non_idle_reason": 0.0,
+    "bits": {},
+    "frac_swpowercap": 0.0,
+    "busy_sm_mhz_mean": 1410.0,
+    "max_power_w": 330.08,
+    "min_busy_sm_mhz": 1410.0
+   }
+  },
+  "XLOAD_b1_nano_tcp.attempt0": {
+   "ready_utc": 1795378788.0,
+   "end_utc": 1795379513.0,
+   "gpu0": {
+    "n": 6401,
+    "frac_any_non_idle_reason": 0.5182002812060615,
+    "bits": {
+     "SwPowerCap_0x4": 3317
+    },
+    "frac_swpowercap": 0.5182002812060615,
+    "busy_sm_mhz_mean": 1375.3554132166848,
+    "max_power_w": 430.39,
+    "min_busy_sm_mhz": 1260.0
+   },
+   "gpu1": {
+    "n": 6401,
+    "frac_any_non_idle_reason": 0.0,
+    "bits": {},
+    "frac_swpowercap": 0.0,
+    "busy_sm_mhz_mean": 1410.0,
+    "max_power_w": 332.89,
+    "min_busy_sm_mhz": 1410.0
+   }
+  },
+  "XLOAD_gate_nvlink.attempt0": {
+   "ready_utc": 1795374617.0,
+   "end_utc": 1795374650.0,
+   "gpu0": {
+    "n": 329,
+    "frac_any_non_idle_reason": 0.6534954407294833,
+    "bits": {
+     "SwPowerCap_0x4": 215
+    },
+    "frac_swpowercap": 0.6534954407294833,
+    "busy_sm_mhz_mean": 1367.142857142857,
+    "max_power_w": 429.47,
+    "min_busy_sm_mhz": 1275.0
+   },
+   "gpu1": {
+    "n": 329,
+    "frac_any_non_idle_reason": 0.0,
+    "bits": {},
+    "frac_swpowercap": 0.0,
+    "busy_sm_mhz_mean": 1410.0,
+    "max_power_w": 297.5,
+    "min_busy_sm_mhz": 1410.0
+   }
+  },
+  "XLOAD_gate_tcp.attempt0": {
+   "ready_utc": 1795374497.0,
+   "end_utc": 1795374534.0,
+   "gpu0": {
+    "n": 369,
+    "frac_any_non_idle_reason": 0.5934959349593496,
+    "bits": {
+     "SwPowerCap_0x4": 219
+    },
+    "frac_swpowercap": 0.5934959349593496,
+    "busy_sm_mhz_mean": 1368.821138211382,
+    "max_power_w": 428.39,
+    "min_busy_sm_mhz": 1260.0
+   },
+   "gpu1": {
+    "n": 369,
+    "frac_any_non_idle_reason": 0.0,
+    "bits": {},
+    "frac_swpowercap": 0.0,
+    "busy_sm_mhz_mean": 1410.0,
+    "max_power_w": 296.32,
+    "min_busy_sm_mhz": 1410.0
+   }
+  },
+  "XLOAD_gate_unified.attempt0": {
+   "ready_utc": 1795374382.0,
+   "end_utc": 1795374414.0,
+   "gpu0": {
+    "n": 319,
+    "frac_any_non_idle_reason": 0.6927899686520376,
+    "bits": {
+     "SwPowerCap_0x4": 221
+    },
+    "frac_swpowercap": 0.6927899686520376,
+    "busy_sm_mhz_mean": 1356.4890282131662,
+    "max_power_w": 432.46,
+    "min_busy_sm_mhz": 1260.0
+   },
+   "gpu1": {
+    "n": 319,
+    "frac_any_non_idle_reason": 0.0,
+    "bits": {},
+    "frac_swpowercap": 0.0,
+    "busy_sm_mhz_mean": null,
+    "max_power_w": 62.67,
+    "min_busy_sm_mhz": null
+   }
+  }
+ }
+}
