@@ -228,7 +228,7 @@ def close_call(lp_by_boot: dict, boot_pairs: list) -> dict:
             "close_share": share, "close_holds": bool(share is not None and share >= G.MM_CLOSE_SHARE), "rows": rows}
 
 
-def mm_labels(u: dict, d: dict, ci: dict, cc_u: dict, cc_d: dict, adjudicable: bool, why: str = "") -> dict:
+def mm_labels(u: dict, d: dict, ci: dict, cc_u: dict, cc_d: dict, adjudicable: bool, why: str = "", disagg_only_blocked: bool = False) -> dict:
     """The design's table.  u, d = {"n_diff", "n"} pair sums of the unified / disaggregated mode (design: /240 each).  Labels are not exclusive; empty -> 가르지 못함.
     CHOICE-3: the gap between 'disaggregated 12/240 or more' and 'unified 0' (U = 0 and 0 < D < 12/240, or U = D = 0) is 가르지 못함, never a verdict.
     The label list is coherent by construction: 분리 모드에서만 needs a unified count of 0 so it never sits next to 전달 없이도 생김 / 같은 크기; 같은 크기 needs 전달 없이도 생김;
@@ -248,8 +248,11 @@ def mm_labels(u: dict, d: dict, ci: dict, cc_u: dict, cc_d: dict, adjudicable: b
         if contains0 and small:
             labels.append(LABEL_SAME_SIZE)
     if u["n_diff"] == 0 and fd >= G.MM_DISAGG_ONLY_MIN_FRAC:
-        labels.append(LABEL_DISAGG_ONLY)
-        detail["disagg_only_via"] = "ratio"
+        if disagg_only_blocked:
+            detail["disagg_only_blocked"] = "a disaggregated boot came from a not-OK attempt (audit r2 D) and the pairs WITHOUT it do not show the mismatch"
+        else:
+            labels.append(LABEL_DISAGG_ONLY)
+            detail["disagg_only_via"] = "ratio"
     detail["far_from_close_call_by_mode"] = {"unified": cc_u["n_far"], "disaggregated": cc_d["n_far"]}      # descriptive only (audit r1 B2: no label from this path)
     if cc_u["close_holds"] or cc_d["close_holds"]:
         detail["close_call_modes"] = [m for m, c in (("unified", cc_u), ("disaggregated", cc_d)) if c["close_holds"]]
@@ -339,7 +342,8 @@ def mult_by_boot(cells: dict, pred_ms: float) -> dict:
     out = {}
     for b in G.B_GRID:
         a, c = cells.get((b, hi_L), []), cells.get((b, lo_L), [])
-        out[b] = ((sum(a) / len(a) - sum(c) / len(c)) / pred_ms) if (len(a) >= G.MIN_EVENTS_CELL and len(c) >= G.MIN_EVENTS_CELL) else None
+        ok = len(a) >= G.MIN_EVENTS_CELL and len(c) >= G.MIN_EVENTS_CELL and abs(len(a) - len(c)) <= G.MAX_LEN_COUNT_DIFF      # audit r2 C
+        out[b] = ((sum(a) / len(a) - sum(c) / len(c)) / pred_ms) if ok else None
     return out
 
 
@@ -412,6 +416,21 @@ def _contains0(x: dict) -> bool:
     return x["lo"] <= 0 <= x["hi"]
 
 
+def position_balance(pos_rows: list) -> dict:
+    """pos_rows = [(b, L, epoch_pos)] of the VALID events of ONE boot.  Mean epoch position (0 / 1) of each length at each b; `range` = max over lengths of (max - min over b).  Missing events can
+    unbalance a b (the runner's plan is exactly 5 : 5), and a length-dependent position pattern would then enter m(b) as a b-dependent bias."""
+    acc = {}
+    for b, L_, p in pos_rows:
+        acc.setdefault((L_, b), []).append(p)
+    out, rng = {}, 0.0
+    for L_ in sorted({k[0] for k in acc}):
+        means = {b: sum(v) / len(v) for (l2, b), v in acc.items() if l2 == L_}
+        out[L_] = means
+        if means:
+            rng = max(rng, max(means.values()) - min(means.values()))
+    return {"mean_pos": out, "range": rng}
+
+
 def share_in_zone(sh: dict, zone: tuple) -> bool:
     """The 95 % bootstrap interval of s lies wholly inside `zone`: at most 2.5 % of ALL resamples (T <= 0 ones included, they count as outside on both sides) fall below the zone and
     at most 2.5 % above it."""
@@ -436,6 +455,8 @@ def grid_label(gi: dict) -> dict:
     tot = inc["total"]
     if TOTAL_MUST_RESOLVE and (tot["point"] <= 0 or _contains0(tot)):
         return {"label": LABEL_UNRESOLVED, "reason": "total change (b=8 -> b=23) not resolved above 0"}
+    if gi.get("position_range") is not None and gi["position_range"] > G.POS_RANGE_MAX:
+        return {"label": LABEL_UNRESOLVED, "reason": f"mean epoch position of a length differs by {gi['position_range']:.2f} > {G.POS_RANGE_MAX} between b values (events were lost unevenly)"}
     if sh["point"] is None or not sh.get("draws"):
         return {"label": LABEL_UNRESOLVED, "reason": "boundary share not defined (total change not positive in enough draws)"}
     info = {"share": sh["point"], "share_lo": sh["lo"], "share_hi": sh["hi"], "share_by_boot": sh["by_boot"], "share_resamples_with_T_le_0": sh["n_bad"]}
@@ -608,7 +629,12 @@ def analyze_mm(boots: dict, gate_ok: bool) -> dict:
     why = "" if (have_all and gate_ok) else ("gate" if not gate_ok else "missing_boots_or_requests")
     ci = ratio_diff_ci([(p["n_diff"], p["n"]) for p in md["boot_pairs_rep1"]], [(p["n_diff"], p["n"]) for p in mu["boot_pairs_rep1"]]) if have_all else {"point": None, "lo": None, "hi": None}
     res["ratio_diff_ci"] = ci
-    res["labels"] = mm_labels(u, d, ci, mu["close_call"], md["close_call"], have_all and gate_ok, why) if (u["n"] and d["n"]) else \
+    reused = [i for i in md["boots"] if boots[i].get("mm_only_from_not_ok_attempt")]
+    excl = [p_ for p_ in md["boot_pairs_rep1"] if not any(i in p_["pair"] for i in reused)] if reused else md["boot_pairs_rep1"]
+    n_ex, d_ex = sum(p_["n"] for p_ in excl), sum(p_["n_diff"] for p_ in excl)
+    blocked = bool(reused) and (n_ex == 0 or d_ex < G.MM_REUSE_MIN_DIFF_PER_80 * n_ex / 80.0)
+    res["reused_boot_check"] = {"reused": reused, "pairs_without_reused": [p_["pair"] for p_ in excl], "n_diff": d_ex, "n": n_ex, "blocked": blocked}
+    res["labels"] = mm_labels(u, d, ci, mu["close_call"], md["close_call"], have_all and gate_ok, why, blocked) if (u["n"] and d["n"]) else \
         {"labels": [], "primary": "NOT_ADJUDICATED_no_pairs", "detail": {}}
     return res
 
@@ -621,6 +647,7 @@ def analyze_grid(boots: dict, gate_ok: bool) -> dict:
     the intervals (fewer than two complete boots -> 가르지 못함)."""
     res = {"models": {}, "stalls": [], "events": {}, "substrate": {}}
     cells = {"server": {}, "client": {}}
+    positions = {"server": {}, "client": {}}
     n_excl = {}
     for bid, bt in sorted(boots.items()):
         meta, ev, d = bt["meta"], bt["events"], bt["dir"]
@@ -672,7 +699,7 @@ def analyze_grid(boots: dict, gate_ok: bool) -> dict:
         srv_vals, rows_out = {}, []
         for e in events:
             w, _ = wins_of[id(e)]
-            row = {"b": e["b"], "L": e["L"], "k": e["k"], "epoch": e.get("epoch", 0), "reason": None}
+            row = {"b": e["b"], "L": e["L"], "k": e["k"], "epoch": e.get("epoch", 0), "epoch_pos": e.get("epoch_pos"), "reason": None}
             if e.get("error") or not (e.get("bg_alive_before") and e.get("bg_alive_after")):
                 row["reason"] = "EVENT_ERROR_OR_BG_DEAD"
             elif e["room"] in stall_rooms:
@@ -695,6 +722,9 @@ def analyze_grid(boots: dict, gate_ok: bool) -> dict:
                        "other_excluded": sum(1 for r in rows_out if r["reason"] and r["reason"] != "BG_ALL_STALL_IN_WINDOW"),
                        "graph_false_join_lines": sum(r.get("graph_false_join", 0) for r in rows_out)}
         cells["server"][bid], cells["client"][bid] = srv_vals, client_vals
+        pos_of = {(e["b"], e["k"]): e.get("epoch_pos") for e in events}
+        positions["server"][bid] = [(r["b"], r["L"], r["epoch_pos"]) for r in rows_out if r["reason"] is None and r["epoch_pos"] is not None]
+        positions["client"][bid] = [(r["b"], r["L"], pos_of.get((r["b"], r["k"]))) for r in cl if r.get("join_extra_ms") is not None and r["b"] > 0 and pos_of.get((r["b"], r["k"])) is not None]
         res["substrate"][bid] = substrate_summary(ev)
     res["exclusion_counts"] = n_excl
     by_cell = {}
@@ -714,6 +744,9 @@ def analyze_grid(boots: dict, gate_ok: bool) -> dict:
         out = {"pred_diff_ms": pred, "boots": ids, "judging": model == G.JUDGE_MODEL}
         for src in ("server", "client"):
             gi = grid_intervals({i: cells[src][i] for i in ids}, pred)
+            pb = {i: position_balance(positions[src][i]) for i in ids}
+            gi["position_by_boot"] = pb
+            gi["position_range"] = max([v["range"] for v in pb.values()] or [0.0]) if all(positions[src].get(i) for i in ids) else float("inf")
             lab = grid_label(gi)
             if model != G.JUDGE_MODEL:
                 lab = dict(lab, descriptive_only=True)          # Nano is descriptive; a31 judges

@@ -19,7 +19,7 @@ py="${PDMUX_XFER_PY:-/opt/sg312-venv/bin/python}"
 summary="${PDMUX_XGRID_SUMMARY:-${here}/../xfer_grid_runs/${name}}"   # one ".." under results/ -> the volume's results/ (exported)
 raw="${summary}/raw"
 cache="${PDMUX_XFER_CACHE:-${data}/runs/${name}/xgrid_cache}"
-cap_min=198                                                           # xg_spec.HARD_CAP_MIN (tested equal): runner estimate 152.0 min x 1.3 (2 a31 grid boots x 10 events per length)
+cap_min=229                                                           # xg_spec.HARD_CAP_MIN (tested equal): runner estimate 175.6 min x 1.3 (2 a31 grid boots x 10 events per length, a background epoch per 2 events)
 
 if [[ "${PDMUX_XGRID_SEALED:-}" != 1 && "${PDMUX_XGRID_TEST_MODE:-}" != 1 ]]; then
   echo "ABORT_UNSEALED: xfer-grid harness not sealed (PREREG_XFER_GRID rev0)" >&2; exit 16

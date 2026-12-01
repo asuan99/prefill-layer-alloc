@@ -1,6 +1,7 @@
 """CPU tests of the xfer-grid runner (results/xfer_grid/xg_runner.py) against local fake prefill / decode / unified HTTP servers: request bodies (the disaggregated logprob
 bodies differ in exactly one value), MM bursts for both modes, logprob payload, session-death detection (log patterns on the real excerpts, prefill HTTP probe),
 reboot rules, graph-list check, event records with the clock pair, GPU snapshot marks.  No GPU, no SGLang."""
+import gzip
 import json
 import os
 import sys
@@ -40,6 +41,10 @@ def handler_stream(fake, kind):
                 return
             fake.bodies[kind].append(body)
             n = body["sampling_params"]["max_new_tokens"]
+            if n > 1000 and fake.abort.is_set() and not fake.live_bg:       # a new epoch's background streams start after the previous abort: re-arm the fake
+                fake.abort.clear()
+            if n > 1000:
+                fake.live_bg += 1
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
@@ -63,6 +68,8 @@ def handler_stream(fake, kind):
                 except OSError:
                     return
                 time.sleep(0.001)
+            if n > 1000:
+                fake.live_bg -= 1
             self.wfile.write(b"data: [DONE]\n\n")
     return D
 
@@ -77,6 +84,7 @@ class Fake:
         self.bodies = {"prefill": [], "decode": [], "unified": []}
         self.dummy_first = dummy_first
         self.metrics_ok = True
+        self.live_bg = 0
         fake = self
 
         class P(BaseHTTPRequestHandler):
@@ -126,6 +134,8 @@ class FakeServer:
         self.name, self.log_path, self._calls = name, Path(log_path), 0
         self.late, self.late_after, self.die_after = late, late_after, die_after
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        if name != "prefill" and not extra_log:                                    # a decode / unified server logs a 'Decode batch' line per step: the first-warm-up clock check reads it
+            extra_log = time.strftime("[%Y-%m-%d %H:%M:%S", time.gmtime()) + ".100] Decode batch [3], #running-req: 1, #full token: 7, cuda graph: True, gen throughput (token/s): 1.0\n"
         self.log_path.write_text("max_total_num_tokens=1964172, chunked_prefill_size=-1, max_running_requests=64, context_len=66560, available_gpu_mem=22.7 GB\n"
                                  "Mamba Cache is allocated. max_mamba_cache_size: 64, conv_state size: 0.1GB\n" + (((graph_line or GRAPH_LINE)) if graph and name != "prefill" else "") + extra_log + XS.READY_MARK + "\n")
 
@@ -384,6 +394,14 @@ class SessionDeathTest(Base):
         self.assertIn("UTC", bad["reason"])
         self.assertIsNone(R.clock_pair_offset(Path(self.tmp.name) / "none.log", time.time()))
 
+    def test_no_decode_line_after_the_first_warm_up_invalidates_the_boot_E(self):
+        self.ctx.run_cmd = lambda argv, timeout=60: (0, "")
+        self.ctx.spawn = self.spawn_factory(decode={"extra_log": "no decode lines here\n"})
+        with mock.patch.object(XS, "CONN_WARM_LEN", 64):
+            r = R.run_boot_attempt(self.ctx, dict(self.disagg, program=[{"kind": "conn_warm", "k": 0}]), Path(self.tmp.name) / "e", 0)
+        self.assertEqual(r["status"], "BOOT_INVALID")
+        self.assertIn("cannot be checked", r["reason"])
+
     def test_mm_request_error_is_an_attempt_failure(self):
         self.ctx.spawn = self.spawn_factory()
         self.ctx.run_cmd = lambda argv, timeout=60: (0, "")
@@ -424,25 +442,50 @@ class SessionDeathTest(Base):
 
 
 class RPhaseTest(Base):
-    def test_events_carry_the_clock_pair_and_phases_the_gpu_snapshot(self):
-        self.ctx.spawn = lambda name, argv, env, log_path, stamp_path: FakeServer(name, log_path)
+    def run_phase(self, out_long=6, sleep_scale=1.0, lens=(64, 128, 128, 64), name="r"):
+        self.ctx.spawn = lambda name_, argv, env, log_path, stamp_path: FakeServer(name_, log_path)
         self.ctx.run_cmd = lambda argv, timeout=60: (0, "0, 1410 MHz, 1215 MHz, 250 W, 40, 0x0\n1, 1395 MHz, 1215 MHz, 300 W, 55, 0x80\n")
-        prog = [{"kind": "R_phase", "b": 2, "blocks": [{"L": 64, "K": 2}, {"L": 128, "K": 1}]}]
-        with mock.patch.object(L, "N_BG", 5000):
-            r = R.run_boot_attempt(self.ctx, dict(self.disagg, program=prog), Path(self.tmp.name) / "r", 0)
+        self.ctx.sleep = lambda s_: time.sleep(min(s_, 0.002) * sleep_scale)
+        prog = [{"kind": "R_phase", "b": 2, "blocks": [{"L": x, "K": 1} for x in lens]}]
+        with mock.patch.object(G, "N_BG", 5000), mock.patch.object(L, "OUT_LONG", out_long):
+            r = R.run_boot_attempt(self.ctx, dict(self.disagg, program=prog), Path(self.tmp.name) / name, 0)
         self.assertEqual(r["status"], "OK", r)
-        ev = [json.loads(x) for x in (Path(self.tmp.name) / "r" / "events.jsonl").read_text().splitlines()]
+        return [json.loads(x) for x in (Path(self.tmp.name) / name / "events.jsonl").read_text().splitlines()]
+
+    def test_events_carry_the_clock_pair_and_phases_the_gpu_snapshot(self):
+        ev = self.run_phase()
         evs = [e for e in ev if e["kind"] == "R_event"]
-        self.assertEqual(len(evs), 3)
+        self.assertEqual(len(evs), 4)
         for e in evs:
             self.assertLessEqual(abs(e["wall_ref"]["wall_s"] - time.time()), 30)
             self.assertLessEqual(e["wall_ref"]["perf_ns"], e["t_send_ns"])
-            self.assertEqual(e["epoch"], 1)
         marks = {e["name"]: e for e in ev if e["kind"] == "MARK" and e["name"].startswith("R_phase")}
         self.assertEqual(set(marks), {"R_phase_start", "R_phase_end"})
         self.assertEqual(len(marks["R_phase_start"]["smi"]["rows"]), 2)
-        self.assertEqual(sum(1 for e in ev if e["kind"] == "HEALTH"), 3 + 1)                 # after every event + boot end
+        self.assertEqual(sum(1 for e in ev if e["kind"] == "HEALTH"), 4 + 1)                 # after every event + boot end
         self.assertTrue([e for e in ev if e["kind"] == "BG_EPOCH_START"][0]["wall_ref"])
+
+    def test_the_background_is_renewed_after_every_two_events_whatever_they_take_A(self):
+        shapes = {}
+        for out_long, scale in ((3, 0.7), (4, 0.8), (5, 0.9), (6, 1.0), (14, 1.2)):                # event time scales ~0.5x .. 2.3x (OUT_LONG steps) and the sleeps scaled
+            ev = self.run_phase(out_long=out_long, sleep_scale=scale, name=f"r{out_long}")
+            shapes[(out_long, scale)] = ([(e["epoch"], e["epoch_pos"], e["L"]) for e in ev if e["kind"] == "R_event"],
+                                         [e["epoch"] for e in ev if e["kind"] == "BG_EPOCH_START"])
+        want = ([(1, 0, 64), (1, 1, 128), (2, 0, 128), (2, 1, 64)], [1, 2])
+        self.assertTrue(all(v == want for v in shapes.values()), shapes)
+        self.assertTrue(all(e["epoch_pos"] == e["k"] % 2 for e in self.run_phase(name="rk") if e["kind"] == "R_event"))
+
+    def test_a_background_that_died_is_not_replaced_inside_an_epoch(self):
+        with mock.patch.object(XLR.Bg, "live", lambda self: False):
+            ev = self.run_phase(name="rd")
+        self.assertEqual([e["epoch"] for e in ev if e["kind"] == "BG_EPOCH_START"], [1, 2])     # still two epochs of two events, no mid-epoch renewal
+        self.assertEqual([e["epoch"] for e in ev if e["kind"] == "R_event"], [1, 1, 2, 2])
+
+    def test_the_epoch_uses_the_grid_background_length_not_the_earlier_jobs(self):
+        with mock.patch.object(L, "N_BG", 7):                                                      # xl_spec.N_BG must not leak in
+            ev = self.run_phase(name="rn")
+        n = [json.loads(x) for x in gzip.open(Path(self.tmp.name) / "rn" / "bg" / "bg_b2_e1.jsonl.gz", "rt")]
+        self.assertGreater(max(c[1] for r in n for c in r["chunks"]), 7)
 
 
 class JobTest(Base):

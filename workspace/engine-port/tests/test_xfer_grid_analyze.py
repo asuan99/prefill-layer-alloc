@@ -1,6 +1,7 @@
 """CPU tests of the xfer-grid analyzer (results/xfer_grid/xg_analyze.py): parsers on real log excerpts (fixtures from the 2026-11-23 Workspace probe), every output label of
 the design's two rule tables on synthetic input, and MUTATION tests -- each registered rule is deliberately broken (constant changed / function replaced / conservative choice
 switched off) and the test asserts that the label then differs from the registered one.  Plus an end-to-end analysis of synthetic raw directories."""
+import collections
 import copy
 import gzip
 import json
@@ -17,6 +18,8 @@ sys.path.insert(0, os.path.join(ENG, "results", "xfer_grid"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import xg_analyze as A  # noqa: E402
 import xg_spec as G  # noqa: E402
+import xl_spec as L  # noqa: E402
+import xt_spec as XS  # noqa: E402
 import xfer_grid_synth as S  # noqa: E402
 
 FIX = Path(ENG) / "tests" / "fixtures" / "xfer_grid"
@@ -382,7 +385,7 @@ class SurvivorTest(unittest.TestCase):
 
 
 # =============================================================== GRID rules ==========================================================================
-def mk_cells(m, pred, rng, e4=0.5, sd=0.02, sd_b=None, shift=None, nb=5):
+def mk_cells(m, pred, rng, e4=0.5, sd=0.02, sd_b=None, shift=None, nb=10):
     """cells of one boot: {(b, L): [5 values]}; 32k - 4k difference = pred * m[b] (+ shift[b])."""
     out = {}
     for b in G.B_GRID:
@@ -534,8 +537,24 @@ class GridLabelTest(unittest.TestCase):
         self.assertEqual(gi["n_boots"], 1)
         self.assertEqual(gi["incomplete_boots"], ["b1"])
         self.assertEqual(A.grid_label(gi)["label"], A.LABEL_UNRESOLVED)
-        with mock.patch.object(G, "MIN_EVENTS_CELL", 1):
+        with mock.patch.object(G, "MIN_EVENTS_CELL", 1), mock.patch.object(G, "MAX_LEN_COUNT_DIFF", 99):
             self.assertEqual(A.grid_intervals(cells, self.pred, B=200)["n_boots"], 2)
+
+    def test_cells_need_6_valid_events_and_balanced_counts_C(self):
+        def boot_with(n32, n4):
+            rng = random.Random(2)
+            c = mk_cells(BG_PROFILE, self.pred, rng, sd=0.05)
+            c[(12, 32768)], c[(12, 4096)] = c[(12, 32768)][:n32], c[(12, 4096)][:n4]
+            return c
+        for n32, n4, complete in ((5, 10, False), (10, 4, False), (10, 7, False), (10, 8, True), (6, 6, True), (5, 5, False)):
+            gi = A.grid_intervals({"b0": boot_with(n32, n4), "b1": boot_with(10, 10)}, self.pred, B=100)
+            self.assertEqual(gi["n_boots"], 2 if complete else 1, (n32, n4))
+        gi = A.grid_intervals({"b0": boot_with(10, 7), "b1": boot_with(10, 10)}, self.pred, B=100)
+        self.assertEqual(A.grid_label(gi)["label"], A.LABEL_UNRESOLVED)
+        with mock.patch.object(G, "MAX_LEN_COUNT_DIFF", 5):                                 # mutation: no balance rule
+            self.assertEqual(A.grid_intervals({"b0": boot_with(10, 7), "b1": boot_with(10, 10)}, self.pred, B=100)["n_boots"], 2)
+        with mock.patch.object(G, "MIN_EVENTS_CELL", 3):                                    # mutation: the old floor
+            self.assertEqual(A.grid_intervals({"b0": boot_with(5, 5), "b1": boot_with(10, 10)}, self.pred, B=100)["n_boots"], 2)
 
     def test_increments_boundary_and_names(self):
         m = {8: 1.0, 11: 2.0, 12: 3.0, 15: 4.0, 16: 5.0, 23: 6.0}
@@ -560,6 +579,126 @@ class GridLabelTest(unittest.TestCase):
         for b in G.B_GRID:
             self.assertAlmostEqual(m[b], 2.0, places=6)
         self.assertAlmostEqual(A.mult_by_boot(c, 2 * self.pred)[8], 1.0, places=6)
+
+
+# =============================================================== audit r2: the old epoch structure and the position balance =====================
+def old_runner_epochs(model, b, seq, scale):
+    """The structure of the audited rev: the background is renewed when its token count runs out (xl_spec N_BG - NEED_TOK at the modelled decode step), so how many events share an epoch
+    depends on how long the events REALLY take (`scale` x the model).  Returns [(length, epoch position)]."""
+    st = L.step_s(model, b)
+    usable = L.N_BG - L.NEED_TOK
+    out, t, pos = [], None, 0
+    dur = lambda ln: scale * (XS.prefill_s(model, ln) + XS.xfer_s(model, G.PATH, ln) + L.join_window_nominal_s(model, b, ln) + L.CLIENT_S)  # noqa: E731
+    for n, ln in enumerate(seq):
+        if t is None or t / st > usable:
+            t = b * L.RAMP_STAGGER_S + 1 + L.SETTLE_S + 1 + L.quiet_s(model, G.PATH, ln, b)
+            pos = 0
+        out.append((ln, pos))
+        pos += 1
+        t += dur(ln) + L.quiet_s(model, G.PATH, seq[min(n + 1, len(seq) - 1)], b)
+    return out
+
+
+def new_epochs(plan_seq):
+    return [(ln, i % 2) for i, ln in enumerate(plan_seq)]
+
+
+def pattern_cells(m, struct_by_b, rng, step, sd32=0.194, sd4=0.022, e4=0.4):
+    out = {}
+    pred = G.pred_diff_ms("a31")
+    for b in G.B_GRID:
+        v4, v32 = [], []
+        for ln, pos in struct_by_b[b]:
+            if ln == 32768:
+                v32.append(e4 + pred * m[b] - step * pos + rng.gauss(0, sd32))
+            else:
+                v4.append(e4 + rng.gauss(0, sd4))
+        out[(b, 4096)], out[(b, 32768)] = v4, v32
+    return out
+
+
+class OldStructureDefectTest(unittest.TestCase):
+    """Audit r2: with the token-based renewal and event times shorter than modelled, the number of events per epoch differs between b values, the first length takes positions 0 / 2 in the
+    longer epochs, and an epoch-position pattern then looks like a boundary effect.  The repaired structure (2 events per epoch, order flipping every epoch) must not do that."""
+
+    def structures(self, scale, kind):
+        plan = G.make_plan()
+        out = {}
+        for blk in (0, 1):
+            g = next(b for b in plan["boots"] if b["block"] == blk and b["kind"] == "G")
+            st = {}
+            for s_ in [x for x in g["program"] if x["kind"] == "R_phase"]:
+                seq = [x["L"] for x in s_["blocks"]]
+                if kind == "old":                                                               # the r1 plan: strict 4k/32k alternation from the opening length
+                    other = 32768 if seq[0] == 4096 else 4096
+                    seq = [seq[0], other] * (len(seq) // 2)
+                    st[s_["b"]] = old_runner_epochs("a31", s_["b"], seq, scale)
+                else:
+                    st[s_["b"]] = new_epochs(seq)
+            out[blk] = st
+        return out
+
+    def labels(self, kind, scale, step, n=10):
+        st = self.structures(scale, kind)
+        prof = profile_for_share(0.5)                                                                              # half-and-half truth: boundary share 1/2
+        res = collections.Counter()
+        for s_ in range(n):
+            rng = random.Random(1000 + s_)
+            boots = {f"g{blk}": pattern_cells(prof, st[blk], rng, step) for blk in (0, 1)}
+            gi = A.grid_intervals(boots, G.pred_diff_ms("a31"), seed=s_, B=200)
+            res[A.grid_label(gi)["label"]] += 1
+        return res, gi
+
+    def test_the_old_structure_has_epochs_of_unequal_size_and_the_new_one_does_not(self):
+        sizes = lambda st: {b: sorted({sum(1 for (ln, pos) in v if pos == 0) for _ in [0]}) for b, v in st[0].items()}  # noqa: E731
+        old = self.structures(0.7, "old")
+        n_epochs = {b: sum(1 for (ln, pos) in v if pos == 0) for b, v in old[0].items()}
+        self.assertGreater(len(set(n_epochs.values())), 1, n_epochs)                           # epochs per phase differ between b values
+        new = self.structures(0.7, "new")
+        self.assertEqual({sum(1 for (ln, pos) in v if pos == 0) for blk in new.values() for v in blk.values()}, {10})
+        for scale in (0.7, 0.8, 0.9, 1.0, 1.2):                                                 # (ii) the new composition does not move with the event time
+            self.assertEqual(self.structures(scale, "new"), new)
+
+    def test_the_old_structure_labels_a_half_and_half_truth_wrongly_the_new_one_does_not(self):
+        old_labels, _ = self.labels("old", 0.7, 0.32)
+        new_labels, _ = self.labels("new", 0.7, 0.32)
+        self.assertGreater(old_labels[A.LABEL_GRAPH] + old_labels[A.LABEL_BG], 0, old_labels)  # (iii) the audited defect reproduces: an attribution label on a half-and-half truth
+        self.assertEqual(new_labels[A.LABEL_GRAPH] + new_labels[A.LABEL_BG], 0, new_labels)
+
+    def test_position_balance_flags_uneven_loss(self):
+        even = [(b, ln, p) for b in G.B_GRID for ln in (4096, 32768) for p in (0, 1) * 5]
+        pb = A.position_balance(even)
+        self.assertAlmostEqual(pb["range"], 0.0)
+        lost = [r for r in even if not (r[0] == 12 and r[1] == 32768 and r[2] == 1)]      # b = 12 loses all of its 32k events at position 1
+        self.assertAlmostEqual(A.position_balance(lost)["range"], 0.5, places=6)
+        gi = crafted(share=(0.9, 0.85, 0.95))
+        gi["position_range"] = 0.3
+        self.assertEqual(A.grid_label(gi)["label"], A.LABEL_UNRESOLVED)
+        self.assertIn("epoch position", A.grid_label(gi)["reason"])
+        gi["position_range"] = 0.2
+        self.assertEqual(A.grid_label(gi)["label"], A.LABEL_GRAPH)
+        with mock.patch.object(G, "POS_RANGE_MAX", 0.5):                                       # mutation: no position rule
+            gi["position_range"] = 0.3
+            self.assertEqual(A.grid_label(gi)["label"], A.LABEL_GRAPH)
+        gi["position_range"] = float("inf")                                                    # positions missing -> blocked
+        self.assertEqual(A.grid_label(gi)["label"], A.LABEL_UNRESOLVED)
+
+    def test_end_to_end_uneven_loss_gives_no_label(self):
+        tmp = tempfile.mkdtemp()
+        raw = grid_raw(tmp, BG_PROFILE, "unbal", event_sd=0.05)
+        base = A.analyze(raw)["GRID"]["models"]["a31"]["server"]
+        self.assertEqual((base["label"]["label"], base["intervals"]["position_range"]), (A.LABEL_BG, 0.0))
+        # remove the position-1 32k events of b = 12 in BOTH boots (a loss that keeps 5 of 10 events: the cell stays 'complete' under C but the positions are unbalanced)
+        for bid in ("XGRID_g0", "XGRID_g1"):
+            p = raw / "boots" / f"{bid}.attempt0" / "events.jsonl"
+            rows = [json.loads(x) for x in p.read_text().splitlines()]
+            for e in rows:
+                if e.get("kind") == "R_event" and e["b"] == 12 and e["L"] == 32768 and e["epoch_pos"] == 1:
+                    e["error"] = "dropped in the test"
+            p.write_text("\n".join(json.dumps(x) for x in rows) + "\n")
+        r = A.analyze(raw)["GRID"]["models"]["a31"]["server"]
+        self.assertGreater(r["intervals"]["position_range"], G.POS_RANGE_MAX)
+        self.assertEqual(r["label"]["label"], A.LABEL_UNRESOLVED)
 
 
 # =============================================================== stall filter ========================================================================
@@ -671,7 +810,7 @@ def grid_raw(tmp, profile, name="raw", stalls=(), seeds=(1, 2), event_sd=0.15, m
         bid = f"XGRID_g{i}"
         pred = G.pred_diff_ms(model)
         S.synth_boot(raw / "boots" / f"{bid}.attempt0", bid, model, {b: pred * profile[b] for b in profile}, seed=sd_, event_sd_ms=event_sd,
-                     stalls=[x for x in stalls if x[-1] != "only1"] if i == 0 else [], noise_b=noise_b)
+                     stalls=list(stalls) if i == 0 else [], noise_b=noise_b, first_lo_by_b={b: (b in (8, 12, 16)) != (i == 1) for b in G.B_GRID})
         metas.append(S.meta(bid, "G", model, block=i))
     S.write_raw(raw, metas)
     return raw
@@ -719,7 +858,7 @@ class EndToEndGridTest(unittest.TestCase):
 
     def test_every_event_is_used_without_stalls(self):
         for bid, c in self.bg["GRID"]["exclusion_counts"].items():
-            self.assertEqual((c["events"], c["server_valid"], c["client_valid"], c["stall_excluded"], c["other_excluded"]), (60, 60, 60, 0, 0))
+            self.assertEqual((c["events"], c["server_valid"], c["client_valid"], c["stall_excluded"], c["other_excluded"]), (120, 120, 120, 0, 0))
 
     def test_nano_is_descriptive_and_a31_judges(self):
         raw = grid_raw(self.tmp, BG_PROFILE, "mix", models=("a31", "nano"), event_sd=0.01)
@@ -731,28 +870,28 @@ class EndToEndGridTest(unittest.TestCase):
         raw = grid_raw(self.tmp, BG_PROFILE, "stall_join", stalls=[(16, 7, 0.6, "join_end")])
         r = A.analyze(raw)
         c = r["GRID"]["exclusion_counts"]["XGRID_g0"]
-        self.assertEqual((c["stall_excluded"], c["server_valid"], c["client_valid"]), (1, 59, 59))
+        self.assertEqual((c["stall_excluded"], c["server_valid"], c["client_valid"]), (1, 119, 119))
         st = r["GRID"]["stalls"]
         self.assertEqual(len(st), 1)
         self.assertGreater(st[0]["dur_s"], 0.5)
-        self.assertEqual((st[0]["b"], st[0]["events_hit"]), (16, [2]))                        # event index 7 = third 32k event (k = 2)
+        self.assertEqual((st[0]["b"], st[0]["events_hit"]), (16, [7]))                        # event index 7 of b = 16
         reason = [e for e in r["GRID"]["events"]["XGRID_g0"] if e["reason"]]
         self.assertEqual([e["reason"] for e in reason], ["BG_ALL_STALL_IN_WINDOW"])
         # mutation: without the filter the client-chunk value of that event is inflated by the stall (server value is not touched by a delivery stall)
         with mock.patch.object(A, "stall_intervals", lambda *a, **k: []):
             r2 = A.analyze(raw)
         c2 = r2["GRID"]["exclusion_counts"]["XGRID_g0"]
-        self.assertEqual((c2["stall_excluded"], c2["client_valid"]), (0, 60))
+        self.assertEqual((c2["stall_excluded"], c2["client_valid"]), (0, 120))
         g1, g2 = r["GRID"]["models"]["a31"]["client"]["intervals"]["mult_point"][16], r2["GRID"]["models"]["a31"]["client"]["intervals"]["mult_point"][16]
-        self.assertGreater(g2 - g1, 0.05)
+        self.assertGreater(abs(g2 - g1), 0.05)
 
     def test_stall_in_a_quiet_interval_contaminates_the_epoch_for_the_client_value_only(self):
-        raw = grid_raw(self.tmp, BG_PROFILE, "stall_quiet", stalls=[(12, 3, 0.3, "quiet")])
+        raw = grid_raw(self.tmp, BG_PROFILE, "stall_quiet", stalls=[(12, 2, 0.3, "quiet")])
         r = A.analyze(raw)
         c = r["GRID"]["exclusion_counts"]["XGRID_g0"]
-        self.assertEqual(c["server_valid"], 60)
-        self.assertEqual(c["client_epoch_contaminated_events"], 10)
-        self.assertEqual(c["client_valid"], 50)
+        self.assertEqual(c["server_valid"], 120)
+        self.assertEqual(c["client_epoch_contaminated_events"], 2)                           # the epoch = 2 events
+        self.assertEqual(c["client_valid"], 118)
         with mock.patch.object(A, "stall_intervals", lambda *a, **k: []):
             self.assertEqual(A.analyze(raw)["GRID"]["exclusion_counts"]["XGRID_g0"]["client_epoch_contaminated_events"], 0)
 
@@ -766,7 +905,7 @@ class EndToEndGridTest(unittest.TestCase):
         p.write_text("\n".join(json.dumps(x) for x in rows) + "\n")
         c = A.analyze(raw)["GRID"]["exclusion_counts"]["XGRID_g0"]
         self.assertEqual(c["server_valid"], 0)
-        self.assertEqual(c["client_valid"], 60)
+        self.assertEqual(c["client_valid"], 120)
 
     def test_gate_failure_and_descriptive_flags_in_the_summary_labels(self):
         raw = grid_raw(self.tmp, BG_PROFILE, "gatefail", models=("a31", "nano"), event_sd=0.05)
@@ -779,11 +918,11 @@ class EndToEndGridTest(unittest.TestCase):
         self.assertNotIn("(기술값)", r["labels"]["GRID|a31"])
 
     def test_exclusions_are_reported_per_boot_b_and_length(self):
-        raw = grid_raw(self.tmp, BG_PROFILE, "stall_cell", stalls=[(16, 7, 0.6, "join_end")])
+        raw = grid_raw(self.tmp, BG_PROFILE, "stall_cell", stalls=[(16, 6, 0.6, "join_end")])           # event 6 of b = 16: epoch 4, position 0, 32k (order flips every epoch)
         cells = A.analyze(raw)["GRID"]["exclusion_by_cell"]["XGRID_g0"]
         self.assertEqual(set(cells), {f"b{b}|L{L}" for b in G.B_GRID for L in G.R_LENGTHS})
-        self.assertEqual(cells["b16|L32768"], {"events": 5, "server_valid": 4, "excluded_stall": 1, "excluded_other": 0})
-        self.assertEqual(cells["b16|L4096"]["server_valid"], 5)
+        self.assertEqual(cells["b16|L32768"], {"events": 10, "server_valid": 9, "excluded_stall": 1, "excluded_other": 0})
+        self.assertEqual(cells["b16|L4096"]["server_valid"], 10)
 
     def test_substrate_marks_are_summarised(self):
         raw = grid_raw(self.tmp, BG_PROFILE, "smi", seeds=(1, 2))
@@ -798,10 +937,10 @@ class EndToEndGridTest(unittest.TestCase):
 
 
 class EndToEndMMTest(unittest.TestCase):
-    def raw_with_d0(self, tmp, status, health):
+    def raw_with_d0(self, tmp, status, health, d_sets=None):
         raw = Path(tmp) / "raw"
         metas = []
-        boots = mm_case(tmp, [{}, {}, {}], [keys(24), {}, {}])
+        boots = mm_case(tmp, [{}, {}, {}], d_sets or [keys(24), {}, {}])
         for bid, bt in boots.items():
             d = raw / "boots" / f"{bid}.attempt0"
             d.mkdir(parents=True)
@@ -816,10 +955,21 @@ class EndToEndMMTest(unittest.TestCase):
 
     def test_mismatch_data_of_a_not_ok_attempt_is_used_after_a_clean_serial_end_check(self):
         good = [{"where": "MM_rep1_end", "n_session_hits": 0, "prefill_http_ok": True}, {"where": "MM_serial_end", "n_session_hits": 0, "prefill_http_ok": True}]
-        r = A.analyze(self.raw_with_d0(tempfile.mkdtemp(), "SESSION_DEAD", good))
+        # D: the mismatches sit in the pairs with the REUSED boot d0 AND in the pair (d1, d2) -> the label stands
+        r = A.analyze(self.raw_with_d0(tempfile.mkdtemp(), "SESSION_DEAD", good, d_sets=[keys(24), keys(10, 40), {}]))
         self.assertEqual(r["labels"]["MM"], A.LABEL_DISAGG_ONLY)
         self.assertEqual(r["mm_from_not_ok_attempt"], ["XGRID_d0"])
+        self.assertEqual(r["MM"]["reused_boot_check"]["n_diff"], 10)
         self.assertEqual(r["GRID"]["models"], {})                                              # never used for the grid
+        # D (audit r2 D): the mismatches only sit in pairs with the reused boot -> the pair without it shows 0/80 -> no label
+        r2 = A.analyze(self.raw_with_d0(tempfile.mkdtemp(), "SESSION_DEAD", good))
+        self.assertEqual(r2["labels"]["MM"], A.LABEL_UNRESOLVED)
+        self.assertTrue(r2["MM"]["reused_boot_check"]["blocked"])
+        self.assertIn("disagg_only_blocked", r2["MM"]["labels"]["detail"])
+        with mock.patch.object(G, "MM_REUSE_MIN_DIFF_PER_80", 0):                               # mutation: no extra requirement
+            self.assertEqual(A.analyze(self.raw_with_d0(tempfile.mkdtemp(), "SESSION_DEAD", good))["labels"]["MM"], A.LABEL_DISAGG_ONLY)
+        # a boot that was OK is not "reused": the same mismatch pattern keeps its label
+        self.assertEqual(A.analyze(self.raw_with_d0(tempfile.mkdtemp(), "OK", good))["labels"]["MM"], A.LABEL_DISAGG_ONLY)
         bad = [{"where": "MM_serial_end", "n_session_hits": 1, "prefill_http_ok": True}]
         self.assertEqual(A.analyze(self.raw_with_d0(tempfile.mkdtemp(), "SESSION_DEAD", bad))["labels"]["MM"], "NOT_ADJUDICATED_missing_boots_or_requests")
         self.assertEqual(A.analyze(self.raw_with_d0(tempfile.mkdtemp(), "SESSION_DEAD", []))["labels"]["MM"], "NOT_ADJUDICATED_missing_boots_or_requests")

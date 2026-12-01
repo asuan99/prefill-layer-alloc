@@ -65,7 +65,10 @@ WITHIN_GRAPH = ((8, 11), (12, 15), (16, 23))         # post-join batch b+1 pads 
 BOUNDARY = ((11, 12), (15, 16))                      # the graph size changes across the pair
 R_LENGTHS = L.R_LENGTHS                              # (4096, 32768)
 K_EVENTS = 10                                        # per (boot, b, length): user decision 2026-12-01 "2부팅 10건" (xl_spec.K_EVENTS = 5 is the earlier Job's value; the time model patches it)
-OUT_LONG, N_BG, BG_LEN = L.OUT_LONG, L.N_BG, L.BG_LEN
+OUT_LONG, BG_LEN = L.OUT_LONG, L.BG_LEN
+N_BG = 4000                                          # background output tokens of a grid epoch (the earlier Job's value; runner BgGrid uses THIS constant, not xl_spec.N_BG)
+EPOCH_EVENTS = 2                                     # audit r2 (A): one 4k and one 32k event per background epoch; the epoch is renewed after every 2 events, whatever the real event time
+EPOCH_COVER_MARGIN = 1.3                             # modelled epoch life x this must fit inside N_BG decode steps (plan_problems)
 GRID_MODELS = ("a31", "nano")                        # a31 judges, Nano is descriptive
 JUDGE_MODEL = "a31"
 # step-time windows from the decode log (rev0, sec 4 of the PREREG)
@@ -74,7 +77,9 @@ POST_WIN_S = (0.4, 1.9)                              # baseline after the join e
 JOIN_LINE_PAD_S = 0.1                                # decode-log lines of the join window: running-req == b + 1 inside [t_dec_first - pad, t_dec_end + pad]
 MIN_JOIN_GAPS = 60                                   # fewer consecutive-step gaps in the join window than this (of ~128) -> event excluded (LOG_WINDOW_THIN; also catches a clock mismatch)
 MIN_BASE_GAPS = 30                                   # same for each baseline window
-MIN_EVENTS_CELL = 3                                  # valid events per (boot, b, length) cell (of K_EVENTS = 10); fewer -> that (boot, b) is incomplete
+MIN_EVENTS_CELL = 6                                  # valid events per (boot, b, length) cell (of K_EVENTS = 10; audit r2 C: 6); fewer -> that (boot, b) is incomplete
+MAX_LEN_COUNT_DIFF = 2                               # audit r2 C: the valid counts of the two lengths of one (boot, b) differ by at most this
+POS_RANGE_MAX = 0.25                                 # audit r2 B: mean epoch position of a length may differ by at most this between b values of a boot, else 가르지 못함
 STALL_MIN_S = 0.2                                    # all-background-streams stall: every stream silent for the same > 0.2 s
 SHARE_MIN = 2.0 / 3.0                                # the 2/3 share of the registered rule
 N_BOOT = 2000
@@ -82,6 +87,7 @@ CI_Q = (0.025, 0.975)
 
 # ---- MM analysis constants ------------------------------------------------------------------------------------------------
 MM_DISAGG_ONLY_MIN_FRAC = 12 / 240                   # "분리 모드에서만": disaggregated pair-sum fraction >= 12/240 with the unified pair-sum 0
+MM_REUSE_MIN_DIFF_PER_80 = 4                         # audit r2 D: with a disaggregated boot reused from a not-OK attempt, 분리 모드에서만 needs >= 4 / 80 in the pairs WITHOUT that boot
 MM_CLOSE_PCT = 0.05                                  # "접전 자리": gap of the first mismatching position in the lowest 5 % of the boot's gap distribution ...
 MM_CLOSE_SHARE = 0.90                                # ... for >= 90 % of the mismatching pairs
 MM_FAR_PCT = 0.50                                    # outside the lower half -> counted separately per mode
@@ -97,6 +103,23 @@ def graph_size(b: int) -> int:
 def graph_list_ok(captured) -> bool:
     """The captured cuda-graph list must contain exactly {12, 16, 24} between 9 and 24 (the sizes the grid's post-join batches pad to)."""
     return captured is not None and sorted(x for x in captured if 9 <= x <= 24) == [12, 16, 24]
+
+
+def r_memory_grid(model: str, L_: int, b: int) -> dict:
+    need = (L_ + OUT_LONG + L.DECODE_RESERVED_TOKENS) + b * (BG_LEN + N_BG + L.DECODE_RESERVED_TOKENS)
+    pool = min(L.POOL_TOKENS_OBSERVED[model].values())
+    return {"tokens_needed": need, "pool_tokens": pool, "frac": need / pool, "fits": need <= L.MEM_USE_LIMIT * pool}
+
+
+def epoch_life_s(model: str, b: int, first: int) -> float:
+    """Modelled life of one epoch: start-up (ramp, settle, the first quiet interval) + the two events (each incl. its trailing quiet interval)."""
+    second = [x for x in R_LENGTHS if x != first][0]
+    ramp = b * L.RAMP_STAGGER_S + 1.0 + L.SETTLE_S + 1.0 + L.quiet_s(model, PATH, first, b)
+    return ramp + L.r_event_s(model, PATH, first, b) + L.r_event_s(model, PATH, second, b)
+
+
+def epoch_cover_ok(model: str, b: int) -> bool:
+    return all(EPOCH_COVER_MARGIN * epoch_life_s(model, b, f) <= N_BG * L.step_s(model, b) for f in R_LENGTHS)
 
 
 def groups_ok() -> bool:
@@ -154,9 +177,10 @@ def make_program(rng: random.Random, model: str, kind: str, block, b_order, firs
             if not (kind == "D" and Lw == MM_L):          # D already warmed 4096 in the MM section
                 steps.append({"kind": "len_warm", "L": Lw})
         for b in b_order:
-            L1 = first_len[b][block % 2]                  # M1 (audit r1): 4k and 32k ALTERNATE inside an epoch; which length comes first flips between blocks (per b)
+            L1 = first_len[b][block % 2]                  # M1 (audit r1): which length opens the phase flips between blocks (per b)
             L2 = [x for x in R_LENGTHS if x != L1][0]
-            blocks = [{"L": L_, "K": 1} for _ in range(k_events) for L_ in (L1, L2)]
+            # audit r2 (A): an epoch = 2 events (4k + 32k); the order of the two lengths flips EVERY epoch, so each length sits at epoch position 0 in exactly k/2 epochs
+            blocks = [{"L": L_, "K": 1} for e in range(k_events) for L_ in ((L1, L2) if e % 2 == 0 else (L2, L1))]
             steps.append({"kind": "R_phase", "b": b, "blocks": blocks})
     return steps
 
@@ -262,8 +286,14 @@ def plan_problems(plan: dict) -> list:
         for s_ in [s_ for s_ in b["program"] if s_["kind"] == "R_phase"]:
             seqL = [x["L"] for x in s_["blocks"]]
             L1 = seqL[0]
-            if len(seqL) != 2 * ke or any(x["K"] != 1 for x in s_["blocks"]) or seqL != [L1, [x for x in R_LENGTHS if x != L1][0]] * ke:
-                out.append(f"{b['boot_id']}: events of b={s_['b']} do not alternate 4k / 32k with {ke} per length")
+            L2 = [x for x in R_LENGTHS if x != L1][0]
+            want = [L_ for e in range(ke) for L_ in ((L1, L2) if e % 2 == 0 else (L2, L1))]
+            if ke % 2 or len(seqL) != 2 * ke or any(x["K"] != 1 for x in s_["blocks"]) or seqL != want:
+                out.append(f"{b['boot_id']}: events of b={s_['b']} are not {ke} epochs of (4k, 32k) with the order flipping every epoch (k must be even)")
+            for ln in R_LENGTHS:
+                pos0 = sum(1 for e in range(ke) if seqL[2 * e:2 * e + 2][0:1] == [ln]) if len(seqL) == 2 * ke else -1
+                if pos0 != ke // 2:
+                    out.append(f"{b['boot_id']}: b={s_['b']}: length {ln} is at epoch position 0 in {pos0} of {ke} epochs (must be {ke // 2})")
             first_by_blk.setdefault((s_["b"], b["block"]), set()).add(L1)
     for (bb, blk), v in first_by_blk.items():
         if len(v) != 1:
@@ -288,9 +318,11 @@ def plan_problems(plan: dict) -> list:
             if [s["b"] for s in rs] != list(b["b_order"]) or sorted(s["b"] for s in rs) != sorted(B_GRID):
                 out.append(f"{b['boot_id']}: R phases != B_GRID in the block's order")
             for bb in B_GRID:
-                m = L.r_memory(b["model"], max(R_LENGTHS), bb)
+                m = r_memory_grid(b["model"], max(R_LENGTHS), bb)
                 if not m["fits"]:
                     out.append(f"{b['boot_id']}: long {max(R_LENGTHS)} + {bb} background streams do not fit ({m['frac']:.2f} of the pool)")
+                if not epoch_cover_ok(b["model"], bb):
+                    out.append(f"{b['boot_id']}: a background epoch of b={bb} ({N_BG} tokens) does not cover its 2 events with margin {EPOCH_COVER_MARGIN}")
         if k in ("D", "G") and b["block"] is not None and k == "D":
             idx_mm = max(i for i, s in enumerate(prog) if s["kind"] == "MM_serial")
             idx_r = min(i for i, s in enumerate(prog) if s["kind"] == "R_phase")
@@ -327,13 +359,14 @@ def mm_section_s(model: str, mode: str) -> float:
 
 
 def grid_section_s(model: str, k_events: int = None) -> float:
+    """Sum over b of k epochs; every epoch = start-up (bg ramp, settle, first quiet interval) + one 4k and one 32k event (audit r2 A)."""
     k = K_EVENTS if k_events is None else k_events
-    old = L.K_EVENTS
-    L.K_EVENTS = k                                        # xl_spec.r_phase_s reads its module constant
-    try:
-        return sum(L.r_phase_s(model, PATH, b) for b in B_GRID)
-    finally:
-        L.K_EVENTS = old
+    tot = 0.0
+    for b in B_GRID:
+        for e in range(k):
+            f = R_LENGTHS[e % 2]
+            tot += epoch_life_s(model, b, f)
+    return tot
 
 
 def warm_s(model: str, mode: str, kind: str, block) -> float:

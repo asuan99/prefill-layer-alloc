@@ -75,7 +75,7 @@ class PlanTest(unittest.TestCase):
             else:
                 self.assertFalse([s for s in b["program"] if s["kind"].startswith("MM")])
 
-    def test_grid_events_alternate_and_flip_between_blocks(self):
+    def test_epochs_of_two_events_with_the_order_flipping_every_epoch_A(self):
         first = {}
         for b in self.plan["boots"]:
             rs = [s for s in b["program"] if s["kind"] == "R_phase"]
@@ -85,22 +85,37 @@ class PlanTest(unittest.TestCase):
             self.assertEqual([s["b"] for s in rs], b["b_order"])
             for s in rs:
                 seq = [x["L"] for x in s["blocks"]]
-                self.assertEqual(len(seq), 2 * G.K_EVENTS)                                  # K per length (10)
+                self.assertEqual(len(seq), 2 * G.K_EVENTS)
                 self.assertTrue(all(x["K"] == 1 for x in s["blocks"]))
-                self.assertEqual(seq, [seq[0], 4096 if seq[0] == 32768 else 32768] * G.K_EVENTS)   # 4k and 32k alternate inside the epoch
+                epochs = [seq[2 * e:2 * e + 2] for e in range(G.K_EVENTS)]
+                self.assertTrue(all(sorted(e) == [4096, 32768] for e in epochs))              # one 4k and one 32k per epoch
+                self.assertTrue(all(epochs[e] == epochs[e - 2] and epochs[e] != epochs[e - 1] for e in range(2, G.K_EVENTS)))   # the order flips every epoch
+                for ln in (4096, 32768):                                                       # (i) each length at epoch position 0 exactly 5 : 5 times in EVERY (boot, b)
+                    self.assertEqual(sum(1 for e in epochs if e[0] == ln), G.K_EVENTS // 2)
+                    self.assertEqual(sum(1 for e in epochs if e[1] == ln), G.K_EVENTS // 2)
                 first[(s["b"], b["block"])] = seq[0]
         for bb in G.B_GRID:
-            self.assertNotEqual(first[(bb, 0)], first[(bb, 1)])                          # flipped between the two blocks, for every b
-        self.assertEqual(sum(1 for bb in G.B_GRID if first[(bb, 0)] == 4096), 3)         # and half of the b values start with 4k in block 0
+            self.assertNotEqual(first[(bb, 0)], first[(bb, 1)])                          # the opening length flips between the two blocks, for every b
+        self.assertEqual(sum(1 for bb in G.B_GRID if first[(bb, 0)] == 4096), 3)
 
-    def test_position_pattern_checks_catch_the_old_layout(self):
+    def test_odd_event_counts_and_the_old_layouts_are_rejected(self):
+        self.assertTrue(any("must be even" in p or "flipping" in p for p in G.plan_problems(G.make_plan(2, 5))))
         bad = copy.deepcopy(self.plan)
-        for b in bad["boots"]:                                                          # the pre-repair layout: 5 x 4k then 5 x 32k
+        for b in bad["boots"]:                                                          # the rev0 layout: 10 x 4k then 10 x 32k
             for s in b["program"]:
                 if s["kind"] == "R_phase":
-                    s["blocks"] = [{"L": 4096, "K": 5}, {"L": 32768, "K": 5}]
-        self.assertTrue(any("alternate" in p for p in G.plan_problems(bad)))
-        bad2 = copy.deepcopy(self.plan)                                                  # b = 8 starts with the same length in both blocks
+                    s["blocks"] = [{"L": 4096, "K": 10}, {"L": 32768, "K": 10}]
+        self.assertTrue(any("flipping" in p for p in G.plan_problems(bad)))
+        bad1 = copy.deepcopy(self.plan)                                                  # r1 layout: strict alternation 4k,32k,4k,32k ... -> the first length is ALWAYS at position 0
+        for b in bad1["boots"]:
+            for s in b["program"]:
+                if s["kind"] == "R_phase":
+                    s["blocks"] = [{"L": (4096 if i % 2 == 0 else 32768), "K": 1} for i in range(2 * G.K_EVENTS)]
+        probs = G.plan_problems(bad1)
+        self.assertTrue(any("epoch position 0" in p or "flipping" in p for p in probs))
+
+    def test_first_length_flip_between_blocks_is_checked(self):
+        bad2 = copy.deepcopy(self.plan)                                                  # b = 8 opens with the same length in both blocks
         ref = next(t for bb in bad2["boots"] if bb["block"] == 0 and bb["kind"] == "G" for t in bb["program"] if t["kind"] == "R_phase" and t["b"] == 8)["blocks"]
         for b in bad2["boots"]:
             if b["block"] == 1:
@@ -110,24 +125,34 @@ class PlanTest(unittest.TestCase):
         self.assertTrue(any("balanced" in p or "disagree" in p for p in G.plan_problems(bad2)))
 
     def test_plan_size_knob_and_candidates(self):
-        for args in ((2, 5), (4, 5), (2, 10), (3, 5)):
+        for args in ((2, 10), (4, 10), (2, 6), (3, 10)):
             p = G.make_plan(*args)
             self.assertEqual(G.plan_problems(p), [], args)
             self.assertEqual(sum(1 for b in p["boots"] if b["kind"] == "G"), args[0])
             self.assertEqual(p["params"], {"n_blocks": args[0], "k_events": args[1]})
         self.assertEqual((G.GRID_BLOCKS, G.K_EVENTS), (2, 10))                               # user decision 2026-12-01
-        self.assertEqual(G.sha(G.make_plan()), G.sha(G.make_plan(2, 10)))                # the default is 2 x 10
-        self.assertEqual(len({G.sha(G.make_plan(*a)) for a in ((2, 5), (4, 5), (2, 10))}), 3)
-        t = {a: G.time_model(G.make_plan(*a)) for a in ((2, 5), (4, 5), (2, 10))}
-        self.assertLess(t[(2, 5)]["runner_total_min"], t[(4, 5)]["runner_total_min"])
-        self.assertLess(t[(4, 5)]["runner_total_min"], t[(2, 10)]["runner_total_min"])
-        four = G.make_plan(4, 5)                                                          # 2:2 balance of the first-length position over 4 blocks
-        self.assertEqual(G.plan_problems(four), [])
+        self.assertEqual(G.sha(G.make_plan()), G.sha(G.make_plan(2, 10)))
+        t = {a: G.time_model(G.make_plan(*a)) for a in ((2, 6), (2, 10), (4, 10))}
+        self.assertLess(t[(2, 6)]["runner_total_min"], t[(2, 10)]["runner_total_min"])
+        self.assertLess(t[(2, 10)]["runner_total_min"], t[(4, 10)]["runner_total_min"])
+        four = G.make_plan(4, 10)
         bad = copy.deepcopy(four)
         for b in bad["boots"]:
             if b["block"] == 3:
                 b["block"] = 1
         self.assertTrue(G.plan_problems(bad))
+
+    def test_epoch_background_covers_its_two_events_with_margin_A(self):
+        for model in ("a31", "nano"):
+            for bb in G.B_GRID:
+                self.assertTrue(G.epoch_cover_ok(model, bb), (model, bb))
+                self.assertGreater(G.N_BG * L.step_s(model, bb), G.EPOCH_COVER_MARGIN * G.epoch_life_s(model, bb, 4096))
+        with mock.patch.object(G, "N_BG", 1500):                                          # a background that is too short is a plan problem
+            self.assertTrue(any("does not cover" in p for p in G.plan_problems(G.make_plan())))
+        m = G.r_memory_grid("a31", 32768, 23)
+        self.assertTrue(m["fits"])
+        with mock.patch.object(G, "N_BG", 60000):
+            self.assertTrue(any("do not fit" in p for p in G.plan_problems(G.make_plan())))
 
     def test_graph_list_must_be_exactly_12_16_24_between_9_and_24(self):
         self.assertTrue(G.graph_list_ok([1, 2, 4, 8, 12, 16, 24, 32, 64]))

@@ -47,36 +47,59 @@ def truth_profile(s_t, rise):
     return {b: 1.2 for b in G.B_GRID} if s_t is None else profile_for_share(s_t, rise)
 
 
-def cells(m, sd4, sd32, rng, k, first_lo: dict, pos_mult=0.0, boot_sd=0.0, e4=0.4):
-    """One boot's cells.  first_lo[b] True = the 4k event comes first in that b's epoch (events alternate).  pos_mult x POS_STEP_MS x min(epoch position, POS_CAP) is SUBTRACTED from every
-    32k value; boot_sd = independent shift of the 32k mean per (boot, b), ms."""
+def old_runner_epochs(model, b, seq, scale):
+    """The structure of the audited rev (token-based renewal; how many events share an epoch depends on the REAL event time = `scale` x the model).  [(length, epoch position)]."""
+    import xl_spec as L, xt_spec as XS
+    st = L.step_s(model, b)
+    usable = L.N_BG - L.NEED_TOK
+    out, t, pos = [], None, 0
+    dur = lambda ln: scale * (XS.prefill_s(model, ln) + XS.xfer_s(model, G.PATH, ln) + L.join_window_nominal_s(model, b, ln) + L.CLIENT_S)  # noqa: E731
+    for n, ln in enumerate(seq):
+        if t is None or t / st > usable:
+            t = b * L.RAMP_STAGGER_S + 1 + L.SETTLE_S + 1 + L.quiet_s(model, G.PATH, ln, b)
+            pos = 0
+        out.append((ln, pos))
+        pos += 1
+        t += dur(ln) + L.quiet_s(model, G.PATH, seq[min(n + 1, len(seq) - 1)], b)
+    return out
+
+
+def structure(plan, blk, b, kind, scale):
+    """[(length, epoch position)] of the events of (a31 G boot of block blk, b).  kind 'new' = the registered plan (2 events per epoch, order flipping every epoch); 'old' = the audited layout."""
+    g = next(x for x in plan["boots"] if x["kind"] == "G" and x["block"] == blk)
+    seq = [y["L"] for y in next(s_ for s_ in g["program"] if s_["kind"] == "R_phase" and s_["b"] == b)["blocks"]]
+    if kind == "new":
+        return [(ln, i % 2) for i, ln in enumerate(seq)]
+    other = 32768 if seq[0] == 4096 else 4096
+    return old_runner_epochs("a31", b, [seq[0], other] * (len(seq) // 2), scale)
+
+
+def cells(m, sd4, sd32, rng, st_by_b, pos_mult=0.0, boot_sd=0.0, e4=0.4):
+    """One boot's cells from its event structure.  pos_mult x POS_STEP_MS x (epoch position) is SUBTRACTED from every 32k value (the earlier Job's pattern: -0.32 ms per position);
+    boot_sd = independent shift of the 32k mean per (boot, b), ms."""
     out = {}
     for b in G.B_GRID:
         shift = rng.gauss(0, boot_sd) if boot_sd else 0.0
         v4, v32 = [], []
-        for i in range(2 * k):
-            is_32k = (i % 2 == 1) if first_lo[b] else (i % 2 == 0)
-            if is_32k:
-                v32.append(e4 + PRED * m[b] + shift - pos_mult * POS_STEP_MS * min(i, POS_CAP) + rng.gauss(0, sd32))
+        for ln, pos in st_by_b[b]:
+            if ln == 32768:
+                v32.append(e4 + PRED * m[b] + shift - pos_mult * POS_STEP_MS * pos + rng.gauss(0, sd32))
             else:
                 v4.append(e4 + rng.gauss(0, sd4))
         out[(b, 4096)], out[(b, 32768)] = v4, v32
     return out
 
 
-def run_row(tname, nb, k, rise, sd_mult, pos_mult, boot_sd):
+def run_row(tname, nb, k, rise, sd_mult, pos_mult, boot_sd, kind="new", scale=1.0):
     s_t, right = TRUTHS[tname]
     m = truth_profile(s_t, rise)
     plan = G.make_plan(nb, k)
-    fl = {int(b): v for b, v in plan["first_len"].items()}
+    structs = {blk: {b: structure(plan, blk, b, kind, scale) for b in G.B_GRID} for blk in range(nb)}
     c = collections.Counter()
     sd4, sd32 = SD_MEAS["a31"][0] * sd_mult, SD_MEAS["a31"][1] * sd_mult
     for s_ in range(N_SIM):
-        rng = random.Random(zlib.crc32(repr((tname, nb, k, rise, sd_mult, pos_mult, boot_sd, s_)).encode()))
-        boots = {}
-        for blk in range(nb):
-            first_lo = {b: (fl[b][blk % 2] == min(G.R_LENGTHS)) for b in G.B_GRID}
-            boots[f"b{blk}"] = cells(m, sd4, sd32, rng, k, first_lo, pos_mult, boot_sd)
+        rng = random.Random(zlib.crc32(repr((tname, nb, k, rise, sd_mult, pos_mult, boot_sd, kind, scale, s_)).encode()))
+        boots = {f"b{blk}": cells(m, sd4, sd32, rng, structs[blk], pos_mult, boot_sd) for blk in range(nb)}
         gi = A.grid_intervals(boots, PRED, seed=s_, B=B)
         lab = A.grid_label(gi)["label"]
         attr = lab in (A.LABEL_BG, A.LABEL_GRAPH)
@@ -86,23 +109,29 @@ def run_row(tname, nb, k, rise, sd_mult, pos_mult, boot_sd):
 
 
 def grid():
-    print("GRID (rev0.1 rule with audit-r1 repairs: s = B/T, the whole 95%% interval inside [-1/3, 1/3] -> background count, inside [2/3, 4/3] -> graph size, and every boot's s inside the same zone;")
-    print("  T must be > 0 with its interval excluding 0; resamples with T <= 0 fail both labels; events alternate 4k / 32k, the first length flips between blocks).  a31, %d simulations per row, bootstrap B=%d." % (N_SIM, B))
-    print("  event sd (4k, 32k) = measured (%.3f, %.3f) ms (earlier Job, client chunk values), x2 where stated.  plans: (a31 grid boots) x (events per length).  counts out of %d." % (SD_MEAS["a31"] + (N_SIM,)))
+    print("GRID (rev0.1 rule with audit-r1/r2 repairs: s = B/T, the whole 95%% interval inside [-1/3, 1/3] -> background count, inside [2/3, 4/3] -> graph size, and every boot's s inside the same zone;")
+    print("  T must be > 0 with its interval excluding 0; resamples with T <= 0 fail both labels; cells need >= 6 valid events and counts within 2.  Structure: the background is renewed after every 2 events")
+    print("  (one 4k, one 32k, order flipping every epoch), so each length sits at epoch position 0 / 1 exactly 5 : 5 times per (boot, b).  a31, %d simulations per row, bootstrap B=%d." % (N_SIM, B))
+    print("  event sd (4k, 32k) = measured (%.3f, %.3f) ms (earlier Job, client chunk values), x2 where stated.  plans: (a31 grid boots) x (events per length); the CONFIRMED plan is 2 x 10.  counts out of %d." % (SD_MEAS["a31"] + (N_SIM,)))
     print("  correct = the label naming the truth (flat: 재현 안 됨); wrong = an attribution label (graph/background) the truth does not carry (s = 1/2, -0.6, 1.6 and flat: any attribution label;")
     print("  linear: graph; boundary only: background); miss = 가르지 못함, or 재현 안 됨 when the truth is not flat.  Simulated truths: boundary share s in {2/15, 1, 1/2, -0.6, 1.6} and flat.")
-    conds = [("A full size, measured sd", RISE, 1.0, 0.0, 0.0), ("B half size, measured sd", RISE / 2, 1.0, 0.0, 0.0), ("C full size, 2 x sd", RISE, 2.0, 0.0, 0.0),
-             ("D position pattern x1", RISE, 1.0, 1.0, 0.0), ("E position pattern x2", RISE, 1.0, 2.0, 0.0), ("F boot effect sd 0.1 ms", RISE, 1.0, 0.0, 0.1), ("G boot effect sd 0.3 ms", RISE, 1.0, 0.0, 0.3)]
-    jobs = [(cname, tname, nb, k, rise, sdm, pm, bsd) for cname, rise, sdm, pm, bsd in conds for tname in TRUTHS for nb, k in ((2, 5), (4, 5), (2, 10))]
+    print("  position pattern: -0.32 ms (x1) or -0.64 ms (x2) per EPOCH position (0 / 1) on 32k values (the earlier Job's pattern, per position inside the epoch).  'event time x0.7 / x1.0' rows: the registered")
+    print("  structure does not depend on the event time (identical rows by construction); the rows marked OLD emulate the audited token-based renewal with real event times x0.7 / x1.0 (discarded layout).")
+    conds = [("A full size, measured sd", RISE, 1.0, 0.0, 0.0, "new", 1.0), ("B half size, measured sd", RISE / 2, 1.0, 0.0, 0.0, "new", 1.0), ("C full size, 2 x sd", RISE, 2.0, 0.0, 0.0, "new", 1.0),
+             ("D position pattern x1", RISE, 1.0, 1.0, 0.0, "new", 1.0), ("E position pattern x2", RISE, 1.0, 2.0, 0.0, "new", 1.0),
+             ("F boot effect sd 0.1 ms", RISE, 1.0, 0.0, 0.1, "new", 1.0), ("G boot effect sd 0.3 ms", RISE, 1.0, 0.0, 0.3, "new", 1.0),
+             ("H event time x0.7, pattern x1", RISE, 1.0, 1.0, 0.0, "new", 0.7), ("I event time x1.0, pattern x1", RISE, 1.0, 1.0, 0.0, "new", 1.0),
+             ("OLD event time x0.7, pattern x1", RISE, 1.0, 1.0, 0.0, "old", 0.7), ("OLD event time x1.0, pattern x1", RISE, 1.0, 1.0, 0.0, "old", 1.0)]
+    jobs = [(cname, tname, nb, k, rise, sdm, pm, bsd, kind, sc) for cname, rise, sdm, pm, bsd, kind, sc in conds for tname in TRUTHS for nb, k in ((2, 10), (4, 10))]
     with mp.Pool(min(24, os.cpu_count() or 1)) as pool:
         for (cname, tname, nb, k, *_), c in zip(jobs, pool.imap(_job, jobs, chunksize=1)):
             RESULTS.append((cname, tname, nb, k, c))
-            print(f"  {cname[:27]:27s} truth {tname:34s} boots {nb} K {k:2d}: correct {c['correct']:3d}  wrong {c['wrong']:3d}  miss {c['miss']:3d}   (" + ", ".join(f"{kk[2:]} {v}" for kk, v in sorted(c.items()) if kk.startswith("L:")) + ")", flush=True)
+            print(f"  {cname[:31]:31s} truth {tname:34s} boots {nb} K {k:2d}: correct {c['correct']:3d}  wrong {c['wrong']:3d}  miss {c['miss']:3d}   (" + ", ".join(f"{kk[2:]} {v}" for kk, v in sorted(c.items()) if kk.startswith("L:")) + ")", flush=True)
 
 
 def _job(j):
-    cname, tname, nb, k, rise, sdm, pm, bsd = j
-    return run_row(tname, nb, k, rise, sdm, pm, bsd)
+    cname, tname, nb, k, rise, sdm, pm, bsd, kind, sc = j
+    return run_row(tname, nb, k, rise, sdm, pm, bsd, kind, sc)
 
 
 def mm():

@@ -317,7 +317,9 @@ def run_boot_attempt(ctx, boot, bdir: Path, attempt: int) -> dict:
                         if i_st == 0:                                              # clock pair of the log stamps (audit r1 m4): a non-UTC server would put every window hours off
                             off = clock_pair_offset(bdir / f"{'unified' if boot['mode'] == 'unified' else 'decode'}.log", ctx.wall())
                             emit({"kind": "CLOCK_CHECK", "offset_s": off, "t_ns": ctx.now_ns()})
-                            if off is not None and abs(off) > CLOCK_TOL_S:
+                            if off is None:                                            # audit r2 (E): no 'Decode batch' line after the first request = no clock evidence = no silent pass
+                                raise _AttemptFail("BOOT_INVALID", "no 'Decode batch' line in the decode log after the first warm-up: the log clock pair cannot be checked")
+                            if abs(off) > CLOCK_TOL_S:
                                 raise _AttemptFail("BOOT_INVALID", f"decode-log clock offset {off:.1f} s at the first warm-up (server not on UTC?)")
                     check_health("boot_end")
             except _Dead as d:
@@ -407,11 +409,24 @@ def _shape_warm(ctx, boot, attempt, seq, L_, n):
     return {"kind": "WARM", "phase": "shape_warm", "L": L_, "n": n, "error": next((o["error"] for o in outs if o and o.get("error")), None) if all(outs) else "no result"}
 
 
+class BgGrid(XLR.Bg):
+    """xl_runner.Bg with this Job's background length: `G.N_BG` output tokens (xl_spec.N_BG is the earlier Job's constant and is not read here)."""
+
+    def _run(self, i, ids, room):
+        r = XLR.dual_send(self.ctx, ids, G.N_BG, room, keep_last=False, sink=self.recs[i]["chunks"])
+        self.recs[i]["rec"] = {k: v for k, v in r.items() if k != "chunks"}
+        self.recs[i]["done"] = True
+
+
 def _run_R_phase(ctx, boot, attempt, seq, st, bdir, emit, void, mark, pool, check_health):
-    """xl_runner._run_R_phase plus: (perf, wall) pair on every event, GPU clock / power snapshot at the start and end of the phase, health check after every event."""
+    """One grid phase (one b).  Audit r2 (A): the background is renewed after EVERY G.EPOCH_EVENTS (= 2) events -- one 4k and one 32k, the order flipping every epoch -- so the
+    epoch composition (and each event's position 0 / 1 inside its epoch) is fixed by the plan and does not depend on how long the events really take.  Per event: (perf, wall) clock
+    pair, `epoch` (1-based within the phase) and `epoch_pos` (0 / 1); per phase: GPU snapshot at start and end; after every event: health check.  A background that died inside an
+    epoch is NOT replaced mid-epoch (the event records bg_alive_after False and the analysis drops it)."""
     b = st["b"]
     bg, epoch, n_ev = None, 0, 0
     mark("R_phase_start", b=b, smi=XR.smi_snapshot(ctx))
+    seq_L = [blk["L"] for blk in st["blocks"] for _ in range(blk["K"])]
 
     def renew(L_next):
         nonlocal bg, epoch
@@ -422,7 +437,7 @@ def _run_R_phase(ctx, boot, attempt, seq, st, bdir, emit, void, mark, pool, chec
             ctx.sleep(1.0)
             bg = None
         epoch += 1
-        bg = XLR.Bg(ctx, boot, attempt, seq, b, epoch, bdir / "bg")
+        bg = BgGrid(ctx, boot, attempt, seq, b, epoch, bdir / "bg")
         ok = bg.wait_settled()
         emit({"kind": "BG_EPOCH_START", "b": b, "epoch": epoch, "settled": ok, "tokens_parsed": all(x["chunks"] and x["chunks"][0][1] >= 0 for x in bg.recs),
               "t_ns": ctx.now_ns(), "t_ramp_start_ns": bg.t_ramp_start_ns, "wall_ref": wall_ref(ctx)})
@@ -430,23 +445,21 @@ def _run_R_phase(ctx, boot, attempt, seq, st, bdir, emit, void, mark, pool, chec
             raise XLR.StepVoid("background streams did not settle")
         ctx.sleep(L.quiet_s(boot["model"], boot["path"], L_next, b))
 
-    seq_L = [blk["L"] for blk in st["blocks"] for _ in range(blk["K"])]
     try:
-        renew(seq_L[0])
-        for blk in st["blocks"]:
-            for k in range(blk["K"]):
-                if not bg.live() or max(bg.counts(), default=0) > L.N_BG - L.NEED_TOK:
-                    renew(blk["L"])
-                wr = wall_ref(ctx)
-                rec = XLR.run_event(ctx, boot, attempt, seq, blk["L"], b, k, bg)
-                rec["epoch"] = bg.epoch
-                rec["wall_ref"] = wr
-                emit(rec)
-                if rec["error"]:
-                    void(f"R b={b} L={blk['L']} k={k}", rec["error"])
-                n_ev += 1
-                check_health(f"R b={b} L={blk['L']} k={k}")
-                ctx.sleep(L.quiet_s(boot["model"], boot["path"], seq_L[min(n_ev, len(seq_L) - 1)], b))
+        for i, L_ in enumerate(seq_L):
+            if i % G.EPOCH_EVENTS == 0:
+                renew(L_)
+            wr = wall_ref(ctx)
+            rec = XLR.run_event(ctx, boot, attempt, seq, L_, b, i, bg)
+            rec["epoch"] = bg.epoch
+            rec["epoch_pos"] = i % G.EPOCH_EVENTS
+            rec["wall_ref"] = wr
+            emit(rec)
+            if rec["error"]:
+                void(f"R b={b} L={L_} i={i}", rec["error"])
+            n_ev += 1
+            check_health(f"R b={b} L={L_} i={i}")
+            ctx.sleep(L.quiet_s(boot["model"], boot["path"], seq_L[min(n_ev, len(seq_L) - 1)], b))
     except XLR.StepVoid as e:
         void(f"R b={b}", str(e))
     finally:
