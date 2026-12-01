@@ -1,0 +1,2 @@
+container_hours=2.673 rate_usd_h=2.96 cost_usd_lower_bound=7.91
+note: excludes scheduling/image-pull time billed before job_entry.sh started

@@ -1,0 +1,24 @@
+# at start 2026-12-01T11:05:38Z
+nproc=96
+cpu.max=2200000 100000
+usage_usec 26906951
+user_usec 21712677
+system_usec 5194274
+nice_usec 0
+core_sched.force_idle_usec 0
+nr_periods 613
+nr_throttled 2
+throttled_usec 6520040
+nr_bursts 0
+burst_usec 0
+# at end 2026-12-01T13:44:59Z
+usage_usec 22983653256
+user_usec 21507834189
+system_usec 1475819067
+nice_usec 0
+core_sched.force_idle_usec 0
+nr_periods 96225
+nr_throttled 111
+throttled_usec 326088056
+nr_bursts 0
+burst_usec 0
