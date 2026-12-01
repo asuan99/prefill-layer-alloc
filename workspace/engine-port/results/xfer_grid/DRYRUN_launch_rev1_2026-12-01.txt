@@ -1,0 +1,8 @@
+# dry-run 2026-12-01 (제출 없음, 이미지 빌드·push 없음). worktree ~/Experiments/KISTI/prefill-layer-alloc-xfergrid, branch xfer-grid-r1, 봉인 커밋 f5497bd7 (PREREG rev1, HARNESS_DIGEST c54dd5e2...). 커밋 A = f0b9f5f3.
+# 명령: PDMUX_VESSL_ENV=workspace/engine-port/scripts/vessl/vessl.xfer.env bash workspace/engine-port/scripts/vessl/launch.sh --campaign xfer_grid --target workspace/engine-port/results/xfer_grid/xg_job.sh --env PDMUX_XGRID_SEALED=1
+# 이미지 digest는 앞 Job과 같다(새 빌드 없음). 시간 상한 xg_job.sh cap_min=229분. 이 파일을 담는 커밋이 HEAD가 되므로 실제 제출 때 launch.sh가 그 시점 HEAD로 job name·commit을 새로 찍는다. 코드는 launch.sh --submit이 HEAD의 git bundle을 object volume에 올려 전달한다(원격 push 불필요).
+job name : pdmux-xfer-grid-f5497bd-20261201103843
+commit   : f5497bd788ab2666b3a39075557125969d9fc74a
+rate     : $2.96/h (resourcespec-a100x2) -- billed while running
+command  : vesslctl job create -n pdmux-xfer-grid-f5497bd-20261201103843 -r resourcespec-a100x2 -i ghcr.io/asuan99/sglang-py312-xfer-runtime@sha256:9ef3e14e5349546419f80d395b6ef911295a005bbebea45eb8619128e8d80b00 --image-pull-policy IfNotPresent --cluster-volume clustervol-havdzigstmv7:/data --object-volume objvol-9vgmwmerzwd3:/io -e PDMUX_COMMIT=f5497bd788ab2666b3a39075557125969d9fc74a -e PDMUX_JOB_NAME=pdmux-xfer-grid-f5497bd-20261201103843 -e PDMUX_CAMPAIGN=xfer_grid -e PDMUX_TARGET=workspace/engine-port/results/xfer_grid/xg_job.sh -e PDMUX_IMAGE=ghcr.io/asuan99/sglang-py312-xfer-runtime@sha256:9ef3e14e5349546419f80d395b6ef911295a005bbebea45eb8619128e8d80b00 -e PDMUX_SPEC=resourcespec-a100x2 -e PDMUX_XGRID_SEALED=1 --tag xfer-grid --cmd bash\ /io/code/f5497bd788ab2666b3a39075557125969d9fc74a/job_entry.sh
+(dry-run: nothing uploaded or created; add --submit after approval)

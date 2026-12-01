@@ -1,0 +1,19 @@
+봉인 노트 — xfer_grid rev1 (2026-12-01)
+(i)   커밋 A (하네스·시험·PREREG 확정): f0b9f5f3 xfer_grid: 하네스 2회차 감사 수리 ...
+      브랜치 xfer-grid-r1. 봉인 때 xg_*.py·xg_job.sh는 커밋 f0b9f5f3 이후 변경 없음(지문이 덮음). xfer_load·xfer_time 하네스 파일도 지문이 덮고 봉인 때 변경 없음.
+(ii)  sha256
+      457d13cd8bc2b7997c5837fe1ec0d5cb54d6fd31638535da09396cd5a05a8f62  PREREG_XFER_GRID_rev1_2026-12-01.html
+      ee082dec4ae6021abd3ad2d9ef44646c00456de41ec23ec8ef9cbc1218bdb07a  tests/test_xfer_grid_analyze.py
+      252e01b19bb4aafd7236617d5788013a1e9dff0f088e830ea5e3d95a374ef826  tests/test_xfer_grid_job.py
+      83673be0f00bbd313a3fd1f3c833ec42548d3b5f72f8904abb10c962aab4ce42  tests/test_xfer_grid_runner.py
+      ab035881cc5c3024c59629f1c6bb70e283c6f45deb19c72a228d0b88eedb4075  tests/test_xfer_grid_spec.py
+      0a99cc7dccf530311252ba66f21d886786cd8e30c150980c6df92870057d1679  tests/xfer_grid_synth.py
+(iii) CPU 시험: test_xfer_grid_{spec,job,analyze,runner}.py 합계 145개 통과 (python -m unittest tests.test_xfer_grid_spec tests.test_xfer_grid_job tests.test_xfer_grid_analyze tests.test_xfer_grid_runner). check_citation_stops 0 위반.
+(iv)  HARNESS_DIGEST 값: c54dd5e2f15dcccc55779c5dacab197b067b217921913aedbb032dfc970959d7
+      plan sha: ee827596944b0f52bbaef4216121ee71fd17126d674c3ba24ea33775254a4a6a (a31 격자 2부팅 × 길이당 10건, 에폭 = 이벤트 2건), cap_min 229
+      (xg_digest.py make --out HARNESS_DIGEST.txt; check rc=0). 지문은 PREREG html을 덮지 않는다 — 본문은 위 sha256과 커밋 A로 고정.
+(v)   절차: Job 회수(fetch.sh) 뒤 로컬 분석 전에
+        python3 workspace/engine-port/results/xfer_grid/xg_digest.py check --file workspace/engine-port/results/xfer_grid/HARNESS_DIGEST.txt
+      를 돌려 rc 0을 확인한다. 불일치면 분석하지 않고 보고한다.
+      제출: launch.sh --campaign xfer_grid --target workspace/engine-port/results/xfer_grid/xg_job.sh --env PDMUX_XGRID_SEALED=1 (PDMUX_VESSL_ENV=workspace/engine-port/scripts/vessl/vessl.xfer.env)
+감사: 하네스 감사 2회 소진(VERDICT_xfer_grid_harness_r1_2026-11-23.html), 추가 감사 없음. 봉인 뒤 지문이 덮는 파일은 고치지 않는다. 변이 장부: 이 캠페인 규약에 별도 장부 없음(변이 시험은 시험 파일 안).

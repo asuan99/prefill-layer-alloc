@@ -1,0 +1,4 @@
+[2026-11-23 07:10:20.322] Losing connection with prefill instance (bootstrap_addr: 127.0.0.1:8998), 1 requests affected
+[2026-11-23 07:10:20.322] Decode transfer failed for request rank=0 decode_req.req.rid='00621c65f2974f7bb21c735ccdc6de5d' decode_req.req.bootstrap_room=7956410527753923904 with exception KVTransferError(bootstrap_room=7956410527753923904): Losing connection with prefill instance (bootstrap_addr: 127.0.0.1:8998)
+[2026-11-23 07:10:10.812] TokenizerManager hit an exception: Traceback (most recent call last):
+[2026-11-23 07:10:10.812] TokenizerManager hit an exception: Traceback (most recent call last):

@@ -1,0 +1,6 @@
+[2026-11-23 07:05:14.080] Prefill batch [3], #new-seq: 1, #new-token: 7, #cached-token: 0, full token usage: 0.00, mamba usage: 0.02, #running-req: 0, #queue-req: 0, cuda graph: False, input throughput (token/s): 0.00
+[2026-11-23 07:05:14.164] Req Time Stats(rid=7bf560309de841f3951d55027d94edb6, input len=7, output len=8, type=unified): queue_duration=0.15ms, forward_duration=16642.53ms, start_time=2944552.395
+[2026-11-23 07:05:21.075] Prefill batch [12], #new-seq: 1, #new-token: 1024, #cached-token: 0, full token usage: 0.00, mamba usage: 0.02, #running-req: 0, #queue-req: 0, cuda graph: False, input throughput (token/s): 1.00
+[2026-11-23 07:05:21.256] Req Time Stats(rid=ecf79a62d0dc42f3bfde8c90829319f3, input len=1024, output len=16, type=unified): queue_duration=0.17ms, forward_duration=2048.95ms, start_time=2944574.081
+[2026-11-23 07:05:21.386] Prefill batch [29], #new-seq: 1, #new-token: 1024, #cached-token: 0, full token usage: 0.00, mamba usage: 0.02, #running-req: 0, #queue-req: 0, cuda graph: False, input throughput (token/s): 3288.83
+[2026-11-23 07:05:21.567] Req Time Stats(rid=56885f0886674910a57e7140c7a3429e, input len=1024, output len=16, type=unified): queue_duration=0.19ms, forward_duration=298.81ms, start_time=2944576.143
