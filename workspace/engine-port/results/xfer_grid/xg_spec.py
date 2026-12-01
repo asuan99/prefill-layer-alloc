@@ -64,7 +64,7 @@ B_GRID = (8, 11, 12, 15, 16, 23)
 WITHIN_GRAPH = ((8, 11), (12, 15), (16, 23))         # post-join batch b+1 pads to the same cuda graph (12 / 16 / 24)
 BOUNDARY = ((11, 12), (15, 16))                      # the graph size changes across the pair
 R_LENGTHS = L.R_LENGTHS                              # (4096, 32768)
-K_EVENTS = L.K_EVENTS                                # 5 per (boot, b, length)
+K_EVENTS = 10                                        # per (boot, b, length): user decision 2026-12-01 "2부팅 10건" (xl_spec.K_EVENTS = 5 is the earlier Job's value; the time model patches it)
 OUT_LONG, N_BG, BG_LEN = L.OUT_LONG, L.N_BG, L.BG_LEN
 GRID_MODELS = ("a31", "nano")                        # a31 judges, Nano is descriptive
 JUDGE_MODEL = "a31"
@@ -74,7 +74,7 @@ POST_WIN_S = (0.4, 1.9)                              # baseline after the join e
 JOIN_LINE_PAD_S = 0.1                                # decode-log lines of the join window: running-req == b + 1 inside [t_dec_first - pad, t_dec_end + pad]
 MIN_JOIN_GAPS = 60                                   # fewer consecutive-step gaps in the join window than this (of ~128) -> event excluded (LOG_WINDOW_THIN; also catches a clock mismatch)
 MIN_BASE_GAPS = 30                                   # same for each baseline window
-MIN_EVENTS_CELL = 3                                  # valid events per (boot, b, length) cell (of K_EVENTS = 5); fewer -> that (boot, b) is incomplete
+MIN_EVENTS_CELL = 3                                  # valid events per (boot, b, length) cell (of K_EVENTS = 10); fewer -> that (boot, b) is incomplete
 STALL_MIN_S = 0.2                                    # all-background-streams stall: every stream silent for the same > 0.2 s
 SHARE_MIN = 2.0 / 3.0                                # the 2/3 share of the registered rule
 N_BOOT = 2000

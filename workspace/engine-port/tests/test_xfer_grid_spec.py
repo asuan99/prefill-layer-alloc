@@ -85,9 +85,9 @@ class PlanTest(unittest.TestCase):
             self.assertEqual([s["b"] for s in rs], b["b_order"])
             for s in rs:
                 seq = [x["L"] for x in s["blocks"]]
-                self.assertEqual(len(seq), 10)                                          # 5 per length
+                self.assertEqual(len(seq), 2 * G.K_EVENTS)                                  # K per length (10)
                 self.assertTrue(all(x["K"] == 1 for x in s["blocks"]))
-                self.assertEqual(seq, [seq[0], 4096 if seq[0] == 32768 else 32768] * 5)   # 4k and 32k alternate inside the epoch
+                self.assertEqual(seq, [seq[0], 4096 if seq[0] == 32768 else 32768] * G.K_EVENTS)   # 4k and 32k alternate inside the epoch
                 first[(s["b"], b["block"])] = seq[0]
         for bb in G.B_GRID:
             self.assertNotEqual(first[(bb, 0)], first[(bb, 1)])                          # flipped between the two blocks, for every b
@@ -115,11 +115,12 @@ class PlanTest(unittest.TestCase):
             self.assertEqual(G.plan_problems(p), [], args)
             self.assertEqual(sum(1 for b in p["boots"] if b["kind"] == "G"), args[0])
             self.assertEqual(p["params"], {"n_blocks": args[0], "k_events": args[1]})
-        self.assertEqual(G.sha(G.make_plan()), G.sha(G.make_plan(2, 5)))                # the default is 2 x 5
+        self.assertEqual((G.GRID_BLOCKS, G.K_EVENTS), (2, 10))                               # user decision 2026-12-01
+        self.assertEqual(G.sha(G.make_plan()), G.sha(G.make_plan(2, 10)))                # the default is 2 x 10
         self.assertEqual(len({G.sha(G.make_plan(*a)) for a in ((2, 5), (4, 5), (2, 10))}), 3)
         t = {a: G.time_model(G.make_plan(*a)) for a in ((2, 5), (4, 5), (2, 10))}
         self.assertLess(t[(2, 5)]["runner_total_min"], t[(4, 5)]["runner_total_min"])
-        self.assertLess(t[(2, 5)]["runner_total_min"], t[(2, 10)]["runner_total_min"])
+        self.assertLess(t[(4, 5)]["runner_total_min"], t[(2, 10)]["runner_total_min"])
         four = G.make_plan(4, 5)                                                          # 2:2 balance of the first-length position over 4 blocks
         self.assertEqual(G.plan_problems(four), [])
         bad = copy.deepcopy(four)

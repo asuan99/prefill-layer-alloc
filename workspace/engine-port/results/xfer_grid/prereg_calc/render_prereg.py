@@ -48,7 +48,7 @@ choices = [
     ("7", "(삭제됨, rev0.1)", "rev0의 '0을 포함 + ±(1/3)T 안' 조건은 메인 세션 결정으로 삭제하고 경계 몫 구간 하나로 대체했다.", "—"),
     ("8", "불일치 구간 — 부팅 쌍 집계에 쓰는 반복", "<b>반복 1만</b>(앞 Job의 한 번 통과와 같은 조건). 반복 2·한 건씩·logprob 반복은 기술값. 한 건씩 대비도 반복 1 기준.", "설계안이 반복을 지정하지 않아 정함"),
     ("9", "배경 전체 멈춤 필터의 적용 범위", "멈춤이 한 이벤트의 자기 창(앞 기준선·도착 창·전달 창·합류 창·뒤 기준선)에 걸리면 그 이벤트를 두 값 모두에서 제외. 어느 이벤트의 창에도 없는 곳(조용한 구간·램프 꼬리)에 있으면 서버 로그 값은 그대로(이벤트마다 자기 기준선) 두고 <b>클라이언트 chunk 값은 그 에폭 전체</b>를 제외(드리프트 보정이 에폭의 조용한 구간을 모아 쓰므로).", "오염 가능한 쪽을 모두 뺌"),
-    ("10", "격자 — 셀·부팅 완전성", "(부팅, b, 길이) 셀은 유효 이벤트 ≥3(5건 중), 부팅은 6개 b 전부 온전해야 구간에 쓴다. 온전한 부팅이 2개 미만이면 가르지 못함.", "빈 셀을 보간하지 않음"),
+    ("10", "격자 — 셀·부팅 완전성", "(부팅, b, 길이) 셀은 유효 이벤트 ≥3(10건 중; 문턱은 5건 계획에서 정한 값 그대로), 부팅은 6개 b 전부 온전해야 구간에 쓴다. 온전한 부팅이 2개 미만이면 가르지 못함.", "빈 셀을 보간하지 않음"),
     ("11", "격자 — 모든 부팅이 구역 안 (M3)", "s의 구간이 구역 안이어도 <b>온전한 부팅 전부의 s 점값이 같은 구역 안</b>에 있어야 라벨을 낸다(부팅 하나의 T가 0 이하이면 어느 구역에도 없음). 재표집이 부팅을 고정해 부팅 사이 변동을 못 보기 때문.", "구간이 좁아도 부팅이 갈리면 라벨 없음"),
     ("12", "격자 라벨 우선순위·구역 (s 기준)", "① 온전한 부팅 2개 미만 → 가르지 못함 ② b=8·16 차이가 0 포함 → 재현 안 됨 ③ T 미확정 → 가르지 못함 ④ s 구간 <b>전체</b>가 [2/3, 4/3] 안이고 모든 부팅의 s도 그 안 → graph 크기 쪽, [−1/3, 1/3] 안이면 배경 건수 쪽(B1: s&lt;0 이나 s&gt;4/3는 라벨 없음), 그 밖 가르지 못함. T≤0인 재표집은 두 라벨 모두 실패로 센다(구역 밖 2.5% 허용에 포함).", "재현이 안 되면 귀속 라벨을 내지 않음; 경계 변화가 총 변화 밖이면 라벨 없음"),
     ("13", "(삭제됨, 감사 B2)", "logprob 반복에서 하위 50% 밖 갈림은 라벨을 만들지 않고 모드별 건수만 기술값으로 낸다(far_from_close_call_by_mode). 통합 0건 조건 없이 '분리 모드에서만'을 붙여 모순된 조합이 나오던 경로를 없앴다.", "모순 없는 라벨 목록"),
@@ -66,13 +66,13 @@ for ln in sim.splitlines():
         _tab.setdefault((m.group(1).strip(), m.group(2).strip()), {})[f"{m.group(3)}x{m.group(4)}"] = (m.group(5), m.group(6), m.group(7))
 _rows = []
 for (cond, truth), v in _tab.items():
-    _rows.append([cond, truth] + [("/".join(v[k]) if k in v else "—") for k in ("2x5", "4x5", "2x10")])
-GRID_TABLE = table(["조건", "참", "2부팅×5건 (맞음/틀림/놓침)", "a31 격자 4부팅×5건", "2부팅×10건"], _rows)
+    _rows.append([cond, truth] + [("/".join(v[k]) if k in v else "—") for k in ("2x10", "2x5", "4x5")])
+GRID_TABLE = table(["조건", "참", "<b>확정 계획 2부팅×10건</b> (맞음/틀림/놓침)", "참고: 2부팅×5건", "참고: 4부팅×5건"], _rows)
 CAND = []
 for _a in ((2, 5), (4, 5), (2, 10)):
     _p = G.make_plan(*_a)
     _t = G.time_model(_p)
-    CAND.append([f"a31 격자 부팅 {_a[0]} × 길이당 {_a[1]}건" + (" (기본)" if _a == (2, 5) else ""), G.sha(_p)[:16], _t["runner_total_min"], _t["hard_cap_min"], f"{_t['gpu_hours_expected_2gpu']} / {_t['gpu_hours_at_cap_2gpu']}"])
+    CAND.append([f"a31 격자 부팅 {_a[0]} × 길이당 {_a[1]}건" + (" (확정, 2026-12-01)" if _a == (2, 10) else " (참고)"), G.sha(_p)[:16], _t["runner_total_min"], _t["hard_cap_min"], f"{_t['gpu_hours_expected_2gpu']} / {_t['gpu_hours_at_cap_2gpu']}"])
 CAND_TABLE = table(["계획 후보", "plan sha(앞 16자)", "러너 추정(분)", "상한(분)", "GPU-h 기대 / 상한"], CAND)
 MM_SIM = sim[sim.index("MM:"):]
 VERDICT = open(os.path.join(HERE, "verdict_text.html")).read() if os.path.exists(os.path.join(HERE, "verdict_text.html")) else ""
@@ -90,6 +90,9 @@ h2{{border-bottom:2px solid #444;padding-bottom:3px;margin-top:34px}}</style></h
 설계의 정본은 <code>DESIGN_xfer_grid_2026-11-23.html</code>(§2 구성, §3 불일치 구간, §4 격자 구간, §5 고쳐 넣을 것, §6b Workspace 확인 결과, §7 결정)이고, 이 문서는 그 규칙을 코드 그대로 옮기고 설계안이 비워 둔 곳을 §5에서 한 줄씩 정한다.
 Workspace 확인(<code>probe_2026-11-23/</code>)의 수치는 참고값이며 인용하지 않는다.</p>
 
+<h2>0. 결정 기록</h2>
+<p><b>사용자 결정(2026-12-01)</b>: 계획 크기는 "<b>2부팅 10건으로 진행</b>". 곧 a31 격자 부팅 2개 × 길이당 이벤트 10건(= (부팅, b, 길이) 셀당 10건; 에폭 안에서 4k·32k를 번갈아 20건). <b>Nano 격자 부팅(D 격자 2개)도 같은 길이당 10건</b>이다: <code>time_model</code>의 152.0분은 a31 G 부팅 2개(각 26.6분)와 Nano D 격자 부팅 2개(각 34.8분 = 부팅·워밍업 + 불일치 구간 3.7분 + 격자 28.7분) 모두에 <code>k_events=10</code>을 쓴다. 기본값: <code>xg_spec.GRID_BLOCKS = 2</code>, <code>K_EVENTS = 10</code>, plan sha {G.sha(plan)}, <code>cap_min</code> {G.HARD_CAP_MIN}. 이 문서의 계획 전문·시간 모형·검출력 본문은 이 확정 계획 기준이고, 2×5·4×5는 참고다.</p>
+<p><b>실행 전 공시(검출력 한계, §6)</b>: 확정 계획에서 효과 크기가 절반이면 경계만(graph 쪽) 참의 맞는 라벨이 133/200, 흩어짐(이벤트 sd)이 2배이면 113/200, 에폭 위치 무늬가 2배(−0.64 ms/위치)이면 0/200이다. 부팅 효과 sd 0.3 ms에서는 틀린 라벨이 최대 20/200(반반 섞임)이다. 서버 로그 값의 이벤트 흩어짐은 실측이 없다(앞 Job은 로그 간격 40; 시뮬레이션의 sd는 클라이언트 chunk 값 실측). 기술적 주의: 에폭(배경 스트림 {G.N_BG}토큰 = a31 b=23에서 약 39 s, b=8에서 약 30 s)이 길이당 10건의 한 단계(약 165–235 s)보다 짧아 한 단계에서 배경을 5–6번 갈아 끼운다(시간 모형이 이를 센다). 번갈아 보내기·첫 길이 뒤집기는 단계 단위로 정해지고 에폭 경계는 그 안에서 지나간다.</p>
 <h2>1. 이 Job이 답하는 질문</h2>
 <table><tr><th>번호</th><th>질문</th><th>답이 나오는 곳</th></tr>
 <tr><td>Q1</td><td>Nano에서 4k 요청 16건을 동시에 보낼 때 같은 프롬프트의 앞 16토큰이 갈리는 일이 <b>전달 없이도</b>(통합 서버) 생기는가.</td><td>불일치 구간, 통합 3부팅의 쌍 합계</td></tr>
@@ -208,8 +211,9 @@ Workspace 확인(<code>probe_2026-11-23/</code>)의 수치는 참고값이며 �
 ["GPU-h (2장 할당 기준)", f"기대 {tm['gpu_hours_expected_2gpu']} / 상한 {tm['gpu_hours_at_cap_2gpu']}"],
 ["두 GPU를 함께 쓰는 시간 비율", f"{tm['both_gpu_time_frac']:.1%} (GPU 1장만 쓰는 시간 {tm['one_gpu_only_min']}분: 통합 U 부팅 3개 + gate의 통합 부팅)"],
 ["360분 원칙", f"러너 추정·상한 모두 안(상한 {tm['hard_cap_min']}분 ≤ 360)"],
-["재부팅 여유", f"상한 ×1.3은 러너 추정 {tm['runner_total_min']}분에 약 {tm['hard_cap_min']-tm['runner_total_min']:.0f}분을 더한다. 가장 긴 부팅(D 격자, 약 {max(v['total_s'] for v in tm['per_boot_min'].values()):.0f}분)을 한 번 다시 돌리면 거의 소진된다 — 재부팅 3회 한도는 시간이 아니라 상한이 먼저 막을 수 있다."]])}
-<p><b>계획 크기 후보</b>(M2: 계획 크기는 사용자 결정 대기; 인자 <code>xg_spec.GRID_BLOCKS</code>(a31 격자 부팅 수)와 <code>K_EVENTS</code>(길이당 이벤트 건수), 기본 2×5. 값을 바꾸면 plan sha와 <code>xg_job.sh</code>의 <code>cap_min</code>이 바뀐다):</p>
+["재부팅 여유", f"상한 ×1.3은 러너 추정 {tm['runner_total_min']}분에 약 {tm['hard_cap_min']-tm['runner_total_min']:.0f}분을 더한다. 가장 긴 부팅(D 격자, 약 {max(v['total_s'] for v in tm['per_boot_min'].values()):.0f}분)을 한 번 다시 돌리면 약 {tm['hard_cap_min']-tm['runner_total_min']-max(v['total_s'] for v in tm['per_boot_min'].values()):.0f}분이 남는다 — 재부팅 3회 한도는 시간이 아니라 상한이 먼저 막는다."],
+["운영 규약과의 거리", f"운영 모델의 'Job당 ≲3–4 GPU-h'를 넘는다(기대 {tm['gpu_hours_expected_2gpu']}, 상한 {tm['gpu_hours_at_cap_2gpu']} GPU-h). 360분 원칙({tm['hard_cap_min']}분 ≤ 360)은 지킨다. 사용자 결정(2026-12-01)으로 이 크기를 연다."]])}
+<p><b>계획 크기 후보</b>(M2: 계획 크기는 사용자 결정으로 <b>2부팅 × 길이당 10건</b>; 인자 <code>xg_spec.GRID_BLOCKS</code>·<code>K_EVENTS</code>가 기본값이며 값을 바꾸면 plan sha와 <code>xg_job.sh</code>의 <code>cap_min</code>이 바뀐다. 아래 다른 후보는 참고):</p>
 {CAND_TABLE}
 <p>U를 따로 1-GPU Job으로 떼지 않는다("한 비교의 arm은 한 Job 안에" 규약).</p>
 
