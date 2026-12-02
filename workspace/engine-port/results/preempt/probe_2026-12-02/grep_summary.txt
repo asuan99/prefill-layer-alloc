@@ -1,0 +1,57 @@
+== A0
+A0/decode.log: Testing retraction: 0
+A0/prefill.log: Testing retraction: 0
+A0/decode.log: KV cache pool is full: 0
+A0/prefill.log: KV cache pool is full: 0
+A0/decode.log: Scheduler hit an exception: 0
+A0/prefill.log: Scheduler hit an exception: 0
+A0/decode.log: Traceback: 0
+A0/prefill.log: Traceback: 0
+A0/decode.log: NotImplementedError: 0
+A0/prefill.log: NotImplementedError: 0
+== A1
+A1/decode.log: Testing retraction: 23
+A1/prefill.log: Testing retraction: 0
+A1/decode.log: KV cache pool is full: 0
+A1/prefill.log: KV cache pool is full: 0
+A1/decode.log: Scheduler hit an exception: 1
+A1/prefill.log: Scheduler hit an exception: 0
+A1/decode.log: Traceback: 1
+A1/prefill.log: Traceback: 0
+A1/decode.log: NotImplementedError: 2
+A1/prefill.log: NotImplementedError: 0
+== A2
+A2/decode.log: Testing retraction: 14
+A2/prefill.log: Testing retraction: 0
+A2/decode.log: KV cache pool is full: 0
+A2/prefill.log: KV cache pool is full: 0
+A2/decode.log: Scheduler hit an exception: 1
+A2/prefill.log: Scheduler hit an exception: 0
+A2/decode.log: Traceback: 1
+A2/prefill.log: Traceback: 0
+A2/decode.log: NotImplementedError: 2
+A2/prefill.log: NotImplementedError: 0
+== B0
+B0/server.log: Testing retraction: 0
+B0/server.log: KV cache pool is full: 0
+B0/server.log: Scheduler hit an exception: 0
+B0/server.log: Traceback: 0
+B0/server.log: NotImplementedError: 0
+== B1
+B1/server.log: Testing retraction: 254
+B1/server.log: KV cache pool is full: 0
+B1/server.log: Scheduler hit an exception: 0
+B1/server.log: Traceback: 0
+B1/server.log: NotImplementedError: 0
+== C0
+C0/server.log: Testing retraction: 0
+C0/server.log: KV cache pool is full: 0
+C0/server.log: Scheduler hit an exception: 0
+C0/server.log: Traceback: 0
+C0/server.log: NotImplementedError: 0
+== C1
+C1/server.log: Testing retraction: 342
+C1/server.log: KV cache pool is full: 0
+C1/server.log: Scheduler hit an exception: 0
+C1/server.log: Traceback: 0
+C1/server.log: NotImplementedError: 0

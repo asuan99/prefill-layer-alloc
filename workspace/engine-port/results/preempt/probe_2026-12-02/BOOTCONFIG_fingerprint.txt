@@ -1,0 +1,18 @@
+# engine fingerprint (image dev tree)
+fatal: not a git repository (or any of the parent directories): .git
+68e355457e551679d2aa1d3b62081025e6bb5fb5653f5164ac33b8c224eda15c  -
+1e342c442ffa1539f58181bf1a24d2c02a5b0cdcce7ed46c97a57f0cdb6b716c  managers/scheduler.py
+6b543228c44dd049280f1722033b7f1b393bac9643b96678763b3fa0fdb407b7  managers/schedule_batch.py
+edb656a468e4a14f7002cde210f7d8c13be0186bd54bdb7c279a403ea1cf5fe4  mem_cache/memory_pool.py
+91d96dfacb69df80f1eea41557e462ab16374f15556a50668c809b1b84165eb1  disaggregation/decode.py
+
+main-wsp-0wi0wa3c075o-0
+index, uuid, name, driver_version, clocks.current.sm [MHz], clocks.max.sm [MHz]
+0, GPU-3874913d-fe41-cd2b-3790-46e9999fbd84, NVIDIA A100-SXM4-80GB, 580.178.04, 210 MHz, 1410 MHz
+1, GPU-5e4c418b-b615-2c4f-f47d-1c9b1cea87b0, NVIDIA A100-SXM4-80GB, 580.178.04, 210 MHz, 1410 MHz
+	[4mGPU0	GPU1	CPU Affinity	NUMA Affinity	GPU NUMA ID[0m
+GPU0	 X 	NV12	24-47,72-95	1		N/A
+GPU1	NV12	 X 	24-47,72-95	1		N/A
+
+
+Wed Dec  2 08:00:39 UTC 2026
