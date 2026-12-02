@@ -1,0 +1,19 @@
+선점 시점별 이전 비용 검토 (2026-12-02, CPU, 측정 0, 미감사, 인용 불가)
+
+사용자 지시(2026-12-02): decode 도중 선점과 prefill 도중 선점을 모두 확인. 권고 순서 1–3(코드 확인, 예측표, 빈도)만 수행.
+
+1. 예측표 preempt_table.py → preempt_table.out.txt
+   입력: xfer_time 등록 분석(ANALYSIS_REGISTERED_LOCAL.json, 동시 1건, prefill eager) + analytic_terms.py 바이트.
+   두 시점은 같은 곡선(길이 X 전달 시간 / 길이 X prefill 시간)으로 환원된다. X = 입력+생성(decode 선점) 또는 처리한 길이(prefill 선점, chunk 배수).
+   보이는 것: NVLink는 두 모델 모두 전 길이에서 비 ≤0.14(이전이 재계산보다 쌈, 결정이 모델로 갈리지 않음).
+   TCP loopback은 2k–32k에서 a31 비 >1, Nano 비 <1(결정이 갈리는 칸). 1k는 둘 다 >1.
+   주의: a31은 dummy 가중치·prefill 속도가 Nano와 다름, 분모 eager, 동시 1, loopback, 보내는 쪽이 prefill 서버(decode 서버에서 빼내는 비용 미측정).
+
+2. 엔진 코드 확인(engine-porter 읽기 전용, 판정서는 세션 답변뿐; 트리 /tmp/impl_gate_digest.rreAcI, 관련 파일 pristine v0.5.10)
+   - 분리 모드 decode 서버 retract: HybridLinearKVPool에 get_cpu_copy 없음 → KVCache 기본 NotImplementedError(memory_pool.py:731-735), 경로 decode.py:1236 → schedule_batch.py:2023-2026. 구현돼도 Mamba 칸은 해제·0 초기화(schedule_batch.py:1202, memory_pool.py:349-360, 539-545). a31도 NemotronH라 같은 풀(model_runner.py:1855-1864). [정적 추적, GPU 미확인; SGLANG_TEST_RETRACT=1로 재현 가능]
+   - 통합 모드 retract/우선순위 선점: 대상은 running decode만(schedule_policy.py:860-865). 재입장 시 MambaRadixCache에 프롬프트 노드가 살아 있으면 출력분만 재prefill, 아니면 전체(mamba_radix_cache.py:581-603, 1050-1060).
+   - 진행 중 chunked prefill 선점: 공개 경로 없음(scheduler.py:2512, 2420-2422).
+   - 구현 규모(추정): decode 선점 CPU 내리기 수리 80–150줄 / decode→decode GPU 이전 1천 줄 이상(송신 역할·요청 상태·수신 입장·스트림 재연결) / prefill chunk 경계 멈춤 150–300줄(+CPU 80–150) / 부분 prefill GPU 이전은 수신 extend 역할 신규(큼).
+   - 세는 문자열: "KV cache pool is full. Retract requests." + "#retracted_reqs: N"; 응답 meta_info "total_retractions"; sglang:num_retracted_requests_total(--enable-metrics). 우선순위 선점은 전용 로그 없음.
+
+3. 빈도: 로컬 서빙 로그에서 회수 경고 0건(N3 43개 srv 로그, 분리 decode #retracted-req 전부 0). 기존 워크로드는 용량 아래 설계라 과부하 빈도는 미상. meta_info total_retractions는 기존 하네스가 저장하지 않음(확인 필요).
