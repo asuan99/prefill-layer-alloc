@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>선점 빈도 사전등록 초안 rev0.2</title>
+<style>
+body{font-family:"IBM Plex Sans KR","Apple SD Gothic Neo",sans-serif;max-width:860px;margin:0 auto;padding:24px 16px;line-height:1.7;color:#1d2329;background:#fff}
+h1{font-size:1.5rem}h2{font-size:1.15rem;margin-top:28px}
+table{border-collapse:collapse;width:100%}th,td{border:1px solid #d9dee3;padding:6px 8px;text-align:left;vertical-align:top}
+th{background:#f3f5f7}code{font-size:.9em}.note{color:#5b6670}
+</style></head><body>
+<h1>선점 빈도·회수 비용 측정 사전등록 rev0.2 초안 (2026-12-02)</h1>
+<p class="note">rev0.2 변경(사용자 2026-12-02 "반영 및 Nano에 대한 회수 강제도 확인해볼 것"): §4에 회수 비용 기록 2항(다시 계산 시간, 회수 구간의 다른 요청 ITL) 추가 · §8 Nano 회수 강제 측정 추가. 근거: 회수 경로 프로브(<code>probe_2026-12-02/NOTE.txt</code>)에서 접두 캐시 끔·8k의 회당 비용이 prefill 한 번과 같은 크기, 켬은 훨씬 작았고, 같은 배치의 다른 요청도 함께 늦어졌다(어림·인용 불가). 프로브 값은 1회차 예열이 섞여 있어 측정에서는 예열 회차를 버린다.</p>
+<p class="note">상태: 초안 · 미감사 · 미봉인 · 하네스 미구현. rev0(<code>PREREG_PREEMPT_FREQ_rev0_DRAFT_2026-12-02.html</code>, 이력)에서 사용자 결정(2026-12-02 "진행")을 반영: 서빙 구조 = SGLang 기본 먼저(보류면 PD-mux 고정 분할 추가) · 접두 캐시 켬 주 조건 + 끔 대조 · 메모리·동시 상한 = SGLang 자동값 + 입장 대기 기록 · 부하 점 = 처리량 포화 기준, SLO는 길이 비례 문턱을 실행 전 고정한 보조 지표.</p>
+
+<h2>1. 질문</h2>
+<p>Mooncake conversation trace를 A100 1장에서 서빙할 때, 처리량 포화 이하와 그 위에서 요청이 얼마나 자주 선점(회수)되는가. 선점이 드물면 "선점된 요청의 이전 비용이 hybrid에서 다르다"는 차별점은 이 워크로드에서 작동할 자리가 없다.</p>
+
+<h2>2. 고정하는 것</h2>
+<ul>
+<li>기판: VESSL A100 SXM 80GB 1장, 모든 arm을 Job 하나에(운영 규약).</li>
+<li>엔진: SGLang v0.5.10 공개 트리(지문 기록), 서빙 구조 = SGLang 기본 통합 서버(chunked prefill), decode cuda graph 켬, prefill은 기존 이미지 조건(eager, Phase B A7).</li>
+<li>메모리 비율·동시 실행 상한: SGLang 자동값. 부팅 로그의 실현값(토큰 풀 크기, Mamba 칸 수, max_running_requests)을 기록한다.</li>
+<li>워크로드: Mooncake FAST25 <code>conversation_trace.jsonl</code>(sha256 <code>b8cbb061…</code>, 12,031건). 입력 토큰은 trace <code>hash_ids</code>의 블록(512토큰)마다 같은 무작위 id 블록으로 만들어 trace의 접두 공유를 재현한다. 출력 길이는 trace <code>output_length</code>로 고정(<code>ignore_eos</code>). 시각 해상도가 약 3초라 같은 시각 묶음 안에서 균등하게 펼친다. 모델 최대 문맥을 넘는 요청은 빼고 비율을 공시한다.</li>
+<li>모델: Nano-9B-v2(주) · a31(같은 골격 전부 attention, dummy 가중치; 출력 길이 고정이라 작업량 동일).</li>
+</ul>
+
+<h2>3. 셀</h2>
+<table>
+<tr><th>모델</th><th>접두 캐시</th><th>부하 점</th><th>역할</th></tr>
+<tr><td>Nano</td><td>켬</td><td>0.6·0.9·1.2 λ<sub>sat</sub></td><td>주 판정</td></tr>
+<tr><td>Nano</td><td>끔</td><td>같은 절대 도착률</td><td>대조(회수 뒤 전체 재계산, 가설에 유리한 쪽) — 기술값</td></tr>
+<tr><td>a31</td><td>켬</td><td>Nano와 같은 절대 도착률</td><td>기술값(dummy·용량 다름)</td></tr>
+</table>
+<p>λ<sub>sat</sub>(처리량 포화 도착률): 사전 사다리에서 Nano·접두 캐시 켬으로 도착률을 올리며, 셀 후반 절반의 대기 요청 수가 시간에 대해 증가 추세(기울기 95% 구간 하한 &gt; 0)로 바뀌는 첫 도착률. 규칙은 하네스 감사 전에 수치로 확정한다. 부팅 2회 × seed 2.</p>
+
+<h2>4. 기록하는 것</h2>
+<table>
+<tr><th>지표</th><th>출처</th></tr>
+<tr><td>요청별 회수 횟수</td><td>응답 <code>meta_info.total_retractions</code></td></tr>
+<tr><td>회수 사건·회수 요청 수</td><td>로그 <code>"KV cache pool is full. Retract requests."</code>와 <code>#retracted_reqs</code>, <code>sglang:num_retracted_requests_total</code>(<code>--enable-metrics</code>)</td></tr>
+<tr><td>다시 계산한 토큰</td><td><code>sglang:num_retracted_input_tokens_total</code> + <code>…_output_tokens_total</code>, 전체 prefill 토큰 대비</td></tr>
+<tr><td>회수 끝 abort</td><td>로그 <code>"retract_decode: aborted last request"</code></td></tr>
+<tr><td>입장 대기</td><td>요청별 대기열 시간(도착→첫 prefill 배치 입장), 주기 통계 줄의 대기 요청 수·Mamba 칸 사용률(<code>mamba usage</code>)·토큰 사용률 — hybrid에서 압박이 회수 대신 입장 대기로 나타나는지 보기 위함</td></tr>
+<tr><td>회수된 요청의 다시 계산 시간</td><td>회수 시각(서버 로그 줄 + 그 요청 스트림의 마지막 토큰 시각)부터 재입장 뒤 첫 토큰까지의 간격, 재입장 prefill 배치의 extend 토큰 수(서버 통계 줄)</td></tr>
+<tr><td>회수 구간의 다른 요청 지연</td><td>회수 시각부터 재입장 첫 토큰까지의 창 안에서 회수되지 않은 요청들의 토큰 간격, 같은 셀의 회수 없는 창 대비 차이</td></tr>
+<tr><td>보조</td><td>TTFT·요청 ITL p50/p95/p99, 길이 비례 SLO goodput(아래), 완료 시각, 클럭·전력 제한 노출</td></tr>
+</table>
+<p>보조 SLO(실행 전 고정): TTFT ≤ 3 × 같은 입력 길이의 무부하 TTFT, 요청 ITL p95 ≤ 2 × 무부하 decode step(무부하 값은 같은 Job 앞부분에서 잰다). 판정에는 쓰지 않는다.</p>
+
+<h2>5. 판정 규칙 (Nano·접두 캐시 켬 기준, 실행 전 고정)</h2>
+<ul>
+<li>대상 셀: 0.6·0.9 λ<sub>sat</sub>. 부팅·seed 합산.</li>
+<li><b>접음</b>: 두 셀 모두 회수된 요청 비율 &lt; 1% 그리고 다시 계산한 토큰 비율 &lt; 1%.</li>
+<li><b>유지</b>: 어느 셀이든 회수된 요청 비율 ≥ 5% 또는 다시 계산한 토큰 비율 ≥ 5%.</li>
+<li>그 사이: <b>보류</b> → PD-mux 고정 분할 arm 추가 측정(사용자 결정).</li>
+<li>주의 문장: 접음이어도 입장 대기가 1.2 λ<sub>sat</sub> 전에 급증하면 "압박은 회수가 아니라 입장 대기로 나타남"을 함께 적는다(라벨은 바꾸지 않음).</li>
+<li>1.2 λ<sub>sat</sub>, 접두 캐시 끔, a31은 라벨 없는 기술값. "hybrid는 덜/더 선점된다"는 쓰지 않는다.</li>
+<li>prefill 도중 선점은 공개 경로가 없어 셀 수 없다. 긴 요청(입력 &gt; 32k) prefill 진행 중에 도착한 짧은 요청(&lt; 2k)의 TTFT를 기술값으로만 적는다.</li>
+</ul>
+
+<h2>6. 규모 (어림)</h2>
+<p>사전 사다리 1–2시간 + 본 측정 (Nano 켬 3점 + 끔 3점 + a31 3점) × 부팅 2 × 셀 600초 + 부팅·무부하 측정 ≈ 5–7시간, §7 회수 강제 측정 약 1–1.5시간 추가(합계 약 6–8.5시간), A100 1장 Job 하나. 하네스: motivation 하네스(<code>mo_loadgen.py</code>·<code>mo_runner.py</code>)에 trace 재생(해시 블록 토큰, 문맥 상한 해제), 회수·입장 대기 수집, 포화 규칙을 더한다.</p>
+
+<h2>7. 회수 강제 측정 (Nano, 같은 Job, 빈도 측정 앞)</h2>
+<p>질문: 회수가 한 번 일어날 때 실제 엔진에서 드는 비용(다시 계산 시간과 옆 요청 지연)은 길이·접두 캐시에 따라 얼마인가. 이 값이 "옮기기 대 다시 계산" 비교의 다시 계산 쪽 실측이 된다(옮기기 쪽은 전달 시간 Job의 셀 값). 빈도 판정과 독립이다.</p>
+<table>
+<tr><th>항목</th><th>값</th></tr>
+<tr><td>구성</td><td>SGLang 기본 통합 서버(§2와 같은 엔진·인자), Nano, 접두 캐시 켬 / 끔 각각 별도 부팅, 부팅 2회씩</td></tr>
+<tr><td>회수 강제</td><td><code>SGLANG_TEST_RETRACT=1</code>, <code>SGLANG_TEST_RETRACT_INTERVAL</code> = 64(회수 사건이 서로 겹치지 않게; 재입장 prefill이 끝난 뒤 다음 회수가 오도록 길이별로 확인하고 부족하면 128). 엔진은 사건마다 1건만 회수한다(<code>retract_decode</code>가 마지막 1건 보존).</td></tr>
+<tr><td>요청</td><td>입력 1k·4k·8k·32k(무작위 id, 같은 길이 묶음), 동시 8건, 출력 512 고정, greedy. 길이마다 같은 묶음을 예열 1회(버림) + 본 2회. 32k는 동시 8건이 메모리에 맞는지 부팅 로그로 먼저 확인하고 안 되면 동시 4건으로 내려 공시.</td></tr>
+<tr><td>대조</td><td>같은 부팅에서 회수 강제 없이 같은 묶음 1회(회수 강제 스위치는 부팅 단위라, 대조는 같은 인자·스위치 끔의 별도 부팅 1회로 둔다)</td></tr>
+<tr><td>기록</td><td>§4의 회수 비용 2항 + 요청별 <code>total_retractions</code> + 출력 앞 128토큰 일치(프로브 Q-B·Q-C의 반복 확인)</td></tr>
+</table>
+<p>읽는 방식(실행 전 고정, 라벨 없음·기술값): 길이 × 접두 캐시마다 회당 다시 계산 시간의 중앙값과 부팅별 값, 옆 요청 토큰 간격 증가의 중앙값을 적는다. 이를 전달 시간 Job의 같은 길이 셀 전달 시간(TCP·NVLink)과 나란히 놓은 "옮기기 ÷ 다시 계산" 표를 만든다. 금지 문장: "선점 때 이전이 재계산보다 낫다"(빈도·정책 측정 없이), "hybrid는 회수가 싸다/비싸다"(attention 대조 없음 — 분리 모드는 a31도 죽고, 통합 모드 a31 회수는 미확인이라 이 절에 넣지 않는다).</p>
+<p>규모: 길이 4 × (예열 + 본 2회) × 접두 캐시 2 × 부팅 2 + 대조 부팅 — 약 1–1.5시간.</p>
+
+<h2>8. 전제와 다음 절차</h2>
+<p>전제: 회수 경로 프로브(<code>PLAN_retract_probe_2026-12-02.html</code>)에서 통합 모드 회수 경로가 정상(Q-B·Q-C)이어야 "회수 뒤 다시 계산"을 이후 비교 기준으로 쓸 수 있다. 빈도 집계 자체는 출력 길이 고정이라 그 결과와 무관하다.<br>
+절차: 하네스 구현·CPU 시험 → 하네스 감사 1회 → rev1 봉인 → dry-run → 제출 승인.</p>
+</body></html>
