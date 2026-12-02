@@ -239,6 +239,13 @@ def build_engine():
         pol[k] for k in ("CLIP_MAX_NEW_TOKENS", "IGNORE_EOS_RESERVE_TOKENS", "AddReqResult", "PrefillAdder"))
     exec(compile(src, str(POLICY_PY), "exec"), ns)
     sched = extract_methods(SCHED_PY, "Scheduler", SCHED_METHODS)
+    # update_running_batch calls this module-level helper since the PD-decode retraction patch
+    # (src/patches/pd_decode_retract_hybrid_state.patch, 2026-12-02; it returns False on a
+    # non-disaggregated server, so the scenarios here keep the pristine path).
+    _sched_text = Path(SCHED_PY).read_text()
+    for _node in ast.parse(_sched_text).body:
+        if isinstance(_node, ast.FunctionDef) and _node.name == "_pdmux_settle_pd_decode_inflight":
+            exec(compile(_node_lines(_sched_text.splitlines(), _node), str(SCHED_PY), "exec"), ns)
     mix = extract_methods(MIXIN_RT_PY, "SchedulerMultiplexMixin", MIXIN_METHODS)
     body = "".join(_textwrap.indent(m, "    ") for m in list(sched.values()) + list(mix.values()))
     exec(compile("from __future__ import annotations\nclass EngineScheduler:\n" + body,

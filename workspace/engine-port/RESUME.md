@@ -46,6 +46,10 @@ CPU 회귀는 **노드 구분 없이** 돌려도 된다 — 로그인 노드에�
 `sync_engine_tree.sh`는 dual runtime, mixin, profile, controller, telemetry와
 `parallel_state.py` thread-local role patch를 설치한다. 실험 manifest에는
 생성된 SHA-256 파일을 보존한다.
+(2026-12-02) 분리 모드 decode 서버의 hybrid 요청 회수 수리 패치
+`src/patches/pd_decode_retract_hybrid_state.patch`도 sync가 적용한다(ENGINE_DIGEST
+`40a4efda…`, `env/dev_tree_edits.md` 41번). GPU 정확성 게이트 미실행 — 그 전엔 분리 모드
+회수 경로가 "작동한다"고 쓰지 않는다. CPU 검사: `tests/run_pd_retract_tests_with_stub.sh`.
 
 ★**새 환경에서 재구성할 때(2026-09-17, 머신 이양 준비)**: `sync_engine_tree.sh`는
 5개 파일(`configs/__init__.py`·`layers/attention/triton_backend.py`·

@@ -1,0 +1,103 @@
+PD decode-server retraction fix for hybrid Mamba models (2026-12-02, engine-porter, CPU only, GPU 0, not audited).
+User approval 2026-12-02 "진행": (1) upstream check, (2) fix.  No GPU run in this work (local GPU and VESSL both out of scope).
+NOT a performance or correctness claim: the GPU correctness gate (sec 5) has NOT been run.
+
+1. Upstream check (github.com/sgl-project/sglang, GitHub API + PR diffs, read 2026-12-02)
+   v0.5.10 = 2026-04-06.  Releases since: v0.5.10.post1 ... v0.5.23 (2026-11-02).
+   - #22493 "Add MambaPool kvcache offloading during retraction": MERGED 2026-04-22 (merge 415f64e7), so first in v0.5.11.
+     Adds MambaPool.get_cpu_copy/load_cpu_copy, HybridLinearKVPool.get_cpu_copy/load_cpu_copy (full KV + Mamba via a new
+     mamba_indices kwarg), **kwargs on KVCache/MHA/MLA/allocator signatures, Req passes mamba_pool_idx.  It fixes exactly
+     the probe crash and the lost state.  Its own GPU check: Qwen3.5 PD, SGLANG_TEST_RETRACT=1, gpqa.
+   - #24026 "[SWA] Fix missing mamba_indices parameter in cpu copy interface": MERGED 2026-04-30 -- follow-up because the
+     #22493 kwarg broke SWA pools' signatures.
+   - #35957 "Fix recurrent state loss on decode retraction": MERGED 2026-08-24 (SWA+SSM pools; HybridLinearKVPool already
+     carried its state after #22493).  Not applicable to NemotronH.
+   - #39743 "Fix PD retraction checkpoint boundaries with overlap decoding" and #47482 "[Fix] disaggregation: Settle the
+     in-flight decode result before a PD decode retraction": both OPEN, not merged.  They describe the overlap defect found
+     independently here (sec 2-3): under overlap the snapshot holds the state after the in-flight step while output_ids
+     does not, so a resumed Mamba request feeds output_ids[-1] twice.  Fix = process the queued result before retracting.
+   - Related open: #46940 (decode KV offload for Mamba/SWA), #48356 / #45864 (other models' state after retraction).
+   Applicability: #22493's MambaPool methods backported verbatim.  Its plumbing (kwarg on every pool/allocator signature)
+   was NOT copied, because in v0.5.10 that also breaks SWAKVPool/HiSparse/NPU pools (hence #24026); the Mamba slot travels
+   through Req instead -- same data, no existing signature changes.  The overlap settle is adapted from the open
+   #39743/#47482 to the v0.5.10 loop (event_loop_overlap_disagg_decode) with an extra Mamba-pool gate.  Upstream main has
+   been refactored (RequestRetirer etc.); none of their diffs apply verbatim to v0.5.10.
+
+2. Patch: workspace/engine-port/src/patches/pd_decode_retract_hybrid_state.patch (sha256 4cff7f6a...697df, header explains)
+   applied by scripts/bootstrap/sync_engine_tree.sh after the device-assert patch, grep guard "_pdmux_settle_pd_decode_inflight".
+   file (manifest entry)              function                                              +lines/-lines
+   mem_cache/memory_pool.py (17)      MambaPool.get_cpu_copy, MambaPool.load_cpu_copy        +39/-0 (incl. comments)
+                                      HybridLinearKVPool.get_cpu_copy, .load_cpu_copy (delegate to full_kv_pool)
+   managers/schedule_batch.py (none)  Req.offload_kv_cache (+ save Mamba slot -> Req.mamba_state_cpu)   +18/-0
+                                      Req.load_kv_cache (+ restore into the slot _pre_alloc allocated)
+   managers/scheduler.py (10)         Scheduler.update_running_batch: same-line edit of "# Check if decode out of memory"
+                                      -> call; module-level _pdmux_settle_pd_decode_inflight appended at EOF     +47/-1
+   Slot ordering: release_req (decode mode) = offload_kv_cache [slot still valid: save] -> release_kv_cache [frees slot]
+   -> reset_for_retract [mamba_pool_idx=None]; resume = _pre_alloc -> req_to_token_pool.alloc [new slot, zeroed by
+   MambaPool.alloc] -> load_kv_cache [KV then Mamba restored into the new slot].  disaggregation/decode.py is unchanged.
+   a31 (NemotronH pool, 0 Mamba layers): MambaPool tensors have leading dim 0; copy/restore are empty ops (CPU test).
+   Unified-mode isolation: Req.offload/load_kv_cache have exactly two callers (release_req under
+   disaggregation_mode == "decode"; DecodePreallocQueue.resume_retracted_reqs); the new pool methods are reached only
+   through them; the settle returns False with no side effect unless disaggregation_mode == DECODE (test covers NULL and
+   PREFILL).  So a unified server's retraction (re-prefill, probe B1/C1) runs the pristine code.
+   cudagraph: no capture shape / stream / eager change; copies are host-driven outside forward.
+   ENGINE_DIGEST 8d8f6720... -> 40a4efda8e976a6db17e398d43ecd195b0f3e56013bf5b7b9cf974d2adf5fc80 (entries 10, 17 change;
+   entry count stays 30).  Reproduced from a fresh pristine v0.5.10 tree and from a tree already at 8d8f6720; re-install
+   idempotent.  Record: env/dev_tree_edits.md item 41; RESUME.md one paragraph.
+
+3. Risks / not covered
+   - Overlap settle costs the overlap on retracting steps only (by design); untested on GPU.
+   - Settle processes the queued result earlier than the loop would (before run_batch of the new batch): streaming,
+     finish handling and KV release for those requests happen one call earlier.  Same function, same arguments.
+   - Not saved: speculative intermediate SSM/conv buffers (spec off on our path), mamba extra_buffer / ping-pong track
+     buffers (mamba_scheduler_strategy='no_buffer' on our path).  If either is enabled the restore is incomplete.
+   - Under radix cache ON on a decode server, MambaRadixCache owns slots (release path differs); our decode boots use
+     --disable-radix-cache.  Untested with radix ON.
+   - CPU copy is synchronous (torch.cuda.synchronize, like the KV copy); host memory per retracted request = its full KV
+     + its Mamba state.  Not measured.
+   - schedule_batch.py is not a manifest entry (user decision whether to append entry 31).
+   - Fail-closed (intended): Jobs pinned to 8d8f6720 (motivation mo_*_job.sh, mo_shortcheck, stock_baseline/costterms
+     digests) ABORT on a tree built from this commit.  Keep them on their own commits.
+   - Numerical: the resumed request's next step runs in a different decode batch composition than an uninterrupted run
+     (cudagraph bs, flashinfer split-kv plan), so bit equality is not guaranteed even with perfect state restore.
+
+4. CPU verification (2026-12-02)
+   - py_compile of the 3 patched files; import of scheduler / schedule_batch / memory_pool / disaggregation.decode on CPU
+     with tests/cpu_stub: OK.
+   - tests/test_pd_decode_retract_patch.py via tests/run_pd_retract_tests_with_stub.sh (scratch install of this commit):
+     14 tests OK -- static wiring + line neutrality (only "# Check if decode out of memory" changes before EOF), patch
+     forward/reverse identity, real CPU pools: Mamba conv+temporal and full KV identical after offload -> release ->
+     slot reuse by another request -> re-alloc -> load; a31 0-layer case; settle gates side-effect free; drain order;
+     the real Scheduler.update_running_batch calls process_batch_result before retract_decode (unified: pristine order).
+   - Mutants (lesson 53), each on the installed copy, unmutated control passing: 10/10 killed (Req save removed, Req
+     restore removed, HybridLinearKVPool.get_cpu_copy removed, temporal not restored, scheduler hook reverted, last_batch
+     kept, mode gate removed, Mamba gate removed, drain without retraction, empty batch not reported).  Plus an in-suite
+     KV-only mutant showing the restored slot is all zeros.
+   - tests/test_admission_probe.py needed one edit: its harness execs extracted Scheduler methods in a stub namespace, so
+     the new module-level helper is now extracted too (it returns False there: non-disaggregated).  Without it 4 of its
+     tests raise NameError.
+   - Full regression (this machine; one discover exceeded 30 min, so every module ran as its own
+     `python -m unittest discover -s workspace/engine-port/tests -p <module>.py`, PDMUX_ROOT=~/Experiments/KISTI,
+     SGLANG_ENGINE_DEV = the installed tree): 96 modules / 2489 tests.  24 modules fail, all environmental (no importable
+     sglang without the stub, no sglang_engine_venv, KISTI paths, stale rev12 seal, a lambda* table) -- the SAME failing
+     test sets on the pre-change commit with the 8d8f6720 tree (git archive of HEAD), except test_engine_gate_decomp,
+     which failed one timing test on the base run and passed on the patched run.  The 14 import-failing modules re-run
+     with tests/cpu_stub: all OK on both.  run_diag_tests_with_stub.sh on this commit: 190 tests OK (skipped 7),
+     ENGINE_DIGEST 40a4efda.
+   - check_citation_stops.py on the staged diff: 0 violations.
+
+5. GPU correctness gate plan (NOT RUN; needs main-session approval and a VESSL launch)
+   Same Workspace/Job recipe as probe_2026-12-02 (2x A100 NV12, mooncake NVLink, Nano rev dc0661c8, flashinfer, bf16,
+   --mem-fraction-static 0.7 --context-length 16384 --random-seed 1, cudagraph decode ON, decode --disable-radix-cache
+   --max-running-requests 64, overlap ON = default), but booting the PATCHED tree built by install_runtime.sh from this
+   commit (preflight: ENGINE_DIGEST == 40a4efda...; the probe itself booted the pristine image tree).  Cells, all on that
+   one tree: A0 and A0' (retract switch OFF, twice: baseline instability), A1 (decode SGLANG_TEST_RETRACT=1 INTERVAL=3),
+   A1n (= A1 with --disable-overlap-schedule on decode: Req/pool fix without the settle), A2 (a31 dummy, switch ON), B1
+   (unified, switch ON: must still match B0 as in the probe).  8 concurrent, 1k in / 64 out, greedy, ignore_eos, save
+   output ids + meta_info.total_retractions.  Pass: (G1) A1, A1n, A2, B1 logs have no Traceback / "Scheduler hit an
+   exception", 8/8 requests finish with 64 tokens; (G2) A1 and A1n have >= 1 request with total_retractions >= 1 and
+   "Testing retraction. #retracted_reqs: N>=1" lines (else the gate is vacuous); (G3) every retracted request in A1 and
+   A1n equals A0 over all 64 tokens, or diverges no more often than A0 vs A0' (report first-divergence index); a zero or
+   wrong state would diverge within a few tokens; (G4) B1 retracted requests vs B0 as in the probe (0/4 then).  Fail of G3
+   in A1 with pass in A1n points at the overlap settle.  Only after G1-G4 may anything say the decode-server retraction
+   "works"; no frequency or cost claim follows from it.

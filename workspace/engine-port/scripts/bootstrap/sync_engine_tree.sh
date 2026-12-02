@@ -186,6 +186,20 @@ if ! grep -q "PD-mux auto grid (divide_sm)" \
   patch --forward --batch -p1 -d "${runtime_python}" < "${device_assert_patch}"
 fi
 
+# PD decode-server retraction for hybrid Mamba models (2026-12-02; dev_tree_edits.md item 41).
+# HybridLinearKVPool/MambaPool CPU copy (backport of upstream #22493), Req saves/restores its
+# Mamba slot across retraction, and the overlap disagg-decode loop settles its in-flight result
+# before retracting (adapted from open upstream #39743/#47482).  Every changed branch is reached
+# only with --disaggregation-mode decode.  MUST run after the mamba2 patch (its memory_pool.py
+# hunk is context here) and after the holb/chunk/admission/decode scheduler hooks.  scheduler.py
+# edit is same-line + EOF append, so no line_citations.json scheduler.py range moves.
+# Idempotent: grep guard.  See the patch header.
+pd_retract_patch="${track_root}/src/patches/pd_decode_retract_hybrid_state.patch"
+if ! grep -q "_pdmux_settle_pd_decode_inflight" \
+  "${runtime_python}/sglang/srt/managers/scheduler.py"; then
+  patch --forward --batch -p1 -d "${runtime_python}" < "${pd_retract_patch}"
+fi
+
 mkdir -p "$(dirname "${manifest_path}")"
 # MANIFEST (2026-09-13: 17 -> 24 -> 25 entries; 2026-10-12: -> 27; 2026-10-20: -> 29 -> 30).  Two kinds of line:
 #   (a) installed from tracked source  -- multiplex/*, configs/{mamba2,zamba2},

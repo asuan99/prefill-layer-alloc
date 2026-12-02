@@ -1,0 +1,194 @@
+PD (disaggregated) decode-server retraction for hybrid Mamba models (2026-12-02, user approved "진행").
+
+Cause: results/preempt/probe_2026-12-02 A1 (Nemotron-Nano-9B-v2) and A2 (a31 variant): with
+SGLANG_TEST_RETRACT=1 the --disaggregation-mode decode scheduler dies at its first real
+retraction: update_running_batch -> retract_decode -> release_req -> Req.offload_kv_cache ->
+allocator.get_cpu_copy -> KVCache.get_cpu_copy NotImplementedError (HybridLinearKVPool has
+none).  Even with that method, the request's Mamba slot would be freed (release_kv_cache),
+forgotten (reset_for_retract: mamba_pool_idx = None) and re-zeroed on resume (_pre_alloc ->
+HybridReqToTokenPool.alloc -> MambaPool.alloc), i.e. the resumed request would decode from a
+zero recurrent state.  Unified (non-disaggregated) retraction re-prefills and is NOT touched.
+
+Three parts, all reached only on a --disaggregation-mode decode server:
+ 1. memory_pool.py  MambaPool.get_cpu_copy / load_cpu_copy -- verbatim backport of upstream
+    sgl-project/sglang#22493 (merged 2026-04-22, first in v0.5.11; v0.5.10 lacks it).
+    HybridLinearKVPool.get_cpu_copy / load_cpu_copy delegate to full_kv_pool (full-attention
+    layers only).  #22493 passes the Mamba slot through a new mamba_indices kwarg on every
+    pool / allocator signature (which then needed #24026 for SWA pools); here the slot travels
+    through Req instead, so no existing signature changes.
+ 2. schedule_batch.py  Req.offload_kv_cache also saves req_to_token_pool.mamba_pool[slot]
+    (before release_kv_cache frees it) into Req.mamba_state_cpu; Req.load_kv_cache restores it
+    into the new slot _pre_alloc allocated.  Callers: release_req under
+    disaggregation_mode == "decode" and DecodePreallocQueue.resume_retracted_reqs only.
+ 3. scheduler.py  overlap boundary: under event_loop_overlap_disagg_decode the previous decode
+    step is still in result_queue when update_running_batch retracts.  That step already
+    advanced the Mamba slot in place by output_ids[-1], but its token never reaches output_ids
+    (process_batch_result_decode skips retracted requests), so the snapshot would be one token
+    AHEAD of output_ids and resume would feed output_ids[-1] twice.  Fix adapted from the
+    still-OPEN upstream PRs #39743 / #47482: settle (process) the queued result before
+    retracting, clear last_batch, filter finished requests, then run the pristine check.
+    Gated: decode disaggregation AND overlap AND pp_size == 1 AND a Mamba pool AND a queued
+    result AND (KV short OR SGLANG_TEST_RETRACT tick); otherwise returns False with no side
+    effect.  Same-line edit at "# Check if decode out of memory" + a module-level function
+    appended at EOF, so no Scheduler line (and no line_citations.json scheduler.py entry) moves.
+
+cudagraph: no capture shape, stream or eager path changes; copies are host-driven outside
+forward.  Not covered: speculative intermediate state (spec off on the served path),
+mamba extra_buffer / ping-pong track buffers (mamba_scheduler_strategy='no_buffer' on the
+served path), logprob of a token settled early (unchanged semantics: it is processed by the
+same process_batch_result call, only earlier).  GPU correctness gate: NOT RUN.
+Applied by scripts/bootstrap/sync_engine_tree.sh after the device-assert patch (grep guard on
+"_pdmux_settle_pd_decode_inflight"); scheduler.py and memory_pool.py are manifest entries 10
+and 17, so ENGINE_DIGEST changes; schedule_batch.py is not a manifest entry (see
+env/dev_tree_edits.md item 41).
+
+--- a/sglang/srt/mem_cache/memory_pool.py
++++ b/sglang/srt/mem_cache/memory_pool.py
+@@ -388,6 +388,33 @@
+         self.copy_from(src_index, dst_index)
+         return dst_index
+ 
++    # PATCH engine-port (PD decode retraction, 2026-12-02): backport of upstream
++    # sgl-project/sglang#22493 MambaPool.get_cpu_copy / load_cpu_copy (merged
++    # 2026-04-22, first in v0.5.11).  Snapshot / restore the conv + temporal state
++    # of the given slot(s).  Called only from Req.offload_kv_cache / load_kv_cache,
++    # i.e. only on a --disaggregation-mode decode server.
++    def get_cpu_copy(self, indices, **kwargs):
++        torch.cuda.synchronize()
++        conv_cpu = [
++            conv[:, indices].to("cpu", non_blocking=True)
++            for conv in self.mamba_cache.conv
++        ]
++        temporal_cpu = self.mamba_cache.temporal[:, indices].to(
++            "cpu", non_blocking=True
++        )
++        torch.cuda.synchronize()
++        return conv_cpu, temporal_cpu
++
++    def load_cpu_copy(self, mamba_cache_cpu, indices, **kwargs):
++        conv_cpu, temporal_cpu = mamba_cache_cpu
++        torch.cuda.synchronize()
++        for i, conv in enumerate(self.mamba_cache.conv):
++            conv[:, indices] = conv_cpu[i].to(conv.device, non_blocking=True)
++        self.mamba_cache.temporal[:, indices] = temporal_cpu.to(
++            self.mamba_cache.temporal.device, non_blocking=True
++        )
++        torch.cuda.synchronize()
++
+     def get_contiguous_buf_infos(self):
+         """
+         Get buffer info for RDMA registration.
+@@ -1409,6 +1436,18 @@
+     def move_kv_cache(self, tgt_loc: torch.Tensor, src_loc: torch.Tensor):
+         self.full_kv_pool.move_kv_cache(tgt_loc, src_loc)
+ 
++    # PATCH engine-port (PD decode retraction, 2026-12-02): without these the
++    # KVCache base raises NotImplementedError and a --disaggregation-mode decode
++    # server dies at its first retraction (probe_2026-12-02 A1/A2).  Only the
++    # full-attention KV lives here; the per-request Mamba slot is saved/restored
++    # by Req.offload_kv_cache / load_kv_cache through req_to_token_pool.mamba_pool
++    # (upstream #22493 routes it through a mamba_indices kwarg instead; same data).
++    def get_cpu_copy(self, indices, **kwargs):
++        return self.full_kv_pool.get_cpu_copy(indices)
++
++    def load_cpu_copy(self, kv_cache_cpu, indices, **kwargs):
++        return self.full_kv_pool.load_cpu_copy(kv_cache_cpu, indices)
++
+     def get_v_head_dim(self):
+         # PATCH engine-port (pure-Mamba2 zero-attention): with no full-attention
+         # layers the full_kv_pool has an empty v_buffer, so probing buffer 0
+--- a/sglang/srt/managers/schedule_batch.py
++++ b/sglang/srt/managers/schedule_batch.py
+@@ -1228,6 +1228,12 @@
+             self.req_pool_idx, : self.seqlen - 1
+         ]
+         self.kv_cache_cpu = token_to_kv_pool_allocator.get_cpu_copy(token_indices)
++        # PATCH engine-port (PD decode retraction, 2026-12-02; cf. upstream #22493):
++        # also save this request's Mamba slot.  Runs before release_kv_cache frees
++        # the slot and before reset_for_retract clears mamba_pool_idx.
++        mamba_pool = getattr(req_to_token_pool, "mamba_pool", None)
++        if mamba_pool is not None and self.mamba_pool_idx is not None:
++            self.mamba_state_cpu = mamba_pool.get_cpu_copy(self.mamba_pool_idx)
+ 
+     def load_kv_cache(self, req_to_token_pool, token_to_kv_pool_allocator):
+         token_indices = req_to_token_pool.req_to_token[
+@@ -1235,6 +1241,18 @@
+         ]
+         token_to_kv_pool_allocator.load_cpu_copy(self.kv_cache_cpu, token_indices)
+         del self.kv_cache_cpu
++        # PATCH engine-port: restore the saved Mamba state into the slot that
++        # _pre_alloc -> req_to_token_pool.alloc just gave this request (zeroed).
++        mamba_state_cpu = getattr(self, "mamba_state_cpu", None)
++        if mamba_state_cpu is not None:
++            if self.mamba_pool_idx is None:
++                raise RuntimeError(
++                    f"retracted request {self.rid} resumed without a Mamba slot"
++                )
++            req_to_token_pool.mamba_pool.load_cpu_copy(
++                mamba_state_cpu, self.mamba_pool_idx
++            )
++            del self.mamba_state_cpu
+ 
+     def log_time_stats(self):
+         # If overlap schedule, we schedule one decode batch ahead so this gets called twice.
+--- a/sglang/srt/managers/scheduler.py
++++ b/sglang/srt/managers/scheduler.py
+@@ -2583,7 +2583,7 @@
+         if self.enable_hierarchical_cache:
+             self.tree_cache.flush_write_through_acks()
+ 
+-        # Check if decode out of memory
++        if _pdmux_settle_pd_decode_inflight(self, batch): return batch  # Check if decode out of memory (PATCH engine-port: settle in-flight PD decode result first, see EOF)
+         if (kv_full_retract_flag := not batch.check_decode_mem()) or (
+             TEST_RETRACT and self.forward_ct % TEST_RETRACT_INTERVAL == 0
+         ):
+@@ -3687,3 +3687,49 @@
+         traceback = get_exception_traceback()
+         logger.error(f"Scheduler hit an exception: {traceback}")
+         parent_process.send_signal(signal.SIGQUIT)
++
++
++# PATCH engine-port (PD decode retraction, 2026-12-02).  Called from the first
++# line of Scheduler.update_running_batch's out-of-memory check (a same-line edit,
++# so no Scheduler line moves).  Adapted from the still-open upstream PRs
++# sgl-project/sglang#39743 / #47482 ("settle the in-flight decode result before
++# a PD decode retraction").
++#
++# Why: under the overlap loop (event_loop_overlap_disagg_decode) update_running_batch
++# runs while the previous decode step is still queued in result_queue.  That step
++# has already advanced each request's Mamba slot IN PLACE by output_ids[-1], but
++# its sampled token has not reached output_ids, and process_batch_result_decode
++# skips retracted requests, so the token is dropped.  A CPU snapshot taken now
++# would hold state(seqlen) while output_ids implies state(seqlen - 1): on resume
++# output_ids[-1] is fed a second time.  (KV is immune: rewriting the same
++# position is idempotent.)  Processing the queued result first makes the
++# snapshot, output_ids and the offloaded KV range agree.
++#
++# Scope: returns False without side effects unless ALL hold -- decode
++# disaggregation mode, overlap on, pp_size == 1, a Mamba state pool, a queued
++# result, and this step is about to retract (KV short or SGLANG_TEST_RETRACT
++# tick).  So unified (non-disaggregated) servers, prefill servers, pure-attention
++# models and every non-retracting step keep the pristine path.  Returns True when
++# settling emptied the batch (caller returns it, as update_running_batch does).
++def _pdmux_settle_pd_decode_inflight(scheduler, batch) -> bool:
++    if (
++        scheduler.disaggregation_mode != DisaggregationMode.DECODE
++        or not scheduler.enable_overlap
++        or scheduler.server_args.pp_size != 1
++        or getattr(scheduler.req_to_token_pool, "mamba_pool", None) is None
++        or not getattr(scheduler, "result_queue", None)
++    ):
++        return False
++    test_retract = TEST_RETRACT and scheduler.forward_ct % TEST_RETRACT_INTERVAL == 0
++    if not test_retract and batch.check_decode_mem():
++        return False
++    while scheduler.result_queue:
++        pending_batch, pending_result = scheduler.result_queue.popleft()
++        scheduler.process_batch_result(pending_batch, pending_result)
++    # The overlap loop must not process these results a second time.
++    scheduler.last_batch = None
++    batch.filter_batch(v1_spec_info_filtered=True)
++    if batch.is_empty():
++        batch.batch_is_full = False
++        return True
++    return False

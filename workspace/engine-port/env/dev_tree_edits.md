@@ -711,3 +711,38 @@ GPU gate prepared, NOT RUN / NOT SUBMITTED: `scripts/vessl/engine_gate_diag.{sh,
 CPU regression: `tests/test_forward_admission_records.py` (hand tables on fake runners with the real call structure, OFF parity
 incl. the frozen decode-probe golden, probe failure isolation, upstream call structure, 18 source-level mutants killed).
 GPU correctness gate: NOT RUN.
+
+## PD decode-server retraction for hybrid Mamba models (2026-12-02, GPU 0, user approved "진행")
+
+41. **NEW tracked patch** `src/patches/pd_decode_retract_hybrid_state.patch`, applied by `sync_engine_tree.sh` after the
+    device-assert patch (grep guard `_pdmux_settle_pd_decode_inflight`).  Cause: `results/preempt/probe_2026-12-02` A1/A2
+    (decode scheduler dies at the first real retraction, `KVCache.get_cpu_copy` NotImplementedError on HybridLinearKVPool).
+    Record: `results/preempt/engine_fix_2026-12-02/NOTE.txt`.
+    - `mem_cache/memory_pool.py` (manifest entry 17): `MambaPool.get_cpu_copy/load_cpu_copy` (verbatim backport of upstream
+      #22493, merged 2026-04-22, v0.5.11+); `HybridLinearKVPool.get_cpu_copy/load_cpu_copy` delegate to `full_kv_pool`.
+    - `managers/schedule_batch.py` (NOT a manifest entry): `Req.offload_kv_cache` also saves the request's Mamba slot to
+      `Req.mamba_state_cpu` (before `release_kv_cache` frees it); `Req.load_kv_cache` restores it into the slot `_pre_alloc`
+      just allocated.  Callers: `release_req` under `disaggregation_mode == "decode"`, `resume_retracted_reqs` only.
+    - `managers/scheduler.py` (manifest entry 10): same-line edit of `# Check if decode out of memory` in
+      `update_running_batch` + module-level `_pdmux_settle_pd_decode_inflight` appended at EOF (adapted from OPEN upstream
+      #39743/#47482): under the overlap disagg-decode loop, process the queued decode result before retracting, clear
+      `last_batch`, filter finished requests.  Gated on decode mode + overlap + pp_size 1 + Mamba pool + queued result +
+      (KV short or SGLANG_TEST_RETRACT tick); otherwise returns False with no side effect.  No Scheduler line moves, so no
+      `line_citations.json` scheduler.py range moves (test `test_no_pre_eof_scheduler_line_moves`).
+    - Manifest entry COUNT unchanged (30); entries 10 and 17 change.  **ENGINE_DIGEST `8d8f6720...` ->
+      `40a4efda8e976a6db17e398d43ecd195b0f3e56013bf5b7b9cf974d2adf5fc80`** (identical from a fresh pristine v0.5.10 tree
+      [codeload tarball, 2256/2257 files match `env/sglang_v0.5.10_python_tree.sha256`, the missing one is `.clang-format`]
+      and from the local tree already at `8d8f6720`; the other 28 entries byte-identical; re-running install is idempotent).
+    - Gap (user decision): `schedule_batch.py` is not hashed; appending it as entry 31 would change `EXPECTED_ENTRIES` and
+      the tests that pin entry 30 as last.  Today its bytes are covered only indirectly (same atomic patch, guard on
+      scheduler.py).
+    - Fail-closed (intended): every Job pinned to `8d8f6720...` (results/motivation `mo_*_job.sh`, `mo_shortcheck*`,
+      stock_baseline / costterms digests) ABORTs in preflight on a tree built from this commit; those campaigns run from
+      their own commits.  Patch litter: on a tree that already carries the manual edits the EOF hunk applies with offset 3,
+      so GNU patch leaves `scheduler.py.orig` (not hashed; a fresh VESSL install applies it exactly).
+CPU regression: `tests/test_pd_decode_retract_patch.py` (static wiring/line-neutrality, apply/reverse identity, real CPU pools:
+Mamba+KV survive offload -> release -> slot reuse -> re-alloc -> load, a31 0-Mamba-layer case, settle gates/drain order, real
+`Scheduler.update_running_batch` order process -> retract); functional cases need `tests/run_pd_retract_tests_with_stub.sh`.
+10/10 source mutants killed with the unmutated control passing.  `tests/test_admission_probe.py` now also extracts the
+module-level helper (its harness execs extracted Scheduler methods; without it 4 tests NameError).
+GPU correctness gate: NOT RUN.
