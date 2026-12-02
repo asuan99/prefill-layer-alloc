@@ -1,0 +1,376 @@
+#!/usr/bin/env python3
+"""Registered constants, plan, command builders and time model of the preemption-frequency + retraction-cost Job
+(PREREG_PREEMPT_FREQ rev0.2 DRAFT, NOT SEALED).  CPU only; starts nothing.
+
+Three stages, one single-GPU SGLang unified server per boot (SGLang defaults: chunked prefill, memory fraction and running-request cap automatic):
+  ladder  prior ladder (Nano, radix ON): arrival rate up the grid until the waiting-request count of the second half of a cell trends upward -> lambda_sat.
+  freq    cells of PREREG sec 3: {Nano radix ON, Nano radix OFF, a31 radix ON} x {0.6, 0.9, 1.2} lambda_sat x seeds {1, 2}, 2 boots per config.
+  retract forced retraction (PREREG sec 7): Nano, radix ON / OFF, SGLANG_TEST_RETRACT=1 INTERVAL 64 (128 when the retraction windows overlap), lengths 1k..126,976.
+Every value marked PROPOSED is NOT fixed by the draft: it is this harness's proposal and has to be confirmed (or replaced) at the seal.
+Paths are lexical (os.path.abspath), never Path.resolve(): in the Job results/ is a symlink to the volume.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import random
+import sys
+from pathlib import Path
+
+HERE = Path(os.path.abspath(__file__)).parent
+ENG = HERE.parents[1]
+XT_DIR = HERE.parent / "xfer_time"                     # lexical sibling (results/xfer_time): copied into the volume with the rest of results/
+sys.path.insert(0, str(XT_DIR))
+sys.path.insert(0, str(ENG / "scripts" / "costmodel"))
+import xt_spec as XS  # noqa: E402
+import analytic_terms as AT  # noqa: E402
+
+JOB = "PREEMPT"
+SEED = 20261203
+SEALED_ENV = "PDMUX_PREEMPT_SEALED"
+TEST_ENV = "PDMUX_PREEMPT_TEST_MODE"
+STAGES = ("retract", "ladder", "freq")                  # execution order inside one Job (PREREG sec 7: the forced-retraction part runs before the frequency part)
+
+# ---- workload (PREREG sec 2) --------------------------------------------------------------------------------------------
+TRACE_SHA256 = "b8cbb061a85206d729d91cdc2981f43c9e0d99209dce588d3af5f7934408b9df"
+TRACE_ROWS = 12031
+TRACE_SOURCE = "https://raw.githubusercontent.com/kvcache-ai/Mooncake/main/FAST25-release/traces/conversation_trace.jsonl"
+TRACE_DEFAULT_REL = "raw/mooncake/conversation_trace.jsonl"      # PROPOSED: under ${HF_HOME:-/data/hf}; the file is staged by hand (never in the repository); PDMUX_PREEMPT_TRACE overrides
+BLOCK_TOKENS = 512                                     # Mooncake hash_ids block size
+TOKEN_LO, TOKEN_HI = 1000, 30000                       # random token id range (as xt_spec.make_prompt)
+SPREAD_LAST_GAP_MS = 3000                              # the last timestamp group is spread over this gap (as blocking_sim.py)
+CONTEXT_LEN = 131072                                   # PROPOSED: Nano max context (config); boot log context_len must equal it (boot check) -- requests with input + output > this are excluded and counted
+CELL_S = 600.0                                         # PREREG sec 3 "셀 600초"
+DRAIN_S = 300.0                                        # PROPOSED: after the last arrival the cell waits this long for outstanding requests, then aborts them (counted, never dropped silently)
+SEEDS = (1, 2)                                         # PREREG sec 3 "seed 2"
+LADDER_SEED = 0                                        # the ladder uses its own window / token seed (independent of the judged cells)
+WINDOW_START_FRAC = {0: 0.25, 1: 0.0, 2: 0.5}          # PROPOSED: seed -> start of the replayed trace window as a fraction of the trace duration (window = CELL_S x rate scale trace-seconds)
+
+# ---- configs / cells (PREREG sec 3) --------------------------------------------------------------------------------------
+CONFIGS = {"n_on": {"model": "nano", "radix": True, "role": "judge"},
+           "n_off": {"model": "nano", "radix": False, "role": "descriptive-control"},
+           "a31_on": {"model": "a31", "radix": True, "role": "descriptive"}}
+FRACS = (0.6, 0.9, 1.2)                                # of lambda_sat
+JUDGED_FRACS = (0.6, 0.9)                              # PREREG sec 5: target cells of the label
+N_BOOTS_FREQ = 2                                       # PREREG sec 3 "부팅 2"
+MIN_RUNS = 4                                           # gate 3 (n >= 4): a judged cell needs this many valid (boot, seed) runs, else the label is withheld (ADDED, not in the draft)
+
+# ---- prior ladder (PREREG sec 3: rule fixed by the draft, grid / length / interval method are PROPOSED) -----------------------
+LADDER_BASE = 0.30                                     # PROPOSED: req/s of the first ladder rung
+LADDER_FACTOR = 1.25                                   # PROPOSED: geometric rung spacing (resolution of lambda_sat = one rung)
+LADDER_N = 11                                          # PROPOSED: rungs 0.30 .. 2.79 req/s
+LADDER_CELL_S = CELL_S                                 # PROPOSED: same length as a judged cell (second half = 300 s)
+SAT_BIN_S = 10.0                                       # PROPOSED: waiting-count samples are averaged into bins of this length before the slope fit
+SAT_BLOCK = 3                                          # PROPOSED: moving-block bootstrap, block of 3 consecutive bins (autocorrelated queue series)
+SAT_BOOT = 2000
+SAT_ALPHA = 0.05                                       # 95 % interval: lower bound > 0 saturates (the draft rule)
+SAT_MIN_BINS = 15                                      # PROPOSED: fewer bins in the second half -> NO_DATA (never "saturated" by default)
+SAT_SEED = 20261203
+
+# ---- verdict (PREREG sec 5) ----------------------------------------------------------------------------------------------
+FOLD_PCT = 1                                           # "접음": both fractions < 1 % in both target cells
+KEEP_PCT = 5                                           # "유지": either fraction >= 5 % in either target cell
+SURGE_FACTOR = 3.0                                     # PROPOSED: "입장 대기 급증" = p95 admission wait at 0.9 lambda_sat >= this x that at 0.6 ...
+SURGE_MIN_S = 5.0                                      # PROPOSED: ... and >= this many seconds
+SHORT_MAX, LONG_MIN = 2048, 32768                      # PREREG sec 5: short (< 2k) request arriving while a long (> 32k) request is in prefill: TTFT as a descriptive value
+AUX_TTFT_MULT, AUX_ITL_MULT = 3.0, 2.0                 # auxiliary SLO (PREREG sec 4): TTFT <= 3 x idle TTFT of the same length, request ITL p95 <= 2 x idle decode step
+IDLE_LENGTHS = (1024, 4096, 16384, 32768, 65536, 126976)   # PROPOSED: idle (no-load) calibration lengths, interpolated for the other lengths
+IDLE_REPS = {1024: 3, 4096: 3, 16384: 3, 32768: 2, 65536: 2, 126976: 1}   # PROPOSED
+IDLE_OUT = 64
+
+# ---- forced retraction (PREREG sec 7) ------------------------------------------------------------------------------------
+RT_LENGTHS = (1024, 4096, 16384, 32768, 65536, 126976)
+RT_CONC = 8
+RT_CONC_FALLBACK = 4                                   # PREREG: when 8 do not fit in the token pool -> 4, disclosed
+RT_OUT = 512
+RT_INTERVALS = (64, 128)
+RT_PASSES = {"warm": 1, "meas": 2}
+RT_BOOTS_PER_RADIX = 2                                 # forced boots per radix setting
+RT_CONTROL_BOOTS_PER_RADIX = 1                         # same arguments, switch off
+RT_IDS_COMPARED = 128                                  # first output tokens compared forced vs control
+RT_OVERLAP_MAX = 0.10                                  # PROPOSED: share of re-admission windows overlapping another window above which INTERVAL 128 is run for that (radix, length)
+RT_RADIX = ("on", "off")
+MEM_USE_LIMIT = 0.85                                   # PROPOSED: concurrency fits when n x (L + out) <= this x pool tokens (as xl_spec.MEM_USE_LIMIT)
+
+# ---- failure handling ----------------------------------------------------------------------------------------------------
+MAX_ATTEMPTS = 2                                       # boot attempts per boot, only while no measured cell / pass of the boot has completed
+MAX_REBOOTS_TOTAL = 3                                  # Job-wide
+READY_MARK = XS.READY_MARK
+BOOT_TIMEOUT_S = 900.0
+REQUEST_TIMEOUT_S = 1800.0                             # a retracted 126,976-token request at overload can wait a long time; the drain rule ends cells first
+HOST, PORT = XS.HOST, XS.UNIFIED_PORT
+LOG_ENV = {"SGLANG_LOG_MS": "1", "SGLANG_LOG_FORWARD_ITERS": "1", "TZ": "UTC"}     # ms stamps; the analysis reads log stamps as UTC (as xg_spec)
+FORCE_ENV_NAMES = ("SGLANG_TEST_RETRACT", "SGLANG_TEST_RETRACT_INTERVAL")
+CAP_FACTOR = 1.3
+HARD_CAP_PRINCIPLE_MIN = 360                           # operating principle: one Job <= 360 min; a longer selection is refused unless PDMUX_PREEMPT_ALLOW_LONG=1
+
+
+# ---- helpers -------------------------------------------------------------------------------------------------------------
+def sha(obj) -> str:
+    return XS.sha(obj)
+
+
+def ladder_rates() -> list:
+    return [round(LADDER_BASE * LADDER_FACTOR ** k, 4) for k in range(LADDER_N)]
+
+
+def freq_rates(lambda_sat: float) -> dict:
+    """{fraction: absolute req/s}; the same absolute rates are used for every config (PREREG sec 3)."""
+    return {f: round(f * lambda_sat, 4) for f in FRACS}
+
+
+# ---- commands ------------------------------------------------------------------------------------------------------------
+def server_argv(model: str, radix: bool, variant_dir: str = "") -> list:
+    """`python -m sglang.launch_server ...` arguments (without the interpreter).  SGLang defaults for chunked prefill, memory fraction and running-request cap;
+    the pins are the ones every earlier Job on this image used (flashinfer, bf16, piecewise cuda graph off = decode cuda graph stays ON, seed 1)."""
+    a = ["-m", "sglang.launch_server"] + XS.model_args(model, variant_dir) + [
+        "--trust-remote-code", "--dtype", "bfloat16", "--attention-backend", "flashinfer", "--random-seed", str(XS.SEED_SERVER),
+        "--disable-piecewise-cuda-graph", "--host", HOST, "--port", str(PORT), "--enable-metrics", "--enable-request-time-stats-logging"]
+    if not radix:
+        a.append("--disable-radix-cache")
+    return a
+
+
+def server_env(base: dict, cache_root: str, retract_interval=None) -> dict:
+    """Job env minus secrets and PDMUX_* knobs (xt_spec.server_env), log-stamp env, per-boot caches.  The forced-retraction switches are removed first and set
+    only for a forced boot, so a frequency boot can never inherit them from the Job environment."""
+    env = XS.server_env({k: v for k, v in base.items() if k not in FORCE_ENV_NAMES}, None, cache_root)
+    env.update(LOG_ENV)
+    if retract_interval is not None:
+        env["SGLANG_TEST_RETRACT"] = "1"
+        env["SGLANG_TEST_RETRACT_INTERVAL"] = str(int(retract_interval))
+    return env
+
+
+# ---- plan ----------------------------------------------------------------------------------------------------------------
+def _boot(boot_id, stage, config, idx, pos, program, retract_interval=None, radix_label=None, role=None):
+    c = CONFIGS[config]
+    return {"boot_id": boot_id, "stage": stage, "config": config, "idx": idx, "pos": pos, "model": c["model"], "radix": c["radix"],
+            "retract_interval": retract_interval, "role": role, "program": program}
+
+
+def make_plan() -> dict:
+    """The FULL plan (all stages, all configs); `select` filters it.  Cells carry the symbolic fraction of lambda_sat, so the plan sha does not depend on the ladder."""
+    rng = random.Random(f"{JOB}:{SEED}")
+    boots = []
+    pos = 0
+    # -- retract: per radix setting 2 forced boots + 1 control, boot order shuffled; length order shuffled per boot
+    items = [(r, kind, i) for r in RT_RADIX for kind, n in (("forced", RT_BOOTS_PER_RADIX), ("control", RT_CONTROL_BOOTS_PER_RADIX)) for i in range(n)]
+    for r, kind, i in rng.sample(items, len(items)):
+        lens = rng.sample(list(RT_LENGTHS), len(RT_LENGTHS))
+        prog = [{"kind": "warm"}] + [{"kind": "rt_len", "L": L, "interval": RT_INTERVALS[0] if kind == "forced" else None} for L in lens]
+        cfg = "n_on" if r == "on" else "n_off"
+        boots.append(_boot(f"PF_rt_{r}_{kind}{i}", "retract", cfg, i, pos, prog, RT_INTERVALS[0] if kind == "forced" else None, role=kind))
+        pos += 1
+    # -- ladder
+    boots.append(_boot("PF_ladder", "ladder", "n_on", 0, pos, [{"kind": "warm"}, {"kind": "idle"}, {"kind": "ladder"}]))
+    pos += 1
+    # -- freq: 3 configs x 2 boots in seeded random order; the 6 (fraction, seed) cells of a boot in seeded random order
+    items = [(c, i) for c in CONFIGS for i in range(N_BOOTS_FREQ)]
+    for c, i in rng.sample(items, len(items)):
+        cells = [(f, s) for f in FRACS for s in SEEDS]
+        rng.shuffle(cells)
+        prog = [{"kind": "warm"}, {"kind": "idle"}] + [{"kind": "cell", "frac": f, "seed": s} for f, s in cells]
+        boots.append(_boot(f"PF_{c}_b{i}", "freq", c, i, pos, prog))
+        pos += 1
+    return {"job": JOB, "seed": SEED, "boots": boots,
+            "registered": {"CELL_S": CELL_S, "DRAIN_S": DRAIN_S, "SEEDS": list(SEEDS), "FRACS": list(FRACS), "CONFIGS": {k: dict(v) for k, v in CONFIGS.items()},
+                           "N_BOOTS_FREQ": N_BOOTS_FREQ, "LADDER": {"rates": ladder_rates(), "cell_s": LADDER_CELL_S, "bin_s": SAT_BIN_S, "block": SAT_BLOCK,
+                                                                      "boot": SAT_BOOT, "alpha": SAT_ALPHA},
+                           "RT": {"lengths": list(RT_LENGTHS), "conc": RT_CONC, "out": RT_OUT, "intervals": list(RT_INTERVALS), "passes": RT_PASSES,
+                                  "overlap_max": RT_OVERLAP_MAX},
+                           "VERDICT": {"fold_pct": FOLD_PCT, "keep_pct": KEEP_PCT, "judged_fracs": list(JUDGED_FRACS), "min_runs": MIN_RUNS,
+                                       "surge_factor": SURGE_FACTOR, "surge_min_s": SURGE_MIN_S},
+                           "TRACE": {"sha256": TRACE_SHA256, "rows": TRACE_ROWS, "context_len": CONTEXT_LEN, "window_start_frac": {str(k): v for k, v in WINDOW_START_FRAC.items()}}}}
+
+
+def select(plan: dict, stages=None, configs=None) -> dict:
+    """The sub-plan of the chosen stages / configs, boots in their plan order.  A forced-retraction selection by config picks the radix side (n_on -> on, n_off -> off).
+    a31_on has no retract boots (PREREG sec 7 is Nano only), so selecting it alone for stage retract is empty and refused."""
+    stages = list(stages or STAGES)
+    configs = list(configs or CONFIGS)
+    out = [b for b in plan["boots"] if b["stage"] in stages and b["config"] in configs]
+    return {**plan, "boots": out, "selection": {"stages": stages, "configs": configs}}
+
+
+def selection_problems(stages, configs) -> list:
+    out = []
+    for s in stages:
+        if s not in STAGES:
+            out.append(f"unknown stage {s}")
+    for c in configs:
+        if c not in CONFIGS:
+            out.append(f"unknown config {c}")
+    if not out and "ladder" in stages and "n_on" not in configs:
+        out.append("stage ladder needs config n_on")
+    if not out and not select(make_plan(), stages, configs)["boots"]:
+        out.append("selection is empty")
+    return out
+
+
+def plan_problems(plan: dict) -> list:
+    out = []
+    boots = plan["boots"]
+    ids = [b["boot_id"] for b in boots]
+    if len(set(ids)) != len(ids):
+        out.append("duplicate boot ids")
+    if sorted(b["pos"] for b in boots) != list(range(len(boots))):
+        out.append("boot positions are not 0..n-1")
+    if len(SEEDS) != len(set(SEEDS)) or LADDER_SEED in SEEDS:
+        out.append("ladder seed must differ from the judged seeds")
+    for s in (LADDER_SEED,) + tuple(SEEDS):
+        if s not in WINDOW_START_FRAC:
+            out.append(f"seed {s} has no window start")
+    if len({WINDOW_START_FRAC[s] for s in (LADDER_SEED,) + tuple(SEEDS)}) != 1 + len(SEEDS):
+        out.append("seeds must have distinct window starts")
+    lad = [b for b in boots if b["stage"] == "ladder"]
+    if len(lad) != 1 or lad[0]["config"] != "n_on" or not lad[0]["radix"]:
+        out.append("exactly one ladder boot, Nano radix ON")
+    for c in CONFIGS:
+        fb = [b for b in boots if b["stage"] == "freq" and b["config"] == c]
+        if len(fb) != N_BOOTS_FREQ:
+            out.append(f"{c}: {len(fb)} freq boots != {N_BOOTS_FREQ}")
+        for b in fb:
+            cells = sorted((s_["frac"], s_["seed"]) for s_ in b["program"] if s_["kind"] == "cell")
+            if cells != sorted((f, s) for f in FRACS for s in SEEDS):
+                out.append(f"{b['boot_id']}: cells != FRACS x SEEDS")
+            if b["retract_interval"] is not None:
+                out.append(f"{b['boot_id']}: a frequency boot must not carry the forced-retraction switch")
+            if [s_["kind"] for s_ in b["program"][:2]] != ["warm", "idle"]:
+                out.append(f"{b['boot_id']}: warm-up and idle calibration must precede the cells")
+    for r in RT_RADIX:
+        cfg = "n_on" if r == "on" else "n_off"
+        rb = [b for b in boots if b["stage"] == "retract" and b["config"] == cfg]
+        nf = sum(1 for b in rb if b["retract_interval"] is not None)
+        nc = sum(1 for b in rb if b["retract_interval"] is None)
+        if (nf, nc) != (RT_BOOTS_PER_RADIX, RT_CONTROL_BOOTS_PER_RADIX):
+            out.append(f"retract radix {r}: forced/control boots {nf}/{nc} != {RT_BOOTS_PER_RADIX}/{RT_CONTROL_BOOTS_PER_RADIX}")
+        for b in rb:
+            if sorted(s_["L"] for s_ in b["program"] if s_["kind"] == "rt_len") != sorted(RT_LENGTHS):
+                out.append(f"{b['boot_id']}: lengths != RT_LENGTHS")
+            if b["retract_interval"] not in (None, RT_INTERVALS[0]):
+                out.append(f"{b['boot_id']}: base forced boots use INTERVAL {RT_INTERVALS[0]}")
+    for b in boots:
+        if b["model"] == "a31" and b["stage"] != "freq":
+            out.append(f"{b['boot_id']}: a31 only in the frequency stage")
+        env = server_env({"SGLANG_TEST_RETRACT": "1", "SGLANG_TEST_RETRACT_INTERVAL": "3"}, "/x", b["retract_interval"])
+        if (b["retract_interval"] is None) == ("SGLANG_TEST_RETRACT" in env):
+            out.append(f"{b['boot_id']}: forced-retraction env does not follow retract_interval")
+        argv = server_argv(b["model"], b["radix"], "/v")
+        if b["radix"] != CONFIGS[b["config"]]["radix"] or b["model"] != CONFIGS[b["config"]]["model"]:
+            out.append(f"{b['boot_id']}: radix / model do not follow the config {b['config']}")
+        if b["radix"] == ("--disable-radix-cache" in argv):
+            out.append(f"{b['boot_id']}: radix flag does not follow the boot's radix field")
+        for must in ("--enable-metrics",):
+            if must not in argv:
+                out.append(f"{b['boot_id']}: {must} missing")
+        for forbidden in ("--mem-fraction-static", "--max-running-requests", "--chunked-prefill-size", "--disable-cuda-graph"):
+            if forbidden in argv:
+                out.append(f"{b['boot_id']}: {forbidden} must stay at the SGLang default")
+    if max(RT_LENGTHS) + RT_OUT > CONTEXT_LEN:
+        out.append("retraction length + output exceeds CONTEXT_LEN")
+    if ladder_rates() != sorted(ladder_rates()):
+        out.append("ladder rates not ascending")
+    return out
+
+
+# ---- memory fit of the forced-retraction concurrency ---------------------------------------------------------------------
+def concurrency_for(L: int, pool_tokens: int) -> int:
+    """PREREG sec 7: 8 concurrent requests when they fit in the token pool, else 4; 0 = does not fit at all (the length is skipped and disclosed)."""
+    for n in (RT_CONC, RT_CONC_FALLBACK):
+        if n * (L + RT_OUT) <= MEM_USE_LIMIT * pool_tokens:
+            return n
+    return 0
+
+
+# ---- time model (minutes; first-principles, NOT measurements) -------------------------------------------------------------
+BOOT_S = {"nano": 111.0, "a31": 105.0}                 # xl_spec v5 probe boots (fresh caches); radix-ON boots add a mamba radix pool, same order
+STOP_S = 10.0
+WARM_S = 60.0
+CELL_OVERHEAD_S = 120.0                                # PROPOSED: mean drain beyond the 600 s + flush + scrapes
+DECODE_MEAS_FACTOR = 1.6                               # measured / lower-bound decode step (2026-11-17 fixed-batch audit range 1.26-1.95, mid)
+HBM_BPS = 2.039e12
+
+
+def _prefill_s(L: int, model="nano") -> float:
+    return XS.prefill_s(model, L)
+
+
+def _decode_step_s(b: int, ctx: int) -> float:
+    c = AT.decode_coefficients(AT.nano9b_v2(), HBM_BPS)
+    return DECODE_MEAS_FACTOR * (c["a0_s"] + c["b0_s_per_req"] * b + c["c0_s_per_req_token"] * b * ctx)
+
+
+def idle_s(model="nano") -> float:
+    return sum(IDLE_REPS[L] * (_prefill_s(L, model) + IDLE_OUT * _decode_step_s(1, L) + 0.1) for L in IDLE_LENGTHS)
+
+
+def rt_boot_s(radix_on: bool, forced: bool) -> float:
+    """One retraction boot: per length 3 passes (1 warm + 2 measured).  A pass = 8 initial prefills + 512 decode steps (+ 8 recomputes when forced; radix ON
+    recomputes only the part the cache lost: modelled at 25 % of a full prefill, PROPOSED)."""
+    tot = 0.0
+    for L in RT_LENGTHS:
+        init = RT_CONC * _prefill_s(L)                      # conservative: radix ON passes 2-3 would hit the prompt cache
+        dec = RT_OUT * _decode_step_s(RT_CONC, L + RT_OUT // 2)
+        rec = (RT_OUT // RT_INTERVALS[0]) * _prefill_s(L + RT_OUT // 2) * (0.25 if radix_on else 1.0) if forced else 0.0
+        tot += (sum(RT_PASSES.values())) * (init + dec + rec + 10.0)       # + flush / client slack
+    return BOOT_S["nano"] + STOP_S + WARM_S + tot
+
+
+def boot_time_s(b: dict) -> float:
+    m = b["model"]
+    base = BOOT_S[m] + STOP_S + WARM_S
+    if b["stage"] == "retract":
+        return rt_boot_s(b["radix"], b["retract_interval"] is not None)
+    if b["stage"] == "ladder":
+        return base + idle_s(m) + LADDER_N * (LADDER_CELL_S + CELL_OVERHEAD_S) * 0.65     # early stop: expected ~65 % of the rungs (PROPOSED), worst case = all
+    return base + idle_s(m) + len(FRACS) * len(SEEDS) * (CELL_S + CELL_OVERHEAD_S)
+
+
+def boot_worst_s(b: dict) -> float:
+    if b["stage"] == "ladder":
+        return BOOT_S["nano"] + STOP_S + WARM_S + idle_s("nano") + LADDER_N * (LADDER_CELL_S + CELL_OVERHEAD_S)
+    return boot_time_s(b)
+
+
+def hard_cap_min(total_min: float) -> int:
+    return int(-(-total_min * CAP_FACTOR // 1))
+
+
+def time_model(plan=None, stages=None, configs=None) -> dict:
+    sel = select(plan or make_plan(), stages, configs)
+    per = {b["boot_id"]: boot_time_s(b) for b in sel["boots"]}
+    worst = sum(boot_worst_s(b) for b in sel["boots"])
+    total = sum(per.values()) / 60.0
+    by_stage = {s: round(sum(boot_time_s(b) for b in sel["boots"] if b["stage"] == s) / 60.0, 1) for s in STAGES}
+    cap = hard_cap_min(max(total, worst / 60.0))
+    return {"per_boot_min": {k: round(v / 60.0, 1) for k, v in per.items()}, "by_stage_min": by_stage, "expected_min": round(total, 1),
+            "worst_case_min": round(worst / 60.0, 1), "hard_cap_min": cap, "gpu_hours_expected": round(total / 60.0, 2),
+            "within_360_min_principle": cap <= HARD_CAP_PRINCIPLE_MIN, "selection": sel["selection"], "n_boots": len(sel["boots"])}
+
+
+def cap_for(stages, configs) -> int:
+    return time_model(None, stages, configs)["hard_cap_min"]
+
+
+def _cli(argv) -> int:
+    cmd = argv[0] if argv else "plan"
+    stages = argv[1].split(",") if len(argv) > 1 and argv[1] else list(STAGES)
+    configs = argv[2].split(",") if len(argv) > 2 and argv[2] else list(CONFIGS)
+    if cmd == "cap":
+        bad = selection_problems(stages, configs)
+        if bad:
+            print("; ".join(bad), file=sys.stderr)
+            return 2
+        print(cap_for(stages, configs))
+        return 0
+    plan = make_plan()
+    print(json.dumps({"plan_sha": sha(plan), "problems": plan_problems(plan), "boots": len(plan["boots"]), "order": [b["boot_id"] for b in plan["boots"]],
+                      "time_model": time_model(plan, stages, configs)}, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(_cli(sys.argv[1:]))
