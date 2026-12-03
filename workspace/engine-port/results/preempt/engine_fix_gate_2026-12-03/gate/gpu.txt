@@ -1,0 +1,4 @@
+index, uuid, driver_version, clocks.current.sm [MHz], clocks.max.sm [MHz]
+0, GPU-1f8395da-88e5-bbe1-e419-1dd74b5b132d, 580.178.04, 210 MHz, 1410 MHz
+1, GPU-9a8801c8-9737-d6cb-bb7d-beca736e7ca0, 580.178.04, 210 MHz, 1410 MHz
+main-wsp-0wi0wa3c075o-0

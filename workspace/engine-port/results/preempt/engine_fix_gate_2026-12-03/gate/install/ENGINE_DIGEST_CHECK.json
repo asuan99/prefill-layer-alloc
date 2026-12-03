@@ -1,0 +1,8 @@
+{
+ "actual": "40a4efda8e976a6db17e398d43ecd195b0f3e56013bf5b7b9cf974d2adf5fc80",
+ "match": true,
+ "scheme": "pathless-v1",
+ "sealed": "40a4efda8e976a6db17e398d43ecd195b0f3e56013bf5b7b9cf974d2adf5fc80",
+ "source": "/root/gate/install/sync_manifest.sha256",
+ "why": null
+}

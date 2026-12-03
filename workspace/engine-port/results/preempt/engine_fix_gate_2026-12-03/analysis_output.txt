@@ -1,0 +1,23 @@
+A0: ok 8/8 (64 tok), statuses ['OK', 'OK', 'OK', 'OK', 'OK', 'OK', 'OK', 'OK'], retracted idx [], total_retractions [0, 0, 0, 0, 0, 0, 0, 0]
+   logs {"prefill.log": {"traceback": 0, "sched_exc": 0, "testing": 0, "testing_ge1": 0, "pool_full": 0}, "decode.log": {"traceback": 0, "sched_exc": 0, "testing": 0, "testing_ge1": 0, "pool_full": 0}}
+A0p: ok 8/8 (64 tok), statuses ['OK', 'OK', 'OK', 'OK', 'OK', 'OK', 'OK', 'OK'], retracted idx [], total_retractions [0, 0, 0, 0, 0, 0, 0, 0]
+   logs {"prefill.log": {"traceback": 0, "sched_exc": 0, "testing": 0, "testing_ge1": 0, "pool_full": 0}, "decode.log": {"traceback": 0, "sched_exc": 0, "testing": 0, "testing_ge1": 0, "pool_full": 0}}
+A1: ok 8/8 (64 tok), statuses ['OK', 'OK', 'OK', 'OK', 'OK', 'OK', 'OK', 'OK'], retracted idx [7], total_retractions [0, 0, 0, 0, 0, 0, 0, 21]
+   logs {"prefill.log": {"traceback": 0, "sched_exc": 0, "testing": 0, "testing_ge1": 0, "pool_full": 0}, "decode.log": {"traceback": 0, "sched_exc": 0, "testing": 51, "testing_ge1": 21, "pool_full": 0}}
+A1n: ok 8/8 (64 tok), statuses ['OK', 'OK', 'OK', 'OK', 'OK', 'OK', 'OK', 'OK'], retracted idx [7], total_retractions [0, 0, 0, 0, 0, 0, 0, 21]
+   logs {"prefill.log": {"traceback": 0, "sched_exc": 0, "testing": 0, "testing_ge1": 0, "pool_full": 0}, "decode.log": {"traceback": 0, "sched_exc": 0, "testing": 48, "testing_ge1": 21, "pool_full": 0}}
+A2: ok 8/8 (64 tok), statuses ['OK', 'OK', 'OK', 'OK', 'OK', 'OK', 'OK', 'OK'], retracted idx [4, 6], total_retractions [0, 0, 0, 0, 1, 0, 21, 0]
+   logs {"prefill.log": {"traceback": 0, "sched_exc": 0, "testing": 0, "testing_ge1": 0, "pool_full": 0}, "decode.log": {"traceback": 0, "sched_exc": 0, "testing": 44, "testing_ge1": 22, "pool_full": 0}}
+A0 vs A0p first-div idx (None=equal): {0: 36, 1: None, 2: None, 3: None, 4: None, 5: None, 6: None, 7: None} differing 1
+A1 vs A0 all 8 first-div: {0: None, 1: None, 2: None, 3: 59, 4: None, 5: None, 6: None, 7: None} differing 1
+   retracted-only: {7: None}
+A1 vs A0p all 8 first-div: {0: 36, 1: None, 2: None, 3: 59, 4: None, 5: None, 6: None, 7: None} differing 2
+A1n vs A0 all 8 first-div: {0: None, 1: None, 2: None, 3: None, 4: None, 5: None, 6: None, 7: None} differing 0
+   retracted-only: {7: None}
+A1n vs A0p all 8 first-div: {0: 36, 1: None, 2: None, 3: None, 4: None, 5: None, 6: None, 7: None} differing 1
+B0 logs {"server.log": {"traceback": 0, "sched_exc": 0, "testing": 0, "testing_ge1": 0, "pool_full": 0}}
+B1 logs {"server.log": {"traceback": 0, "sched_exc": 0, "testing": 254, "testing_ge1": 252, "pool_full": 0}}
+B p1 L1024: B0 ok 8/8, B1 ok 8/8, B1 retracted idx [0] totals [63, 0, 0, 0, 0, 0, 0, 0]; B1 vs B0 first-div {0: 73, 1: None, 2: 127, 3: None, 4: None, 5: None, 6: None, 7: None}; retracted differing [0]
+B p1 L8192: B0 ok 8/8, B1 ok 8/8, B1 retracted idx [6] totals [0, 0, 0, 0, 0, 0, 63, 0]; B1 vs B0 first-div {0: None, 1: None, 2: None, 3: None, 4: None, 5: None, 6: None, 7: None}; retracted differing []
+B p2 L1024: B0 ok 8/8, B1 ok 8/8, B1 retracted idx [5] totals [0, 0, 0, 0, 0, 63, 0, 0]; B1 vs B0 first-div {0: None, 1: None, 2: None, 3: None, 4: None, 5: None, 6: None, 7: None}; retracted differing []
+B p2 L8192: B0 ok 8/8, B1 ok 8/8, B1 retracted idx [7] totals [0, 0, 0, 0, 0, 0, 0, 63]; B1 vs B0 first-div {0: None, 1: None, 2: None, 3: None, 4: None, 5: None, 6: None, 7: None}; retracted differing []

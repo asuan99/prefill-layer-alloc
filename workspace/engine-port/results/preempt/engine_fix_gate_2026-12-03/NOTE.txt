@@ -1,0 +1,51 @@
+Engine-fix GPU correctness gate 2026-12-03 (plan: results/preempt/engine_fix_2026-12-02/NOTE.txt sec 5, on branch worktree-agent-a271b24174fb58dc1).
+QUALITATIVE PROBE in a Workspace -- not a measurement; no performance or frequency claim; no label. Engine code not modified.
+Approval: user message 2026-12-03 "권고대로 진행" (Workspace probe, no Job).
+
+Substrate: Workspace pdmux-disagg (wsp-0wi0wa3c075o), image ghcr.io/asuan99/sglang-py312-runtime@sha256:4414b5f98e43325848f3e15cfe40f05ba3d95d30463c3f30b9a8a557ded94a82,
+  host main-wsp-0wi0wa3c075o-0, GPU0 GPU-1f8395da-88e5-bbe1-e419-1dd74b5b132d, GPU1 GPU-9a8801c8-9737-d6cb-bb7d-beca736e7ca0 (A100-SXM4-80GB, NV12), driver 580.178.04
+  (different GPU UUIDs than probe_2026-12-02). Clocks not pinnable (idle 210 MHz / max 1410 at start, gate/gpu.txt).
+Engine: commit a1ec7ea8471c6cf4f24d6a9dc5fa486e17d7fb05 (git bundle -> clone -> install_runtime.sh into the image tree /opt/pdmux/sglang_engine_dev/python).
+  Preflight before any boot: engine_digest.py check --sealed 40a4efda8e976a6db17e398d43ecd195b0f3e56013bf5b7b9cf974d2adf5fc80 -> actual == sealed, scheme pathless-v1, match=True, rc 0
+  (gate/install/ENGINE_DIGEST_CHECK.json; sync manifest sha256 fd27b16b...; gate/install/*). Installed-file hashes: scheduler.py bf76093c, schedule_batch.py a8ca96b4,
+  memory_pool.py 6eca4e4a, decode.py 91d96dfa (unchanged vs probe image tree) -- full values in gate/fingerprint.txt.
+  Container root had been wiped by the Workspace restart: re-did apt libibverbs1+ibverbs-providers and pip mooncake-transfer-engine-cuda13==0.3.14, msgpack==1.2.4 (gate/pip_freeze.txt).
+Server args: same recipe as probe_2026-12-02 (boot_cell.sh/runB.sh copied unchanged; runA2.sh = runA.sh + passthrough of extra decode args). Full ServerArgs dump = line "server_args=" in each server log.
+  common --trust-remote-code --dtype bfloat16 --attention-backend flashinfer --mem-fraction-static 0.7 --context-length 16384 --random-seed 1 --disable-piecewise-cuda-graph (cudagraph decode ON),
+  Nano rev dc0661c829b14e5b9246c05cfa89094a0875e052, greedy, ignore_eos. Disagg: mooncake, MC_INTRANODE_NVLINK=1 SGLANG_MOONCAKE_CUSTOM_MEM_POOL=INTRA_NODE_NVLINK; prefill GPU0 --chunked-prefill-size -1
+  --enable-metrics --disable-radix-cache; decode GPU1 --disable-radix-cache --max-running-requests 64; overlap ON (default) except A1n (decode --disable-overlap-schedule).
+  Switch cells: decode server SGLANG_TEST_RETRACT=1 SGLANG_TEST_RETRACT_INTERVAL=3. A2 = a31 variant dummy weights, --load-format dummy --max-mamba-cache-size 64 (both servers).
+  Unified B*: GPU0, radix default ON, --chunked-prefill-size -1 --max-running-requests 64; two passes (1k then 8k, 8 each, 128 out; pass 2 re-sends the same prompts) as in the probe.
+  Requests: 8 concurrent, seeded random-token prompts (seed 100+i), A: 1k in / 64 out. Cell order run: A0, A1, A1n, A2, A0' (dir A0p), B0, B1 (single boot each).
+Pass criteria were fixed before running (user message): G1 no exception / 8 of 8 / 64 tokens; G2 total_retractions>=1 present in A1,A1n,A2; G3 A1,A1n retracted requests equal A0 or diverge no more than A0 vs A0'; G4 B1 matches B0 at baseline level.
+
+Results by cell (analysis_output.txt = scripted output, analyze.py)
+A0   8/8 OK, 64 tok each, total_retractions 0, no Traceback / exception / "Testing retraction".
+A0'  8/8 OK, 64 tok, retractions 0. A0 vs A0': 1 of 8 differ (idx 0, first divergence at token 36), no retraction in either.
+A1   (overlap ON) 8/8 OK, 64 tok, no Traceback, no "Scheduler hit an exception", no "KV cache pool is full". Retracted requests: 1 (idx 7, total_retractions 21); decode log 51 "Testing retraction" lines, 21 with #retracted_reqs>=1.
+     Retracted request vs A0: identical over 64 tokens (0 of 1 differ). All 8 vs A0: idx 3 differs (first divergence token 59; idx 3 not retracted). vs A0': idx 0 (36) and idx 3 (59).
+A1n  (decode --disable-overlap-schedule) 8/8 OK, 64 tok, no exception. Retracted: idx 7 (21). Decode log 48 "Testing retraction" lines, 21 with N>=1.
+     Retracted request vs A0: identical (0 of 1). All 8 vs A0: 0 of 8 differ. vs A0': idx 0 (36, the A0' request that differs from A0).
+A2   (a31 dummy, overlap ON) 8/8 OK, 64 tok, no exception. Retracted: idx 4 (total_retractions 1), idx 6 (21). Decode log 44 lines, 22 with N>=1.
+     No A0 comparison (different model, dummy weights; output content meaningless) -- only exception / completion / retraction occurrence checked.
+B0   unified Nano switch OFF: all 4 runs 8/8 OK, retractions 0, no exception. B0 pass1 vs pass2: 1k idx 2 differs (first divergence token 127), 8k 0 of 8 (1 of 16 total).
+B1   unified Nano switch ON: all 4 runs 8/8 OK, no exception, no "KV cache pool is full"; 254 "Testing retraction" lines. Retracted requests (total_retractions 63 each): p1 1k idx 0, p1 8k idx 6, p2 1k idx 5, p2 8k idx 7.
+     Retracted vs B0 (same pass, same index): 1 of 4 differ -- p1 1k idx 0, first divergence token 73. (B1 p1 vs B1 p2 also differ only at idx 0 token 73, i.e. B1 pass2 equals B0 there.)
+     Non-retracted differing vs B0: p1 1k idx 2 (token 127; the same request/token as the B0 pass1-vs-pass2 difference).
+     Probe_2026-12-02 had retracted vs B0 0 of 4 and B0 vs B0' 0 of 16 on this recipe.
+
+Gates (criteria as fixed before the run)
+G1: A1, A1n, A2, B1 and A0/A0'/B0 -- no Traceback / "Scheduler hit an exception" in any server log; all client requests 8/8, 64 tokens (A) / 128 tokens (B). Met. (Probe: A1, A2 died at the first real retraction with NotImplementedError.)
+G2: A1 21 retraction events on 1 request, A1n 21 on 1 request, A2 1 + 21 on 2 requests; "Testing retraction" lines with N>=1 present in all three. Met (gate not vacuous). Only the last request of the batch is retracted per event; n of retracted requests per cell = 1 (A2: 2).
+G3: A1 retracted request (1) identical to A0 over 64 tokens; A1n retracted request (1) identical to A0. Divergences that exist are in non-retracted requests and at the A0-vs-A0' level (A0 vs A0' 1 of 8; A1 vs A0 1 of 8; A1n vs A0 0 of 8). Met by the pre-fixed rule; n = 1 retracted request per cell.
+     A1 passed, so "A1 fail / A1n pass -> suspect overlap settle" does not apply.
+G4: B1 retracted requests differ from B0 in 1 of 4 (first divergence token 73; probe: 0 of 4); baseline B0 pass1 vs pass2 differs in 1 of 16 (a non-retracted request, token 127; probe: 0 of 16).
+     "Baseline-level agreement" is not clearly established by these counts (1 of 4 vs 1 of 16, n tiny, no CI). The unified-server retraction path is claimed to run the pristine code (mode gate, CPU-tested); this run did not test that.
+     Recorded as observed; not labelled met/failed here -- decision to the main session.
+
+Caveats
+- One retracted request per cell (A) / per pass (B); 8 concurrent; 64/128 tokens greedy. Not a frequency, cost or throughput statement.
+- A1 vs A1n differ in total decode-log "Testing retraction" lines (51 vs 48) -- not interpreted.
+- A and B cells use one boot each; baseline instability (A0 vs A0', B0 p1 vs p2) exists without retraction.
+- Workspace state: paused (standby) after retrieval.
+Files: probe/<cell>/ (server logs, client.log, out*.json), gate/ (install manifests, ENGINE_DIGEST_CHECK, gpu.txt, pip_freeze, seq.out), analyze.py, analysis_output.txt, runA2.sh seq.sh (driver), boot_cell.sh runB.sh killall.sh probe_client.py (copies of the probe scripts).

@@ -1,0 +1,4 @@
+commit=a1ec7ea8471c6cf4f24d6a9dc5fa486e17d7fb05
+runtime=/opt/pdmux/sglang_engine_dev/python
+manual_edits_patch=applied sha256=a4ec4d637ea1f65a50af49afecccac1fe60e05aa0047040e88f61a12ca848a00
+sync_manifest_sha256=fd27b16b2ae81ddc3d7895b0d97d6a8abc02ca76b3d57af592d53caad1b38637
