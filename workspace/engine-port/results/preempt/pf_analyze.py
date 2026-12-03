@@ -204,7 +204,8 @@ def cell_summary(meta: dict, records: list, log_text: str, idle: dict | None = N
     # M1: bounds of the retracted-request count: lower = distinct requests the client saw retracted; upper adds every metric event the client did not see (a request retracted
     # and then aborted before re-admission has no total_retractions: tokenizer_manager.py:2173-2213)
     client_distinct, client_events = sum(1 for x in retr if x >= 1), sum(retr)
-    unseen = max(0, metric_ev - client_events) if have_m else 0
+    # audit r2 MINOR: unseen retracted requests are bounded by the sent requests that did not complete normally (repeat retractions of one unseen request do not inflate it)
+    unseen = min(max(0, metric_ev - client_events), max(0, len(sent) - sum(1 for r in sent if not r.get("error") and not r.get("aborted_at_drain") and r.get("finish") in ("length", "stop")))) if have_m else 0
     in_tok = sum(r["input_len"] for r in sent)
     ttft = [t for t in (ttft_s(r) for r in sent) if t is not None]
     itl_all, itl_p95_req = [], {}
@@ -333,6 +334,8 @@ def sat12_of(pooled: dict) -> dict:
     e = pooled.get(("n_on", 1.2))
     if not e or not e["queue_series"]:
         return {"status": "ABSENT", "saturated": False, "n_runs": 0}
+    if len(e["queue_series"]) < S.MIN_RUNS:       # audit r2 MINOR: the registered check needs >= MIN_RUNS valid runs
+        return {"status": "TOO_FEW_RUNS", "saturated": False, "n_runs": len(e["queue_series"])}
     cell_s = e["queue_series"][0][2]
     return R.saturation_pooled([(t, w) for t, w, _ in e["queue_series"]], cell_s=cell_s)
 

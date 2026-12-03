@@ -122,15 +122,23 @@ def saturation_pooled(series: list, cell_s=None, bin_s=None, block=None, n_boot=
     nb = sum(len(r[0]) for r in runs)
     if nb < S.SAT_MIN_BINS:
         return {"status": "NO_DATA", "saturated": False, "n_bins": nb, "n_runs": len(runs), "slope": None, "lo": None, "hi": None}
-    ax = [x for r in runs for x in r[0]]
-    ay = [y for r in runs for y in r[1]]
+    def _fe(parts):
+        # audit r2 D1: run fixed effect -- subtract each run's own x and y mean before pooling, so run-to-run level differences never enter the slope or its interval
+        fx, fy = [], []
+        for xs, ys in parts:
+            mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+            fx.extend(x - mx for x in xs)
+            fy.extend(y - my for y in ys)
+        return fx, fy
+
+    ax, ay = _fe(runs)
     b = ols_slope(ax, ay)
     if b is None:
         return {"status": "NO_DATA", "saturated": False, "n_bins": nb, "n_runs": len(runs), "slope": None, "lo": None, "hi": None}
     rng = random.Random(seed)
     sl = []
     for _ in range(n_boot):
-        bx, by = [], []
+        parts = []
         for xs, ys in runs:
             n = len(xs)
             bl = max(1, min(block, n))
@@ -140,9 +148,8 @@ def saturation_pooled(series: list, cell_s=None, bin_s=None, block=None, n_boot=
                 s0 = rng.randrange(starts)
                 idx.extend(range(s0, s0 + bl))
             idx = idx[:n]
-            bx.extend(xs[i] for i in idx)
-            by.extend(ys[i] for i in idx)
-        v = ols_slope(bx, by)
+            parts.append(([xs[i] for i in idx], [ys[i] for i in idx]))
+        v = ols_slope(*_fe(parts))
         if v is not None:
             sl.append(v)
     if not sl:
@@ -236,7 +243,7 @@ def admission_surge(p95_wait_s: dict) -> dict:
     return {"surge": bool(b >= S.SURGE_FACTOR * max(a, 1e-9) and b >= S.SURGE_MIN_S), "known": True, "p95_0.6": a, "p95_0.9": b}
 
 
-CAUTION_SENTENCE = "압박은 회수가 아니라 입장 대기로 나타남"
+CAUTION_SENTENCE = "압박은 회수가 아니라 첫 토큰 시간 기준 대기 급증으로 나타남"
 
 
 def label_with_caution(label: dict, surge: dict) -> dict:

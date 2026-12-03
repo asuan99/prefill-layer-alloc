@@ -207,6 +207,11 @@ class PoolAndLabelTest(unittest.TestCase):
         self.assertEqual(self.label(four_runs(frac=0.6), four_runs(frac=0.9), sat=False)["sat12"]["status"], "OK")
         self.assertEqual(self.label(four_runs(frac=0.6), four_runs(frac=0.9), sat=None)["sat12"]["status"], "ABSENT")
 
+    def test_sat12_needs_min_runs(self):
+        # audit r2 MINOR: fewer than MIN_RUNS valid runs of the 1.2 cell -> no saturation verdict
+        r = PA.sat12_of(PA.pool(sat_cell(True)[:3]))
+        self.assertEqual((r["status"], r["saturated"], r["n_runs"]), ("TOO_FEW_RUNS", False, 3))
+
     def test_saturated_1_2_cell_in_one_run_only_is_judged_on_the_pool(self):
         runs = sat_cell(False)
         runs[0]["queue_series"] = ramp_queue(7, 0.5)                       # one steeply ramping run among flat ones
@@ -389,12 +394,19 @@ class LazyCounterTest(unittest.TestCase):
         recs[3]["total_retractions"] = None                                    # the abort-path final chunk has no counter
         recs[3]["finish"] = "abort"
         c = self.cs(3, 1, recs=recs)
-        self.assertEqual((c["retracted_reqs"], c["retractions_total"], c["retracted_reqs_hi"]), (0, 0, 3))
+        # audit r2 MINOR: 3 metric events but only 1 request did not complete -> the upper bound is 1, not 3
+        self.assertEqual((c["retracted_reqs"], c["retractions_total"], c["retracted_reqs_hi"]), (0, 0, 1))
         self.assertEqual(c["n_unobserved_retr"], 1)
 
     def test_bounds_that_straddle_a_boundary_withhold_the_label_end_to_end(self):
+        def recs(unseen):
+            rs = [rec(f"r{i}", 0.01 * i, steady(5)) for i in range(50)]
+            for r in rs[:unseen]:                                           # the unseen retracted requests never completed (abort path, no counter)
+                r["total_retractions"], r["finish"] = None, "abort"
+            return rs
+
         def runs(frac, unseen):
-            return [self.cs(unseen, 1 if unseen else 0, frac, s, b) for b in ("b0", "b1") for s in (1, 2)]
+            return [self.cs(unseen, 1 if unseen else 0, frac, s, b, recs=recs(unseen)) for b in ("b0", "b1") for s in (1, 2)]
         pooled = PA.pool(runs(0.6, 3) + runs(0.9, 0) + sat_cell(True))
         e = pooled[("n_on", 0.6)]
         self.assertEqual((e["retracted"], e["retracted_hi"], e["requests"]), (0, 12, 200))

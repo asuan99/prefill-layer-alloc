@@ -140,7 +140,7 @@ METRIC_RETRACTED_OUT = "sglang:num_retracted_output_tokens_total"
 METRIC_PROMPT_TOKENS = "sglang:prompt_tokens_total"                  # server-side count of prompt tokens (secondary denominator; absent -> None)
 METRIC_RUNNING = "sglang:num_running_reqs"                           # always-on gauge: proof that the scrape saw a live SGLang /metrics body
 RETRACT_COUNTERS = (METRIC_RETRACTED_REQS, METRIC_RETRACTED_IN, METRIC_RETRACTED_OUT)
-ALWAYS_ON = (METRIC_RUNNING, METRIC_PROMPT_TOKENS)                   # present from the first scrape on (a Counter .labels() child exists only after its first inc())
+ALWAYS_ON = (METRIC_RUNNING, METRIC_PROMPT_TOKENS)                   # present once the server has logged stats / completed a request -- i.e. after the warm-up that precedes every cell (audit r2); a Counter .labels() child exists only after its first inc()
 METRICS = (METRIC_RETRACTED_REQS, METRIC_RETRACTED_IN, METRIC_RETRACTED_OUT, METRIC_PROMPT_TOKENS, METRIC_RUNNING)
 _LAB = re.compile(r'(\w+)="((?:[^"\\]|\\.)*)"')
 

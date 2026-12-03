@@ -101,6 +101,8 @@ def main(argv=None) -> int:
     except (LambdaRefused, OSError, ValueError, KeyError) as e:
         print(f"ABORT_LAMBDA: {e}", file=sys.stderr)
         return 2
+    d["ladder_dir"] = a.dir                                                   # audit r2 MINOR: provenance of the directory actually read
+    d["ladder_dir_override"] = os.environ.get("PDMUX_PREEMPT_LADDER_DIR")
     Path(a.out).write_text(json.dumps(d, indent=1, sort_keys=True) + "\n")
     print(repr(d["lambda_sat"]))
     return 0

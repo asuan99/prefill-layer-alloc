@@ -225,6 +225,14 @@ class PooledSaturationTest(unittest.TestCase):
         r = R.saturation_pooled([([301.0, 305.0], [9, 99])], cell_s=600.0)
         self.assertEqual((r["status"], r["saturated"]), ("NO_DATA", False))
 
+    def test_run_level_differences_do_not_hide_saturation(self):
+        # audit r2 D1: runs at different queue levels (10/30/60/90), noise sd 8 -- a common slope of 0.05/s saturates, slope 0 does not
+        lv = (10.0, 30.0, 60.0, 90.0)
+        ramp = [series("ramp", seed=i + 1, level=l, slope=0.05, noise=8.0) for i, l in enumerate(lv)]
+        flat = [series("flat", seed=i + 11, level=l, noise=8.0) for i, l in enumerate(lv)]
+        self.assertTrue(R.saturation_pooled(ramp, cell_s=600.0)["saturated"])
+        self.assertFalse(R.saturation_pooled(flat, cell_s=600.0)["saturated"])
+
     def test_pooling_does_not_mix_in_runs_by_block(self):
         # deterministic with the seed
         a = R.saturation_pooled(self.runs("ramp"), cell_s=600.0)
@@ -246,7 +254,7 @@ class CautionTest(unittest.TestCase):
         self.assertNotIn("caution", R.label_with_caution({"label": "유지"}, surge))
         self.assertNotIn("caution", R.label_with_caution({"label": "보류"}, surge))
         self.assertNotIn("caution", R.label_with_caution({"label": "접음"}, {"surge": False}))
-        self.assertEqual(R.CAUTION_SENTENCE, "압박은 회수가 아니라 입장 대기로 나타남")
+        self.assertEqual(R.CAUTION_SENTENCE, "압박은 회수가 아니라 첫 토큰 시간 기준 대기 급증으로 나타남")
 
 
 class RetractRulesTest(unittest.TestCase):

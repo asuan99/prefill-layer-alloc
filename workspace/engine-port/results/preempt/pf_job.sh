@@ -1,6 +1,6 @@
 #!/bin/bash
 # Job target of PREREG_PREEMPT_FREQ (rev1 DRAFT, audit r1 applied 2026-12-03): preemption frequency (prior ladder + 3 configs x 3 rates x 2 seeds x 2 boots) and forced-retraction cost, 1 x A100.
-# NOT SEALED: refuses unless PDMUX_PREEMPT_SEALED=1 (after the seal) or PDMUX_PREEMPT_TEST_MODE=1 (CPU tests).
+# SEALED 2026-12-03 (PREREG_PREEMPT_FREQ_rev1_2026-12-03.html, HARNESS_DIGEST.txt): still refuses unless PDMUX_PREEMPT_SEALED=1 or PDMUX_PREEMPT_TEST_MODE=1 (CPU tests).
 #
 #   PDMUX_VESSL_ENV=workspace/engine-port/scripts/vessl/vessl.sg312.env \
 #   launch.sh --campaign preempt --target workspace/engine-port/results/preempt/pf_job.sh \

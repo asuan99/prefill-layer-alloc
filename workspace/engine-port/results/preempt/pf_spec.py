@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Registered constants, plan, command builders and time model of the preemption-frequency + retraction-cost Job
-(PREREG_PREEMPT_FREQ rev1 DRAFT, audit r1 applied 2026-12-03, NOT SEALED).  CPU only; starts nothing.
+(PREREG_PREEMPT_FREQ rev1, audits r1+r2 applied, SEALED 2026-12-03).  CPU only; starts nothing.
 
 Three stages, one single-GPU SGLang unified server per boot (SGLang defaults: chunked prefill, memory fraction and running-request cap automatic):
   ladder  prior ladder (Nano, radix ON): arrival rate up the grid until the waiting-request count of the second half of a cell trends upward -> lambda_sat.

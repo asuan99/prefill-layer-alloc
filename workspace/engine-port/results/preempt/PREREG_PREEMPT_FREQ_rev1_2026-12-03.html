@@ -8,7 +8,8 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #d9dee3;padding
 th{background:#f3f5f7}code{font-size:.9em}.note{color:#5b6670}
 </style></head><body>
 <h1>선점 빈도·회수 비용 측정 사전등록 rev1 (2026-12-03, 감사 r1 반영)</h1>
-<p class="note">상태: rev1 초안 · <b>감사 r1 반영(2026-12-03)</b> · 하네스 감사 r2 전 · 미봉인. 봉인(<code>HARNESS_DIGEST.txt</code>)은 r2 감사 뒤 <code>pf_digest.py make --out HARNESS_DIGEST.txt</code>.<br>
+<p class="note">상태: <b>rev1 봉인(2026-12-03, HARNESS_DIGEST.txt)</b> · <b>감사 r1 반영(2026-12-03)</b> · <b>감사 r2(마지막) 반영 — 사용자 결정 (a) 2026-12-03</b> · 봉인됨.<br>
+<b>감사 r2 반영</b>(판정서 <code>AUDIT_harness_r2_2026-12-03.md</code>, 재감사 없음): D1 포화 확인 검정에 run 고정효과(run별 평균을 뺀 합친 OLS, §5) · 1.2 셀 포화 확인에 유효 run ≥ 4 요구(§5) · 분자 상한의 미관측 몫을 "정상 완료하지 않은 보낸 요청 수"로 제한(§5) · 주의 문장 문구 "첫 토큰 시간 기준 대기 급증"(§5) · 사다리 Job 1회 규칙·디렉터리 override 기록(§6) · 검출력 범위(§10) · caveat C5′(§11) · 최악 시간에 재부팅 미포함 공시(§6).<br>
 <b>감사 r1 반영 목록</b>(판정서 <code>AUDIT_harness_r1_2026-12-03.md</code>): B1 회수 카운터 부재 = 0(교차 확인, §4·§5) · M1 분자 하한·상한 두 번 라벨 + 분모 = 보낸 요청(§5) · M2 λ<sub>sat</sub> 전달 방식(§6) · M3 1.2 λ<sub>sat</sub> 포화 확인 라벨 조건 + Job 간 무부하 TTFT 공시(§5) · M4 flush 재시도·유효 조건(§4·§5·§9) · M5 음수 queue_duration·미로그 공시·클라이언트 TTFT 대기 지표(§4·§5) · M6(메인 결정) Job 1 cap에 INTERVAL 128 후속 최악 포함(§6·§7) · m1 Job 3 cap 최악(§6) · m2 "Testing retraction" 대체 규칙 삭제·사건 0건 pass 무효(§7) · m3·m9 및 caveat C1–C4(§11) · m4 주의 문장 추정량(§5) · m5 사다리 NO_SATURATION·NO_DATA(§3) · m6 context_len 부재 BOOT_INVALID(§9) · m7 flush 수신 횟수 시험 · m8 문구 rev1.
 rev0.2(<code>PREREG_PREEMPT_FREQ_rev0.2_DRAFT_2026-12-02.html</code>, 이력)에서 바뀐 것은 사용자 결정(2026-12-03 "권고대로 진행")과 하네스 구현 중 드러난 불일치뿐이다: ① Job 분할(§6) ② 같은 묶음 반복 시 매 회차 캐시 비움(§7) ③ 서버 인자 차이 공시(§2) ④ §7 "다시 계산 시간"의 실제 정의(§4·§7) ⑤ 초안이 정하지 않은 상수의 확정값(§9). 질문·셀·판정 경계(1%·5%)는 바꾸지 않았다.</p>
 
@@ -55,13 +56,13 @@ rev0.2(<code>PREREG_PREEMPT_FREQ_rev0.2_DRAFT_2026-12-02.html</code>, 이력)에
 <ul>
 <li>대상 셀: 0.6·0.9 λ<sub>sat</sub>. 부팅·seed 합산. 각 셀 유효 run ≥ 4. 유효 run = /metrics 수집 성공(§4) · 카운터와 로그가 같은 창에서 0/비0 일치 · 셀 시작 전 flush 성공 · 서버 응답(완료 요청 ≥ 1) · 요청을 모두 보냄.</li>
 <li><b>분모(감사 M1)</b>: 회수된 요청 비율의 분모 = 그 칸의 유효 run에서 <b>클라이언트가 보낸 요청 수(<code>n_sent</code>)</b>(완료·abort·미완료 모두 포함). 다시 계산한 토큰 비율의 분모 = 같은 요청들의 입력 토큰 합. 비율은 정수 비교(<code>num×100 &lt; den×pct</code>)다.</li>
-<li><b>분자 하한·상한(감사 M1)</b>: 회수된 뒤 재입장 전에 drain으로 abort된 요청은 응답에 <code>total_retractions</code>가 없어 클라이언트 분자에서 빠질 수 있다. 분자 <b>하한</b> = 클라이언트가 회수를 본 서로 다른 요청 수. 분자 <b>상한</b> = 하한 + max(0, <code>num_retracted_requests_total</code> 증가 − 클라이언트가 본 회수 사건 수 합)(보낸 요청 수 이내). 라벨을 하한과 상한으로 <b>두 번</b> 계산해 같으면 그 라벨, 다르면 <b>"판정 불가(회수 관측 누락)"</b>. 다시 계산한 토큰 분자는 서버 카운터라 두 계산에 같다.</li>
-<li><b>1.2 λ<sub>sat</sub> 포화 확인(감사 M3)</b>: Job 3의 0.6·0.9 라벨은 λ<sub>sat</sub>(Job 2 값)이 이 Job의 노드에서도 포화 위치를 가리킬 때만 낸다. 조건: Job 3의 1.2 λ<sub>sat</sub> 셀 — 유효 run 4개의 대기열 계열을 합쳐 <b>§3과 같은 포화 규칙을 한 번</b>(run별 후반 구간 10초 평균, 합친 한 OLS 기울기, run 안에서 block 3 moving-block bootstrap 2,000회, 95% 하한 &gt; 0) 적용해 포화가 아니면(비포화·구간 부족·셀 없음) 라벨은 <b>"판정 불가(λsat 위치 미확인)"</b>이다. 데이터가 주었을 원 라벨은 기록(<code>label_if_located</code>)에만 남기고 라벨로 쓰지 않는다. 사다리가 λ<sub>sat</sub>을 과소 추정하면 0.6·0.9가 실제로는 더 가벼운 부하라 거짓 "접음"이 나오는데(사다리 6 rung 누적 위양성 α 0.025/0.05/0.10에서 0.14/0.26/0.47, 산술), 이 조건이 그 경로를 막는다. 적용 순서: n&lt;4 → 회수 관측 누락 → λ<sub>sat</sub> 위치 미확인.</li>
+<li><b>분자 하한·상한(감사 M1)</b>: 회수된 뒤 재입장 전에 drain으로 abort된 요청은 응답에 <code>total_retractions</code>가 없어 클라이언트 분자에서 빠질 수 있다. 분자 <b>하한</b> = 클라이언트가 회수를 본 서로 다른 요청 수. 분자 <b>상한</b> = 하한 + max(0, <code>num_retracted_requests_total</code> 증가 − 클라이언트가 본 회수 사건 수 합)(미관측 몫은 정상 완료하지 않은 보낸 요청 수 이내 — 같은 미관측 요청의 반복 회수가 상한을 부풀리지 않게, 감사 r2). 라벨을 하한과 상한으로 <b>두 번</b> 계산해 같으면 그 라벨, 다르면 <b>"판정 불가(회수 관측 누락)"</b>. 다시 계산한 토큰 분자는 서버 카운터라 두 계산에 같다.</li>
+<li><b>1.2 λ<sub>sat</sub> 포화 확인(감사 M3)</b>: Job 3의 0.6·0.9 라벨은 λ<sub>sat</sub>(Job 2 값)이 이 Job의 노드에서도 포화 위치를 가리킬 때만 낸다. 조건: Job 3의 1.2 λ<sub>sat</sub> 셀 — 유효 run 4개(4개 미만이면 확인 불가로 같은 결과)의 대기열 계열을 합쳐 <b>§3과 같은 포화 규칙을 한 번</b>(run별 후반 구간 10초 평균, <b>run별 평균을 뺀(고정효과) 합친 OLS 기울기</b> — 점추정과 bootstrap 반복마다 run 안 x·y 평균을 빼므로 run 사이 대기열 수준 차는 기울기에 들어가지 않는다(감사 r2 D1), run 안에서 block 3 moving-block bootstrap 2,000회, 95% 하한 &gt; 0) 적용해 포화가 아니면(비포화·구간 부족·셀 없음) 라벨은 <b>"판정 불가(λsat 위치 미확인)"</b>이다. 데이터가 주었을 원 라벨은 기록(<code>label_if_located</code>)에만 남기고 라벨로 쓰지 않는다. 사다리가 λ<sub>sat</sub>을 과소 추정하면 0.6·0.9가 실제로는 더 가벼운 부하라 거짓 "접음"이 나오는데(사다리 6 rung 누적 위양성 α 0.025/0.05/0.10에서 0.14/0.26/0.47, 산술), 이 조건이 그 경로를 막는다. 적용 순서: n&lt;4 → 회수 관측 누락 → λ<sub>sat</sub> 위치 미확인.</li>
 <li><b>Job 간 기판 공시(감사 M3)</b>: Job 2(사다리)와 Job 3 각 부팅의 무부하 TTFT(길이별 중앙값)를 나란히 기록한다(<code>idle_ttft_gap</code>: Job 2 값, Job 3 값, 비). 임계 없는 기술값이며 Job 2·3 노드가 다르면 그 사실이 보인다.</li>
 <li><b>접음</b>: 두 셀 모두 회수된 요청 비율 &lt; 1% 그리고 다시 계산한 토큰 비율 &lt; 1%.</li>
 <li><b>유지</b>: 어느 셀이든 회수된 요청 비율 ≥ 5% 또는 다시 계산한 토큰 비율 ≥ 5%.</li>
 <li>그 사이: <b>보류</b> → PD-mux 고정 분할 arm 추가 측정(사용자 결정).</li>
-<li>주의 문장: 0.9 λ<sub>sat</sub>의 p95 <b>클라이언트 TTFT 대기 지표(§4(a), 보낸 모든 요청·미완료는 하한으로 포함)</b>가 0.6 λ<sub>sat</sub>의 3배 이상이면서 5초 이상이면 "압박은 회수가 아니라 입장 대기로 나타남"을 함께 적는다(라벨은 바꾸지 않음). <b>추정량(감사 m4)</b>: 칸마다 유효 run별 p95를 구하고 그 <b>중앙값</b>을 쓴다(합산 분포의 p95 아님). 서버 로그 기반 대기 p95는 기술값으로만 나란히 둔다(회수·abort 요청이 빠져 과소가 될 수 있음).</li>
+<li>주의 문장: 0.9 λ<sub>sat</sub>의 p95 <b>클라이언트 TTFT 대기 지표(§4(a), 보낸 모든 요청·미완료는 하한으로 포함)</b>가 0.6 λ<sub>sat</sub>의 3배 이상이면서 5초 이상이면 "압박은 회수가 아니라 첫 토큰 시간 기준 대기 급증으로 나타남"을 함께 적는다(지표가 TTFT라 prefill 시간이 섞이므로 기전 서술 "입장 대기로"는 쓰지 않음, 감사 r2)(라벨은 바꾸지 않음). <b>추정량(감사 m4)</b>: 칸마다 유효 run별 p95를 구하고 그 <b>중앙값</b>을 쓴다(합산 분포의 p95 아님). 서버 로그 기반 대기 p95는 기술값으로만 나란히 둔다(회수·abort 요청이 빠져 과소가 될 수 있음).</li>
 <li>1.2 λ<sub>sat</sub>은 라벨 없는 기술값. "hybrid는 덜/더 선점된다"는 쓰지 않는다(attention 대조가 이번 실행에 없다).</li>
 <li>prefill 도중 선점은 공개 경로가 없어 셀 수 없다. 긴 요청(입력 &gt; 32k) prefill 진행 중에 도착한 짧은 요청(&lt; 2k)의 TTFT를 기술값으로만 적는다.</li>
 </ul>
@@ -76,7 +77,8 @@ rev0.2(<code>PREREG_PREEMPT_FREQ_rev0.2_DRAFT_2026-12-02.html</code>, 이력)에
 <tr><td>보류</td><td><code>freq</code> / <code>n_off</code>, <code>a31_on</code></td><td>기술값. 판정 결과를 보고 실행 여부를 정한다</td><td>각 약 198분</td></tr>
 </table>
 <p><b>cap 규칙(감사 m1·M6)</b>: cap = 올림(1.3 × max(기대 합, 최악 합)). 최악은 사다리 = 11 rung 전부, Job 3 = 셀 12개가 모두 drain 끝까지(셀당 600+300+70초), Job 1 = 기본 부팅 + 후속 부팅 4개(접두 캐시당 2부팅 × 64k·126,976 두 길이, INTERVAL 128). 감사 문안의 "Job 3 약 210분"은 최악 202분에 여유를 붙인 어림이었고, 사다리(177분 = 1.3 × 최악)와 같은 규칙을 적용해 263분으로 둔다(cap은 정지 시한일 뿐이고, 유효 Job을 시모형 오차로 죽이는 쪽이 더 나쁘다).</p>
-<p><b>λ<sub>sat</sub> 전달(감사 M2)</b>: 자유 숫자 입력은 없다(<code>PDMUX_PREEMPT_LAMBDA_SAT</code>이 설정되면 Job은 거부한다). Job 3은 <code>PDMUX_PREEMPT_LADDER_FROM=&lt;Job 2 이름&gt;</code>만 받고, 객체 볼륨의 그 Job 출력 디렉터리 <code>${PDMUX_IO:-/io}/results/&lt;Job 2 이름&gt;/</code>(job_entry.sh가 쓰는 배치: <code>DONE</code>, <code>SHA256SUMS</code>, <code>results/preempt_runs/&lt;이름&gt;/raw/LADDER_RESULT.json</code>)를 <code>pf_lambda.py resolve</code>가 읽는다. 수용 조건: <code>DONE</code>이 <code>exit_code=0</code> · <code>SHA256SUMS</code>의 해당 파일 sha256 일치 · <code>LADDER_RESULT.json</code> status <code>OK</code>, 파일 안의 <code>job_name</code> = 지정한 이름, <code>grid</code> = 등록 사다리, λ<sub>sat</sub> = <code>ladder_rates()</code>의 원소이자 "처음 포화인 rung"(앞 rung은 모두 구간 충분·비포화). 하나라도 어기면 Job 3은 rc 16(<code>ABORT_LAMBDA</code>)으로 멈춘다. 러너도 값이 사다리 원소이고 출처 정보(Job 이름·sha256)가 있을 때만 받는다. 기록: <code>LAMBDA_PROVENANCE.json</code>(Job 요약 디렉터리), <code>raw/LAMBDA_SAT_GIVEN.json</code>(값·출처·절대 도착률·Job 2 무부하 TTFT 표). Job 2가 같은 Job 3 안에 있는 선택(<code>ladder,freq</code>)과 <code>LADDER_FROM</code>은 함께 쓸 수 없다.</p>
+<p><b>λ<sub>sat</sub> 전달(감사 M2)</b>: 자유 숫자 입력은 없다(<code>PDMUX_PREEMPT_LAMBDA_SAT</code>이 설정되면 Job은 거부한다). Job 3은 <code>PDMUX_PREEMPT_LADDER_FROM=&lt;Job 2 이름&gt;</code>만 받고, 객체 볼륨의 그 Job 출력 디렉터리 <code>${PDMUX_IO:-/io}/results/&lt;Job 2 이름&gt;/</code>(job_entry.sh가 쓰는 배치: <code>DONE</code>, <code>SHA256SUMS</code>, <code>results/preempt_runs/&lt;이름&gt;/raw/LADDER_RESULT.json</code>)를 <code>pf_lambda.py resolve</code>가 읽는다. 수용 조건: <code>DONE</code>이 <code>exit_code=0</code> · <code>SHA256SUMS</code>의 해당 파일 sha256 일치 · <code>LADDER_RESULT.json</code> status <code>OK</code>, 파일 안의 <code>job_name</code> = 지정한 이름, <code>grid</code> = 등록 사다리, λ<sub>sat</sub> = <code>ladder_rates()</code>의 원소이자 "처음 포화인 rung"(앞 rung은 모두 구간 충분·비포화). 하나라도 어기면 Job 3은 rc 16(<code>ABORT_LAMBDA</code>)으로 멈춘다. 러너도 값이 사다리 원소이고 출처 정보(Job 이름·sha256)가 있을 때만 받는다. 기록: <code>LAMBDA_PROVENANCE.json</code>(Job 요약 디렉터리), <code>raw/LAMBDA_SAT_GIVEN.json</code>(값·출처·절대 도착률·Job 2 무부하 TTFT 표). Job 2가 같은 Job 3 안에 있는 선택(<code>ladder,freq</code>)과 <code>LADDER_FROM</code>은 함께 쓸 수 없다. <b>Job 2(사다리)는 한 번만 돈다. 재실행은 사용자 결정이며, 모든 사다리 Job의 λ<sub>sat</sub>을 공시하고 가장 먼저 exit 0으로 끝난 Job을 쓴다.</b> 실제로 읽은 디렉터리와 <code>PDMUX_PREEMPT_LADDER_DIR</code> override 값을 출처 기록에 남긴다(감사 r2).<br>
+<b>재부팅</b>: cap의 최악 시간에는 재부팅(부팅당 시도 2회, Job 전체 3회)이 들어 있지 않다. cap을 넘기면 Job이 끊기고 남은 칸은 판정 불가가 된다(안전한 쪽).</p>
 <p>Job 2→3은 λ<sub>sat</sub>을 넘겨받으므로 순서가 있다. Job 1은 독립이다. Job 3의 판정은 Job 2와 다른 Job의 값(λ<sub>sat</sub>)을 쓰는데, 이는 부하 점을 정하는 입력일 뿐 비교 대상이 아니다 — 대신 Job 3 앞부분의 무부하 측정과 1.2 λ<sub>sat</sub> 셀의 대기 추세로 Job 간 기판 차이를 공시한다(같은 GPU 모델, 다른 노드일 수 있음).</p>
 
 <h2>7. 회수 강제 측정 (Nano, Job 1)</h2>
@@ -131,7 +133,7 @@ rev0.2(<code>PREREG_PREEMPT_FREQ_rev0.2_DRAFT_2026-12-02.html</code>, 이력)에
 <tr><td>1.2 λ<sub>sat</sub> 포화 판정</td><td>유효 run의 <code>cells/f1.2_s*</code>, 서버 통계 줄 중 셀 부하 시작 후 0–600초(<code>t_load_start</code>부터 <code>CELL_S</code>)의 대기 요청 수, 후반 300초만 기울기에 사용</td></tr>
 <tr><td>§7 간격·옆 요청 지연</td><td>본 pass(<code>meas</code>)만, 유효 pass만(사건 ≥ 1건·flush 성공), 예열 pass는 버림, 로그 사건은 pass 시작 −1초부터 종료 +1초</td></tr>
 </table>
-<p><b>검출력</b>: 이 Job에는 쌍 비교(paired 차이)가 없다. 라벨은 정수 계수의 경계 비교(§5)라 플라시보 sd(ln)을 쓰지 않는다. 칸별 합산 요청 수(분모)는 λ<sub>sat</sub> 확정 뒤(Job 2 회수 후) 실현 도착률 × 600초 × 4 run으로 Job 3 dry-run에서 적는다 — 분모가 작아 1% 경계가 상한 1건 차이로 뒤집히면 이는 "판정 불가(회수 관측 누락)"이거나 "보류"로 나타나며 그 자체가 결과다. <b>이 항은 r2 감사에서 확인받을 미정 항목이다</b>(분모 예측이 없다).</p>
+<p><b>검출력</b>: 이 Job에는 쌍 비교(paired 차이)가 없다. 라벨은 정수 계수의 경계 비교(§5)라 플라시보 sd(ln)을 쓰지 않는다. 칸별 합산 요청 수(분모)는 λ<sub>sat</sub> 확정 뒤(Job 2 회수 후) 실현 도착률 × 600초 × 4 run으로 Job 3 dry-run에서 적는다 — 분모가 작아 1% 경계가 상한 1건 차이로 뒤집히면 이는 "판정 불가(회수 관측 누락)"이거나 "보류"로 나타나며 그 자체가 결과다. <b>범위(감사 r2, 등록 격자만으로)</b>: 칸별 분모 = 비율 × λ<sub>sat</sub> × 600초 × 4 run, λ<sub>sat</sub> ∈ 0.375–2.794 req/s(첫 rung 포화는 SATURATED_AT_FLOOR로 제외) → 0.6 칸 540–4,023건, 0.9 칸 810–6,035건. 1% 경계는 최소 칸에서 회수 요청 ≤ 5건 대 ≥ 6건이다. 실제 값은 Job 3 dry-run에서 덧붙인다.</p>
 
 <h2>11. 등록 caveat (감사 r1, 수정 뒤에도 남는 것 — 문자 그대로 등록)</h2>
 <ul>
@@ -139,9 +141,10 @@ rev0.2(<code>PREREG_PREEMPT_FREQ_rev0.2_DRAFT_2026-12-02.html</code>, 이력)에
 <li><b>C2</b> "'다시 계산한 토큰 비율'의 분자는 회수된 요청의 입력+출력 토큰 전부이며, 접두 캐시 켬에서는 실제로 다시 계산한 토큰의 상한이다."</li>
 <li><b>C3</b> "옮기기 ÷ 다시 계산 표는 다른 Job·다른 서버 인자(분리 모드)의 전달 시간과, 이 Job의 재입장 대기를 포함한 회수 간격을 나눈 기술값이다. 비율은 하한 쪽이며 기판 차이를 포함한다."</li>
 <li><b>C4</b> "회수 강제 측정의 회수는 배치에서 출력이 가장 적은 요청 하나에 반복해서 일어나므로, 부팅·회차당 독립 회수 요청은 1개 수준이다."</li>
+<li><b>C5′</b>(감사 r2) "회수된 요청 비율의 상한은 클라이언트가 보지 못한 회수 사건을 모두 서로 다른 요청으로 센 값이며, 하한·상한이 다른 라벨을 주면 그 칸은 판정 불가다."</li>
 </ul>
 <p class="note">감사 문안의 C5("입장 대기는 끝까지 처리된 요청의 첫 입장 대기만 포함한다")는 M5를 고쳐(§4 클라이언트 TTFT 지표가 보낸 모든 요청을 포함, 주의 문장이 그 기준) 필요 없어 등록하지 않는다. 서버 로그 기반 대기는 기술값이고 그 한계는 §4(b)에 적었다.</p>
 
 <h2>12. 다음 절차</h2>
-<p>감사 r2(이번 반영의 diff만) → 사망 원인이 남으면 사용자 결정 → rev1 봉인(<code>HARNESS_DIGEST.txt</code>) → Job 1·2 dry-run → 제출 승인 → Job 2 회수 뒤 Job 3 dry-run(<code>PDMUX_PREEMPT_LADDER_FROM</code>=Job 2 이름, 분모 예측 적기) → 승인.</p>
+<p>감사 r2 완료(D1은 사용자 결정 (a): 수정 후 재감사 없이 봉인, 귀무·대립 시뮬레이션은 메인이 재실행) → rev1 봉인(<code>HARNESS_DIGEST.txt</code>) → Job 1·2 dry-run → 제출 승인 → Job 2 회수 뒤 Job 3 dry-run(<code>PDMUX_PREEMPT_LADDER_FROM</code>=Job 2 이름, 분모 예측 적기) → 승인.</p>
 </body></html>

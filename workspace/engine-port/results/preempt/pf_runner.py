@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runner of the preemption-frequency + retraction-cost Job (PREREG_PREEMPT_FREQ rev1 DRAFT, audit r1 applied 2026-12-03, NOT SEALED; pf_job.sh gates it).
+"""Runner of the preemption-frequency + retraction-cost Job (PREREG_PREEMPT_FREQ rev1, audits r1+r2 applied, SEALED 2026-12-03; pf_job.sh gates it).
 
   pf_runner.py plan   [--stages S,..] [--configs C,..]
   pf_runner.py run    --out RAW --py PYTHON --variant-dir DIR --cache-root DIR --trace FILE [--stages ..] [--configs ..] [--lambda-sat X] [--no-engine-tree]
