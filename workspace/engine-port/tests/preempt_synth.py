@@ -95,6 +95,7 @@ class FakeEngine:
                 ln = int(self.headers["Content-Length"])
                 raw = self.rfile.read(ln)
                 if self.path == "/flush_cache":
+                    eng.flushes = getattr(eng, "flushes", 0) + 1
                     return self._send(200, b"flushed")
                 if self.path == "/abort_request":
                     eng.abort.set()

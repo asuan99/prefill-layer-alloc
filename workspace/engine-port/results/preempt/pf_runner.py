@@ -415,11 +415,12 @@ def rt_step(ctx, boot, bdir: Path, L: int, interval, pool_tokens: int, passes=No
         res = {"L": L, "skipped": "DOES_NOT_FIT", "pool_tokens": pool_tokens}
         dump(res, bdir / "rt" / f"L{L}.json")
         return res
-    fl = flush_cache(ctx)
-    ctx.sleep(2.0)
     plan = passes or [("warm", i) for i in range(S.RT_PASSES["warm"])] + [("meas", i) for i in range(S.RT_PASSES["meas"])]
-    out = {"L": L, "conc": conc, "conc_fallback": conc != S.RT_CONC, "interval": interval, "pool_tokens": pool_tokens, "flush": fl, "passes": []}
+    out = {"L": L, "conc": conc, "conc_fallback": conc != S.RT_CONC, "interval": interval, "pool_tokens": pool_tokens, "passes": []}
     for kind, k in plan:
+        # rev1 decision 2 (2026-12-03): flush before EVERY pass so radix ON passes start cold (same prompt bundle per pass)
+        fl = flush_cache(ctx)
+        ctx.sleep(2.0)
         s0 = scrape(ctx)
         wr = wall_ref(ctx)
         bar = threading.Barrier(conc)
@@ -440,7 +441,7 @@ def rt_step(ctx, boot, bdir: Path, L: int, interval, pool_tokens: int, passes=No
             t.join(timeout=S.REQUEST_TIMEOUT_S * 2)
         s1 = scrape(ctx)
         recs = [r or {"request_id": f"rt{L}_{i}", "error": "NO_RESULT", "chunks_ms": [], "n_tokens": 0, "total_retractions": None} for i, r in enumerate(recs)]
-        out["passes"].append({"kind": kind, "k": k, "wall_ref": wr, "metrics0": s0, "metrics1": s1, "n_err": sum(1 for r in recs if r.get("error")),
+        out["passes"].append({"kind": kind, "k": k, "flush": fl, "wall_ref": wr, "metrics0": s0, "metrics1": s1, "n_err": sum(1 for r in recs if r.get("error")),
                               "bad": all(r.get("error") for r in recs)})
         dump_gz_jsonl(recs, bdir / "rt" / f"L{L}_{kind}{k}.jsonl.gz")
         if all(r.get("error") for r in recs):

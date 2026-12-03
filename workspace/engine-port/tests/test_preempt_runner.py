@@ -383,6 +383,9 @@ class RetractBootTest(Base):
             self.assertAlmostEqual(v["recompute_gap_median_s"], 0.31, delta=0.1)
             self.assertEqual(v["overlap_frac"], 0.0)
             self.assertEqual(len(v["passes"][1]["out_ids_first"]["rt%d_7" % L]), 128)
+        # rev1 decision 2: every pass (warm + 2 meas) of every length starts from a flushed cache
+        raw = json.loads((bd / "rt" / "L1024.json").read_text())
+        self.assertEqual([p["flush"]["ok"] for p in raw["passes"]], [True, True, True])
 
     def test_control_boot_has_no_switch_and_zero_retractions_and_ids_match(self):
         bf = self.rt_boot("PF_rt_on_forced0", (1024,))
