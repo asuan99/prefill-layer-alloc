@@ -15,7 +15,10 @@ What is (and is not) tested here:
     (0 Mamba layers) round-trips; the settle helper's gates and drain order; the real
     Scheduler.update_running_batch processes the queued result BEFORE retract_decode.
 NOT tested: any GPU kernel, cudagraph, the mooncake transfer, token equality of a resumed request.
-Those are the GPU correctness gate (results/preempt/engine_fix_2026-12-02/NOTE.txt sec 5), NOT RUN.
+Those are the GPU correctness gate (results/preempt/engine_fix_2026-12-02/NOTE.txt sec 5; run 2026-12-03,
+results/preempt/engine_fix_gate_2026-12-03/NOTE.txt).
+  * opt-in (2026-12-03): OptInStatic / OptInRealTree -- the patch is applied only with PDMUX_PD_DECODE_RETRACT_FIX=1;
+    default build = ENGINE_DIGEST 8d8f6720..., opt-in build = 40a4efda... (NOTE.txt sec 6).
 """
 
 from __future__ import annotations
@@ -405,6 +408,166 @@ class Functional(unittest.TestCase):
             sc.Scheduler.update_running_batch(s2, b2)
         self.assertEqual(events, ["retract", "requeue", "prepare"])
         self.assertEqual(len(s2.result_queue), 1)
+
+
+# ------------------------------------------------------------------ opt-in wiring (2026-12-03)
+ENGINE_DIGEST_OFF = "8d8f67201199bd181f64aae043b6a8ec5c6772799dbf964081584684e9e9c858"  # dev_tree_edits #40, motivation mo_* seal
+ENGINE_DIGEST_ON = "40a4efda8e976a6db17e398d43ecd195b0f3e56013bf5b7b9cf974d2adf5fc80"   # engine_fix_gate_2026-12-03 tree
+ENV = "PDMUX_PD_DECODE_RETRACT_FIX"
+REPO = ENG.parents[1]
+SGLANG_GIT = Path(os.environ.get("SGLANG_SRC", REPO.parent / "sglang_engine_dev"))
+DIGEST_PY = ENG / "scripts" / "bootstrap" / "engine_digest.py"
+INSTALL = ENG / "scripts" / "vessl" / "install_runtime.sh"
+OFF_MARKERS = (MARK, "PD decode retraction")
+
+
+def _has_v0510():
+    if not (SGLANG_GIT / ".git").exists() or not all(shutil.which(x) for x in ("git", "patch", "flock")):
+        return False
+    return subprocess.run(["git", "-C", str(SGLANG_GIT), "rev-parse", "-q", "--verify", "v0.5.10^{commit}"],
+                          capture_output=True).returncode == 0
+
+
+def _env(**kv):
+    e = {k: v for k, v in os.environ.items() if k not in (ENV, "PDMUX_SYNC_LOCK_HELD", "PDMUX_SYNC_LOCK")}
+    e.update(kv)
+    return e
+
+
+class OptInStatic(unittest.TestCase):
+    """The apply line sits ONLY in the `1)` arm; off refuses a pre-patched tree; any other value errors."""
+
+    def setUp(self):
+        self.sync = SYNC.read_text(encoding="utf-8")
+
+    def test_apply_only_in_on_arm(self):
+        self.assertIn('pd_retract_fix="${PDMUX_PD_DECODE_RETRACT_FIX:-0}"', self.sync)
+        block = self.sync[self.sync.index('case "${pd_retract_fix}" in'):]
+        block = block[:block.index("esac")]
+        on = block[block.index("  1)"):block.index("  0)")]
+        off = block[block.index("  0)"):block.index("  *)")]
+        apply_line = 'patch --forward --batch -p1 -d "${runtime_python}" < "${pd_retract_patch}"'
+        self.assertEqual(self.sync.count(apply_line), 1)
+        self.assertIn(apply_line, on)
+        self.assertNotIn("patch ", off.replace("pd_decode_retract_hybrid_state.patch", ""))
+        self.assertIn("exit 5", off)
+        self.assertIn("exit 2", block[block.index("  *)"):])
+
+    def test_opt_in_lives_in_sync_only(self):
+        # install_runtime.sh bytes are sealed by stock_baseline's HARNESS_DIGEST; it reaches the patch only
+        # through sync_engine_tree.sh (inherited environment), never on its own.
+        text = INSTALL.read_text(encoding="utf-8")
+        self.assertNotIn(ENV, text)
+        self.assertNotIn("pd_decode_retract", text)
+        self.assertIn("scripts/bootstrap/sync_engine_tree.sh", text)
+
+
+@unittest.skipUnless(_has_v0510(), "local SGLang checkout with tag v0.5.10 (or git/patch/flock) not found")
+class OptInRealTree(unittest.TestCase):
+    """Real `git archive v0.5.10 python` -> install_runtime.sh, exactly as a VESSL Job; ~20 s per build."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.td = Path(tempfile.mkdtemp())
+        arch = subprocess.run(["git", "-C", str(SGLANG_GIT), "archive", "v0.5.10", "python"],
+                              capture_output=True, check=True).stdout
+        (cls.td / "pristine").mkdir()
+        subprocess.run(["tar", "-x", "-C", str(cls.td / "pristine")], input=arch, check=True)
+        cls.builds = {fix: cls._install(fix) for fix in (None, "1")}
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.td, True)
+
+    @classmethod
+    def _tree(cls, name):
+        w = cls.td / name
+        (w / "o").mkdir(parents=True)
+        shutil.copytree(cls.td / "pristine" / "python", w / "o" / "python", symlinks=True)
+        return w, w / "o" / "python"
+
+    @classmethod
+    def _install(cls, fix):
+        w, py = cls._tree(f"install_{fix}")
+        kv = dict(SGLANG_ENGINE_DEV=str(py), PDMUX_PROJECT_ROOT=str(REPO), PDMUX_SYNC_LOCK=str(w / "l"))
+        if fix is not None:
+            kv[ENV] = fix
+        r = subprocess.run(["bash", str(INSTALL), str(w / "meta" / "m.sha256")], env=_env(**kv),
+                           capture_output=True, text=True)
+        return types.SimpleNamespace(rc=r.returncode, err=r.stderr, py=py, meta=w / "meta")
+
+    @staticmethod
+    def _digest(manifest):
+        r = subprocess.run(["python3", str(DIGEST_PY), "digest", "--manifest", str(manifest)],
+                           capture_output=True, text=True)
+        return r.stdout.strip() if r.returncode == 0 else f"rc={r.returncode} {r.stderr[-300:]}"
+
+    @staticmethod
+    def _carries(py):
+        return {f: [m for m in OFF_MARKERS if m in (py / f).read_text()] for f in FILES}
+
+    def _sync(self, py, script=SYNC, **kv):
+        return subprocess.run(["bash", str(script), str(py.parent / "s.sha256")],
+                              env=_env(SGLANG_ENGINE_DEV=str(py), PDMUX_SYNC_LOCK=str(py.parent / "l"), **kv),
+                              capture_output=True, text=True)
+
+    def test_default_build_is_the_sealed_off_digest(self):
+        b = self.builds[None]
+        self.assertEqual(b.rc, 0, b.err[-800:])
+        self.assertEqual(self._digest(b.meta / "m.sha256"), ENGINE_DIGEST_OFF)
+        self.assertEqual(self._carries(b.py), {f: [] for f in FILES})
+        self.assertFalse((b.meta / "m.sha256.pd_decode_retract_fix").exists())
+
+    def test_opt_in_build_is_the_gate_digest_and_labelled(self):
+        b = self.builds["1"]
+        self.assertEqual(b.rc, 0, b.err[-800:])
+        self.assertEqual(self._digest(b.meta / "m.sha256"), ENGINE_DIGEST_ON)
+        self.assertTrue(all(self._carries(b.py)[f] for f in FILES))
+        label = (b.meta / "m.sha256.pd_decode_retract_fix").read_text()
+        import hashlib
+        self.assertIn("pd_decode_retract_fix=1\n", label)
+        self.assertIn(f"patch_sha256={hashlib.sha256(PATCH.read_bytes()).hexdigest()}\n", label)
+        sb = hashlib.sha256((b.py / FILES[1]).read_bytes()).hexdigest()
+        self.assertIn(f"schedule_batch_sha256={sb}\n", label)
+
+    def test_explicit_zero_equals_default(self):
+        w, py = self._tree("zero")
+        r = self._sync(py, **{ENV: "0"})
+        self.assertEqual(r.returncode, 0, r.stderr[-800:])
+        self.assertEqual(self._carries(py), {f: [] for f in FILES})
+
+    def test_off_refuses_a_tree_already_carrying_the_patch(self):
+        w, py = self._tree("refuse")
+        shutil.copy(self.builds["1"].py / FILES[1], py / FILES[1])  # only the UNHASHED file carries it
+        r = self._sync(py)
+        self.assertEqual(r.returncode, 5, r.stderr[-800:])
+        self.assertIn("already carries", r.stderr)
+
+    def test_bad_value_is_an_error(self):
+        w, py = self._tree("bad")
+        r = self._sync(py, **{ENV: "yes"})
+        self.assertEqual(r.returncode, 2, r.stderr[-800:])
+        self.assertEqual(self._carries(py), {f: [] for f in FILES})
+
+    def test_mutant_unconditional_apply_is_caught_by_the_default_check(self):
+        # Reverted variant = the 2026-12-02 wiring (patch applied regardless of the variable).  The same
+        # default-path check that passes above must FAIL on it.
+        src = SYNC.read_text(encoding="utf-8")
+        needle = 'pd_retract_fix="${PDMUX_PD_DECODE_RETRACT_FIX:-0}"'
+        self.assertEqual(src.count(needle), 1)
+        root = self.td / "mutant_root"
+        (root / "scripts" / "bootstrap").mkdir(parents=True)
+        os.symlink(ENG / "src", root / "src")
+        mutant = root / "scripts" / "bootstrap" / "sync_engine_tree.sh"
+        mutant.write_text(src.replace(needle, "pd_retract_fix=1"))
+        mutant.chmod(0o755)  # the flock wrapper re-executes the script itself
+        w, py = self._tree("mutant")
+        r = self._sync(py, script=mutant)
+        self.assertEqual(r.returncode, 0, r.stderr[-800:])
+        self.assertNotEqual(self._carries(py), {f: [] for f in FILES})  # the default check would fail
+        w2, py2 = self._tree("mutant_ref")
+        self.assertEqual(self._sync(py2).returncode, 0)
+        self.assertNotEqual(self._digest(py.parent / "s.sha256"), self._digest(py2.parent / "s.sha256"))
 
 
 if __name__ == "__main__":

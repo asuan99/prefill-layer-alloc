@@ -745,4 +745,32 @@ Mamba+KV survive offload -> release -> slot reuse -> re-alloc -> load, a31 0-Mam
 `Scheduler.update_running_batch` order process -> retract); functional cases need `tests/run_pd_retract_tests_with_stub.sh`.
 10/10 source mutants killed with the unmutated control passing.  `tests/test_admission_probe.py` now also extracts the
 module-level helper (its harness execs extracted Scheduler methods; without it 4 tests NameError).
-GPU correctness gate: NOT RUN.
+GPU correctness gate: NOT RUN (2026-12-02); run 2026-12-03, see the opt-in paragraph below.
+
+**Opt-in since 2026-12-03 (user decision 2026-12-03 "게이트 통과 뒤 환경변수 선택 적용"; supersedes "applied by
+`sync_engine_tree.sh`" and the fail-closed bullet above).**  `sync_engine_tree.sh` applies the patch ONLY when
+**`PDMUX_PD_DECODE_RETRACT_FIX=1`**; unset or `0` leaves the three files untouched; any other value exits 2; off on a tree
+that already carries any hunk of it (marker `_pdmux_settle_pd_decode_inflight` or `PD decode retraction` in scheduler.py,
+schedule_batch.py or memory_pool.py) exits 5 instead of reusing it.  `install_runtime.sh` is unchanged (its bytes are sealed
+by `results/stock_baseline/HARNESS_DIGEST.txt`); the variable reaches sync through the inherited environment.
+- Fingerprints, recomputed 2026-12-03 from `git archive v0.5.10 python` (engine_tree preserve status=OK) through
+  `install_runtime.sh`: **unset / `0` -> ENGINE_DIGEST `8d8f67201199bd181f64aae043b6a8ec5c6772799dbf964081584684e9e9c858`**
+  (whole installed tree byte-identical to an install from main `36c827c2`; `engine_digest.py check --sealed 8d8f6720...` rc 0,
+  i.e. the motivation `mo_*_job.sh` / `mo_shortcheck` preflight passes unchanged); **`=1` -> ENGINE_DIGEST
+  `40a4efda8e976a6db17e398d43ecd195b0f3e56013bf5b7b9cf974d2adf5fc80`** (all 30 manifest hashes equal to the gate's
+  `results/preempt/engine_fix_gate_2026-12-03/gate/install/sync_manifest.sha256`; schedule_batch.py sha256 `a8ca96b4...` =
+  the gate's `gate/fingerprint.txt`).
+- Label: with `=1` sync also writes `<manifest>.pd_decode_retract_fix` (`pd_decode_retract_fix=1`, patch sha256,
+  schedule_batch.py sha256 -- the one touched file no manifest entry hashes); without it the file is removed, so a default
+  build leaves exactly the pre-opt-in files.  ENGINE_DIGEST stays the binding fingerprint.
+- GPU gate 2026-12-03 (`results/preempt/engine_fix_gate_2026-12-03/NOTE.txt`, Workspace probe, tree 40a4efda): G1-G3 met
+  (decode-server cells A1 overlap ON and A1n overlap OFF: no exception, 8/8 x 64 tokens, the retracted request identical to
+  A0 over 64 tokens; n = 1 retracted request per cell); G4 (unified B1 vs B0) not decided -- retracted 1/4 differ vs baseline
+  1/16.  That the unified path is untouched rests on the CPU tests (mode gate, `test_update_running_batch_settles_before_retract`
+  NULL case); the GPU did not establish it.
+- Scope: disaggregated (`--disaggregation-mode decode`) servers only.  Any result produced with `=1` must state the patched
+  engine (ENGINE_DIGEST 40a4efda) -- it is not stock SGLang v0.5.10.
+- Tests: `tests/test_pd_decode_retract_patch.py` `OptInStatic` (apply line only in the `1)` arm, install_runtime.sh free of
+  the variable) and `OptInRealTree` (needs the local SGLang checkout with tag v0.5.10; both known-answer digests, `0` =
+  unset, refusal rc 5, bad value rc 2, and the reverted variant [unconditional apply] fails the default-path check).
+  `run_pd_retract_tests_with_stub.sh` installs with `=1` (the functional cases need the patched tree).

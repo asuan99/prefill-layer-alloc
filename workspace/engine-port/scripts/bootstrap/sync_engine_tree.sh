@@ -194,11 +194,38 @@ fi
 # hunk is context here) and after the holb/chunk/admission/decode scheduler hooks.  scheduler.py
 # edit is same-line + EOF append, so no line_citations.json scheduler.py range moves.
 # Idempotent: grep guard.  See the patch header.
+# OPT-IN (2026-12-03, user decision "게이트 통과 뒤 환경변수 선택 적용"): applied ONLY when
+# PDMUX_PD_DECODE_RETRACT_FIX=1.  Unset/0 = the pre-patch tree, ENGINE_DIGEST 8d8f6720... (every
+# Job sealed on it keeps passing preflight); =1 = ENGINE_DIGEST 40a4efda... (the bytes the GPU
+# gate results/preempt/engine_fix_gate_2026-12-03 ran).  Any other value is an error.  A tree that
+# already carries the patch while the variable is off is REFUSED (rc 5), never silently reused,
+# so a Workspace tree patched by an earlier opt-in run cannot pass as the default build.
+pd_retract_fix="${PDMUX_PD_DECODE_RETRACT_FIX:-0}"
 pd_retract_patch="${track_root}/src/patches/pd_decode_retract_hybrid_state.patch"
-if ! grep -q "_pdmux_settle_pd_decode_inflight" \
-  "${runtime_python}/sglang/srt/managers/scheduler.py"; then
-  patch --forward --batch -p1 -d "${runtime_python}" < "${pd_retract_patch}"
-fi
+case "${pd_retract_fix}" in
+  1)
+    if ! grep -q "_pdmux_settle_pd_decode_inflight" \
+      "${runtime_python}/sglang/srt/managers/scheduler.py"; then
+      patch --forward --batch -p1 -d "${runtime_python}" < "${pd_retract_patch}"
+    fi
+    ;;
+  0)
+    # All three touched files: schedule_batch.py is not a manifest entry, so a stray copy of its
+    # hunk would not move ENGINE_DIGEST and has to be caught here.
+    if grep -q -e "_pdmux_settle_pd_decode_inflight" -e "PD decode retraction" \
+      "${runtime_python}/sglang/srt/managers/scheduler.py" \
+      "${runtime_python}/sglang/srt/managers/schedule_batch.py" \
+      "${runtime_python}/sglang/srt/mem_cache/memory_pool.py"; then
+      echo "ERROR: PDMUX_PD_DECODE_RETRACT_FIX is off but ${runtime_python} already carries" \
+        "pd_decode_retract_hybrid_state.patch; rebuild from a pristine tree or set it to 1" >&2
+      exit 5
+    fi
+    ;;
+  *)
+    echo "ERROR: PDMUX_PD_DECODE_RETRACT_FIX must be 0, 1 or unset (got '${pd_retract_fix}')" >&2
+    exit 2
+    ;;
+esac
 
 mkdir -p "$(dirname "${manifest_path}")"
 # MANIFEST (2026-09-13: 17 -> 24 -> 25 entries; 2026-10-12: -> 27; 2026-10-20: -> 29 -> 30).  Two kinds of line:
@@ -283,6 +310,22 @@ sha256sum \
   > "${manifest_tmp}"
 mv -f "${manifest_tmp}" "${manifest_path}"
 trap - EXIT
+
+# Label of the opt-in PD decode retraction fix (2026-12-03): a sidecar next to the manifest, written
+# ONLY when PDMUX_PD_DECODE_RETRACT_FIX=1 and removed otherwise, so a default build leaves exactly the
+# pre-opt-in files (install_runtime.sh is untouched: its bytes are sealed by stock_baseline's
+# HARNESS_DIGEST).  ENGINE_DIGEST (8d8f6720... off / 40a4efda... on) stays the binding fingerprint;
+# the sidecar also covers schedule_batch.py, which no manifest entry hashes.
+pd_retract_label="${manifest_path}.pd_decode_retract_fix"
+if [[ "${pd_retract_fix}" == 1 ]]; then
+  {
+    echo "pd_decode_retract_fix=1"
+    echo "patch_sha256=$(sha256sum "${pd_retract_patch}" | cut -d' ' -f1)"
+    echo "schedule_batch_sha256=$(sha256sum "${runtime_python}/sglang/srt/managers/schedule_batch.py" | cut -d' ' -f1)"
+  } > "${pd_retract_label}"
+else
+  rm -f "${pd_retract_label}"
+fi
 
 echo "Synced PD-mux runtime: ${runtime_python}"
 echo "Hash manifest: ${manifest_path}"

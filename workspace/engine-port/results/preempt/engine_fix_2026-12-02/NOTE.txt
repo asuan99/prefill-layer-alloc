@@ -1,6 +1,8 @@
 PD decode-server retraction fix for hybrid Mamba models (2026-12-02, engine-porter, CPU only, GPU 0, not audited).
 User approval 2026-12-02 "진행": (1) upstream check, (2) fix.  No GPU run in this work (local GPU and VESSL both out of scope).
 NOT a performance or correctness claim: the GPU correctness gate (sec 5) has NOT been run.
+[2026-12-03 update: the gate ran (results/preempt/engine_fix_gate_2026-12-03/NOTE.txt) and the patch is now OPT-IN via
+ PDMUX_PD_DECODE_RETRACT_FIX=1 -- sec 6.  Where secs 2-3 say "applied by sync" / "fail-closed", sec 6 supersedes them.]
 
 1. Upstream check (github.com/sgl-project/sglang, GitHub API + PR diffs, read 2026-12-02)
    v0.5.10 = 2026-04-06.  Releases since: v0.5.10.post1 ... v0.5.23 (2026-11-02).
@@ -101,3 +103,44 @@ NOT a performance or correctness claim: the GPU correctness gate (sec 5) has NOT
    wrong state would diverge within a few tokens; (G4) B1 retracted requests vs B0 as in the probe (0/4 then).  Fail of G3
    in A1 with pass in A1n points at the overlap settle.  Only after G1-G4 may anything say the decode-server retraction
    "works"; no frequency or cost claim follows from it.
+
+6. Opt-in wiring (2026-12-03, engine-porter, CPU only; user decision 2026-12-03 "게이트 통과 뒤 환경변수 선택 적용")
+   Variable: PDMUX_PD_DECODE_RETRACT_FIX (read by scripts/bootstrap/sync_engine_tree.sh only; install_runtime.sh passes it
+   through the environment and is byte-unchanged, sha256 9e2e1977..., sealed by stock_baseline HARNESS_DIGEST).
+     unset / 0  patch NOT applied.  If scheduler.py, schedule_batch.py or memory_pool.py already carries any hunk of it,
+                sync exits 5 (a Workspace tree patched by an earlier opt-in run cannot pass as the default build).
+     1          patch applied (grep guard as before); sync writes <manifest>.pd_decode_retract_fix
+                (pd_decode_retract_fix=1, patch_sha256 4cff7f6a..., schedule_batch_sha256 a8ca96b4...).  Default builds
+                remove that file, so they leave exactly the pre-opt-in set of files.
+     other      exit 2.
+   Fingerprints, recomputed 2026-12-03 from `git archive v0.5.10 python` (local sglang checkout, preserve status=OK) through
+   install_runtime.sh, as a Job does:
+     unset, 0   ENGINE_DIGEST 8d8f67201199bd181f64aae043b6a8ec5c6772799dbf964081584684e9e9c858.  Whole installed tree
+                byte-identical to an install from main 36c827c2 (diff -r), same manifest hashes, same install.txt (paths
+                aside).  engine_digest.py check --sealed 8d8f6720... rc 0, so the motivation mo_*_job.sh / mo_shortcheck
+                preflight passes unchanged (the PRESERVE_STATUS check also OK).
+     1          ENGINE_DIGEST 40a4efda8e976a6db17e398d43ecd195b0f3e56013bf5b7b9cf974d2adf5fc80.  All 30 manifest hashes equal
+                the gate's gate/install/sync_manifest.sha256; scheduler.py bf76093c, schedule_batch.py a8ca96b4,
+                memory_pool.py 6eca4e4a = the gate's gate/fingerprint.txt.  So the opt-in build is the bytes the gate ran.
+   Gate summary (results/preempt/engine_fix_gate_2026-12-03/NOTE.txt; Workspace probe, not a measurement, no label):
+     G1-G3 met on the decode server (A1 overlap ON, A1n overlap OFF, A2 a31 dummy): no exception, 8/8 x 64 tokens, the
+     retracted request identical to A0 over 64 tokens -- n = 1 retracted request per cell.
+     G4 not decided: unified B1 retracted requests differ from B0 in 1 of 4 vs baseline B0 pass1-vs-pass2 1 of 16.  That the
+     unified (non-disaggregated) retraction path is untouched rests on the CPU tests (mode gate; NULL case of
+     test_update_running_batch_settles_before_retract); the GPU run did not establish it.  The opt-in keeps unified Jobs on
+     8d8f6720 unless someone sets the variable.
+   Scope: --disaggregation-mode decode servers.  Any result produced with the variable set must disclose the patched engine
+   (ENGINE_DIGEST 40a4efda; not stock SGLang v0.5.10).  No frequency, cost or throughput statement follows from the gate.
+   Tests (tests/test_pd_decode_retract_patch.py, 14 -> 22): OptInStatic (apply line only in the `1)` arm; install_runtime.sh
+   does not mention the variable) and OptInRealTree (skipped without a local SGLang checkout tagged v0.5.10: both known-answer
+   digests through install_runtime.sh, explicit 0 = unset, refusal rc 5 when only the unhashed schedule_batch.py carries the
+   patch, bad value rc 2, and the reverted variant -- the 2026-12-02 unconditional apply -- produces a patched tree from the
+   default path).  Reverted-wiring check outside the suite: with sync_engine_tree.sh swapped back to the 2026-12-02 bytes,
+   7 of the 8 OptIn cases fail.  run_pd_retract_tests_with_stub.sh now installs with =1: 22 tests OK (from a pristine copy
+   and from the local dev tree).  test_admission_probe.py: 22 OK (skipped 4, environmental) on both the default and the
+   opt-in tree.
+   Remaining risks: schedule_batch.py still not a manifest entry (label file + rc 5 refusal cover it, the digest does not);
+   engine_tree.py plan_boot treats an unknown PDMUX_* as an engine knob, so a pristine-tree boot with the variable still set
+   in the server env fails fast unless declared with --allow-env (conservative; engine_tree.py is sealed by stock_baseline,
+   left unchanged).  On a patched boot the same tool's stamp records every PDMUX_* in the env, so the variable also shows
+   there when it is still set at boot time.
