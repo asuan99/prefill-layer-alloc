@@ -249,6 +249,7 @@ class DigestTest(unittest.TestCase):
             eng, vol = job_layout(Path(t))
             d = eng / "results" / "preempt"
             env = {"PDMUX_PREEMPT_SEALED": "1", "PDMUX_PREEMPT_STAGES": "retract", "PDMUX_PREEMPT_CONFIGS": "n_on", "PDMUX_DATA": str(Path(t) / "data")}
+            (d / "HARNESS_DIGEST.txt").unlink(missing_ok=True)                           # the copied layout may carry the real seal (sealed 2026-12-03)
             r = run_job(d / "pf_job.sh", env, cwd=t)
             self.assertEqual(r.returncode, 13)                                           # no digest file yet
             self.assertEqual(self.run_digest(d, "make", "--out", str(d / "HARNESS_DIGEST.txt")).returncode, 0)
