@@ -132,19 +132,32 @@ class SeriesTest(unittest.TestCase):
         self.assertIsNone(PA.ttft_s({"t_first_ns": None, "t_send_ns": 1}))
 
 
-def summary(config="n_on", frac=0.6, seed=1, boot="b0", retracted=0, sent=1000, rec_tok=0, in_tok=100000, metrics=True, done=1000, p95=0.5, rate=1.0):
+def ramp_queue(seed=1, slope=0.05, n=300):
+    import random
+    rng = random.Random(seed)
+    return [[i * 2.0, 3.0 + slope * i * 2.0 + rng.gauss(0, 1.0)] for i in range(n)]
+
+
+def summary(config="n_on", frac=0.6, seed=1, boot="b0", retracted=0, sent=1000, rec_tok=0, in_tok=100000, metrics=True, done=1000, p95=0.5, rate=1.0, retracted_hi=None, flush_ok=True,
+            mismatch=False, queue=None, log_p95=None):
     return {"config": config, "frac": frac, "seed": seed, "boot_id": boot, "cell_id": f"f{frac}_s{seed}", "retracted_reqs": retracted, "n_sent": sent, "n_requests": sent,
+            "retracted_reqs_hi": retracted if retracted_hi is None else retracted_hi, "flush_ok": flush_ok, "retract_log_crosscheck": {"mismatch": mismatch},
             "recomputed_tokens": rec_tok if metrics else None, "input_tokens": in_tok, "metrics_available": metrics, "n_done": done, "rate": rate,
-            "admission_wait_s": {"p95": p95}, "trace_hash": f"h{frac}{seed}"}
+            "admission_wait_s": {"p95": log_p95}, "client_wait_s": {"p95": p95}, "trace_hash": f"h{frac}{seed}", "queue_series": queue, "cell_s": 600.0}
 
 
 def four_runs(config="n_on", frac=0.6, **kw):
     return [summary(config, frac, s, b, **kw) for b in ("b0", "b1") for s in (1, 2)]
 
 
+def sat_cell(saturated=True):
+    """four runs of the 1.2 lambda_sat cell: ramping (saturated) or flat waiting-count series"""
+    return [summary("n_on", 1.2, s, b, queue=ramp_queue(i + 1, 0.05 if saturated else 0.0)) for i, (b, s) in enumerate((b, s) for b in ("b0", "b1") for s in (1, 2))]
+
+
 class PoolAndLabelTest(unittest.TestCase):
-    def label(self, c06, c09):
-        pooled = PA.pool(c06 + c09)
+    def label(self, c06, c09, sat=True):
+        pooled = PA.pool(c06 + c09 + (sat_cell(True) if sat is True else sat_cell(False) if sat is False else []))
         return PA.judged_label(pooled)
 
     def test_fold_end_to_end(self):
@@ -168,7 +181,7 @@ class PoolAndLabelTest(unittest.TestCase):
         runs = four_runs(frac=0.6)
         runs[0]["metrics_available"] = False
         runs[0]["recomputed_tokens"] = None
-        pooled = PA.pool(runs + four_runs(frac=0.9))
+        pooled = PA.pool(runs + four_runs(frac=0.9) + sat_cell())
         self.assertEqual(pooled[("n_on", 0.6)]["n_runs"], 3)
         self.assertEqual(pooled[("n_on", 0.6)]["n_invalid"], 1)
         self.assertEqual(PA.judged_label(pooled)["label"], "판정 불가")
@@ -180,10 +193,32 @@ class PoolAndLabelTest(unittest.TestCase):
         self.assertTrue(r["surge"]["surge"])
 
     def test_other_configs_are_descriptive_and_never_labelled(self):
-        s = four_runs(frac=0.6) + four_runs(frac=0.9) + four_runs("n_off", 0.6, retracted=900) + four_runs("a31_on", 0.9, retracted=900)
+        s = four_runs(frac=0.6) + four_runs(frac=0.9) + sat_cell() + four_runs("n_off", 0.6, retracted=900) + four_runs("a31_on", 0.9, retracted=900)
         r = PA.judged_label(PA.pool(s))
         self.assertEqual(r["label"], "접음")
         self.assertIn("unlabeled", r["scope"])
+
+    # ---- audit r1 M3: the pooled 1.2 lambda_sat cell must be saturated by the registered rule ----
+    def test_unsaturated_or_absent_1_2_cell_withholds_the_label(self):
+        for sat in (False, None):
+            r = self.label(four_runs(frac=0.6), four_runs(frac=0.9), sat=sat)
+            self.assertEqual(r["label"], R.UNLOCATED)
+            self.assertEqual(r["label_if_located"], "접음")
+        self.assertEqual(self.label(four_runs(frac=0.6), four_runs(frac=0.9), sat=False)["sat12"]["status"], "OK")
+        self.assertEqual(self.label(four_runs(frac=0.6), four_runs(frac=0.9), sat=None)["sat12"]["status"], "ABSENT")
+
+    def test_saturated_1_2_cell_in_one_run_only_is_judged_on_the_pool(self):
+        runs = sat_cell(False)
+        runs[0]["queue_series"] = ramp_queue(7, 0.5)                       # one steeply ramping run among flat ones
+        r = PA.judged_label(PA.pool(four_runs(frac=0.6) + four_runs(frac=0.9) + runs))
+        self.assertEqual(r["sat12"], PA.sat12_of(PA.pool(runs)))                   # ONE verdict for the cell, from the pooled valid runs
+        self.assertEqual(r["sat12"]["n_runs"], 4)
+
+    def test_invalid_1_2_runs_do_not_feed_the_pooled_series(self):
+        runs = sat_cell(True)
+        for r in runs:
+            r["flush_ok"] = False
+        self.assertEqual(PA.judged_label(PA.pool(four_runs(frac=0.6) + four_runs(frac=0.9) + runs))["label"], R.UNLOCATED)
 
     def test_valid_run_rules(self):
         self.assertTrue(PA.valid_run(summary())[0])
@@ -191,6 +226,20 @@ class PoolAndLabelTest(unittest.TestCase):
         c = summary()
         c["n_sent"] = 10
         self.assertFalse(PA.valid_run(c)[0])
+
+    # ---- audit r1 B1 / M4: validity conditions that the label depends on ----
+    def test_failed_flush_makes_the_run_invalid(self):
+        ok, why = PA.valid_run(summary(flush_ok=False))
+        self.assertFalse(ok)
+        self.assertTrue(any("flush" in w for w in why))
+        runs = four_runs(frac=0.6)
+        runs[0]["flush_ok"] = False
+        self.assertEqual(PA.pool(runs)[("n_on", 0.6)]["n_runs"], 3)
+
+    def test_counter_log_disagreement_makes_the_run_invalid(self):
+        ok, why = PA.valid_run(summary(mismatch=True))
+        self.assertFalse(ok)
+        self.assertTrue(any("disagree" in w for w in why))
 
     def test_trace_hash_consistency_across_configs(self):
         a = [summary("n_on", 0.6, 1), summary("n_off", 0.6, 1)]
@@ -242,8 +291,9 @@ class CellSummaryTest(unittest.TestCase):
     def meta(self, **kw):
         m = {"cell_id": "c", "boot_id": "b", "config": "n_on", "seed": 1, "frac": 0.6, "rate": 1.0, "cell_s": 10.0, "drain_s": 5.0, "trace_hash": "h", "n_requests": 3,
              "excluded": {"n": 0, "of": 3, "share": 0.0}, "realized_rate": 0.3, "aborted_at_drain": 0, "t_load_start_wall": WR["wall_s"], "wall_ref": WR,
-             "metrics0": {"metrics": {LP.METRIC_RETRACTED_REQS: 1.0, LP.METRIC_RETRACTED_IN: 100.0, LP.METRIC_RETRACTED_OUT: 50.0}},
-             "metrics1": {"metrics": {LP.METRIC_RETRACTED_REQS: 3.0, LP.METRIC_RETRACTED_IN: 1100.0, LP.METRIC_RETRACTED_OUT: 350.0}}, "smi0": {}, "smi1": {}}
+             "metrics0": {"metrics": {LP.METRIC_RUNNING: 0.0, LP.METRIC_RETRACTED_REQS: 1.0, LP.METRIC_RETRACTED_IN: 100.0, LP.METRIC_RETRACTED_OUT: 50.0}, "wall_s": WR["wall_s"] - 1.0},
+             "metrics1": {"metrics": {LP.METRIC_RUNNING: 0.0, LP.METRIC_RETRACTED_REQS: 3.0, LP.METRIC_RETRACTED_IN: 1100.0, LP.METRIC_RETRACTED_OUT: 350.0}, "wall_s": WR["wall_s"] + 14.0},
+             "flush": {"ok": True, "status": 200, "tries": 1}, "smi0": {}, "smi1": {}}
         m.update(kw)
         return m
 
@@ -263,6 +313,8 @@ class CellSummaryTest(unittest.TestCase):
         self.assertEqual(s["queue"]["max"], 2)
         self.assertEqual(s["admission_wait_s"]["p50"], 2.0)
         self.assertEqual(s["admission_wait_s"]["n_matched"], 1)
+        self.assertEqual(s["admission_wait_s"]["n_unlogged"], 2)                                         # M5: requests without a "Req Time Stats" line are disclosed
+        self.assertEqual((s["retracted_reqs_hi"], s["flush_ok"]), (2, True))
 
     def test_aborted_requests_are_not_done_but_counted_in_the_denominator(self):
         recs = [rec("a", 0.0, steady(10)), rec("b", 0.1, steady(5))]
@@ -270,6 +322,129 @@ class CellSummaryTest(unittest.TestCase):
         recs[1]["finish"] = "abort"
         s = PA.cell_summary(self.meta(n_requests=2, aborted_at_drain=1), recs, "")
         self.assertEqual((s["n_sent"], s["n_done"], s["n_aborted_at_drain"]), (2, 1, 1))
+
+
+LIVE = {LP.METRIC_RUNNING: 0.0, LP.METRIC_PROMPT_TOKENS: 0.0}
+
+
+def lazy_meta(base, delta_req=0, flush_ok=True, **kw):
+    """meta of a cell whose retraction counters are born between the two scrapes (delta_req > 0) or never exist (0)."""
+    m1 = dict(LIVE)
+    if delta_req:
+        m1.update({LP.METRIC_RETRACTED_REQS: float(delta_req), LP.METRIC_RETRACTED_IN: 100.0 * delta_req, LP.METRIC_RETRACTED_OUT: 10.0 * delta_req})
+    base.update({"metrics0": {"metrics": dict(LIVE), "wall_s": WR["wall_s"] - 1.0}, "metrics1": {"metrics": m1, "wall_s": WR["wall_s"] + 14.0},
+                 "flush": {"ok": flush_ok, "status": 200 if flush_ok else 400, "tries": 1}})
+    base.update(kw)
+    return base
+
+
+class LazyCounterTest(unittest.TestCase):
+    """Audit r1 B1 / M1 / M4 / M5 through cell_summary + valid_run + pool + judged_label."""
+    mk = CellSummaryTest.meta
+
+    def cs(self, delta_req=0, log_n=0, frac=0.6, seed=1, boot="b0", n=50, flush_ok=True, recs=None):
+        meta = lazy_meta(self.mk(cell_id=f"f{frac}_s{seed}", boot_id=boot, frac=frac, seed=seed, n_requests=n), delta_req, flush_ok)
+        recs = recs or [rec(f"r{i}", 0.01 * i, steady(5)) for i in range(n)]
+        for r in recs:
+            r["rid"] = f"{boot}.c." + r["request_id"]
+        log = "".join(f"[{SY_stamp(WR['wall_s'] + 2 + k)}] KV cache pool is full. Retract requests. #retracted_reqs: 1, #new_token_ratio: 0.1 -> 0.2\n" for k in range(log_n))
+        return PA.cell_summary(meta, recs, log)
+
+    def test_counters_absent_everywhere_is_zero_retractions_and_a_valid_run(self):
+        c = self.cs(0, 0)
+        self.assertTrue(c["metrics_available"])
+        self.assertFalse(c["retract_counter_present"])
+        self.assertEqual((c["retracted_reqs"], c["retracted_reqs_hi"], c["recomputed_tokens"]), (0, 0, 0.0))
+        self.assertEqual(PA.valid_run(c), (True, []))
+
+    def test_counter_absent_but_log_has_retraction_lines_is_invalid(self):
+        c = self.cs(0, 2)
+        self.assertTrue(c["retract_log_crosscheck"]["mismatch"])
+        ok, why = PA.valid_run(c)
+        self.assertFalse(ok)
+        self.assertTrue(any("disagree" in w for w in why))
+
+    def test_counter_nonzero_but_no_log_line_is_invalid_and_both_nonzero_is_valid(self):
+        self.assertFalse(PA.valid_run(self.cs(3, 0))[0])
+        self.assertTrue(PA.valid_run(self.cs(3, 1))[0])
+
+    def test_dead_scrape_is_invalid(self):
+        meta = lazy_meta(self.mk(n_requests=3), 0)
+        meta["metrics1"] = {"metrics": {}, "error": "URLError", "wall_s": WR["wall_s"] + 14.0}
+        recs = [rec(f"r{i}", 0.1 * i, steady(5)) for i in range(3)]
+        for r in recs:
+            r["rid"] = "b.c." + r["request_id"]
+        c = PA.cell_summary(meta, recs, "")
+        self.assertFalse(c["metrics_available"])
+        self.assertFalse(PA.valid_run(c)[0])
+
+    def test_failed_flush_is_invalid(self):
+        c = self.cs(0, 0, flush_ok=False)
+        self.assertFalse(c["flush_ok"])
+        self.assertFalse(PA.valid_run(c)[0])
+
+    # ---- M1: a request retracted and then aborted before re-admission carries no total_retractions ----
+    def test_unseen_retraction_events_raise_the_upper_bound_only(self):
+        recs = [rec(f"r{i}", 0.01 * i, steady(5)) for i in range(50)]
+        recs[3]["total_retractions"] = None                                    # the abort-path final chunk has no counter
+        recs[3]["finish"] = "abort"
+        c = self.cs(3, 1, recs=recs)
+        self.assertEqual((c["retracted_reqs"], c["retractions_total"], c["retracted_reqs_hi"]), (0, 0, 3))
+        self.assertEqual(c["n_unobserved_retr"], 1)
+
+    def test_bounds_that_straddle_a_boundary_withhold_the_label_end_to_end(self):
+        def runs(frac, unseen):
+            return [self.cs(unseen, 1 if unseen else 0, frac, s, b) for b in ("b0", "b1") for s in (1, 2)]
+        pooled = PA.pool(runs(0.6, 3) + runs(0.9, 0) + sat_cell(True))
+        e = pooled[("n_on", 0.6)]
+        self.assertEqual((e["retracted"], e["retracted_hi"], e["requests"]), (0, 12, 200))
+        lab = PA.judged_label(pooled)
+        self.assertEqual(lab["label"], R.UNOBSERVED)
+        self.assertEqual((lab["label_lower"], lab["label_upper"]), ("접음", "유지"))
+        # without the unseen events the same cells fold
+        self.assertEqual(PA.judged_label(PA.pool(runs(0.6, 0) + runs(0.9, 0) + sat_cell(True)))["label"], "접음")
+
+    def test_denominator_is_requests_sent_including_aborted_ones(self):
+        recs = [rec(f"r{i}", 0.01 * i, steady(5)) for i in range(50)]
+        for r in recs[:5]:
+            r["aborted_at_drain"] = True
+            r["finish"] = "abort"
+        c = self.cs(0, 0, recs=recs)
+        self.assertEqual((c["n_sent"], c["n_done"]), (50, 45))
+        self.assertEqual(PA.pool([c] * 1)[("n_on", 0.6)]["requests"], 50)
+
+    # ---- M5 ----
+    def test_negative_queue_duration_is_marked_not_dropped_and_unlogged_is_disclosed(self):
+        meta = lazy_meta(self.mk(n_requests=3), 0)
+        recs = [rec(f"r{i}", 0.1 * i, steady(5)) for i in range(3)]
+        for r in recs:
+            r["rid"] = "b.c." + r["request_id"]
+        log = (f"[{SY_stamp(WR['wall_s'] + 1)}] Req Time Stats(rid=b.c.r0, input len=1, output len=5, type=unified): queue_duration=3000.00ms, forward_duration=1.0ms, start_time=1.0\n"
+               f"[{SY_stamp(WR['wall_s'] + 1)}] Req Time Stats(rid=b.c.r1, input len=1, output len=5, type=unified): queue_duration=-800.00ms, forward_duration=1.0ms, start_time=1.0\n")
+        c = PA.cell_summary(meta, recs, log)
+        w = c["admission_wait_s"]
+        self.assertEqual((w["n_matched"], w["n_retracted_marked"], w["n_unlogged"]), (1, 1, 1))
+        self.assertEqual(w["p50"], 3.0)
+
+    def test_client_wait_keeps_requests_without_a_first_token(self):
+        meta = lazy_meta(self.mk(n_requests=3), 0)
+        recs = [rec(f"r{i}", 0.1 * i, steady(5)) for i in range(3)]
+        recs[2].update(t_first_ns=None, chunks_ms=[], n_tokens=0, aborted_at_drain=True, t_end_ns=recs[2]["t_send_ns"] + int(20e9))
+        for r in recs:
+            r["rid"] = "b.c." + r["request_id"]
+        c = PA.cell_summary(meta, recs, "")
+        cw = c["client_wait_s"]
+        self.assertEqual((cw["n"], cw["n_censored"]), (3, 1))
+        self.assertGreater(cw["p95"], 15.0)                                          # the 20 s censored request dominates p95: nothing missing
+        self.assertEqual(c["ttft_s"]["n"], 2)                                        # the TTFT percentiles alone would have dropped it
+
+
+class IdleGapTest(unittest.TestCase):
+    def test_gap_ratio_between_the_two_jobs(self):
+        g = PA.idle_ttft_gap({"provenance": {"idle_ttft_s": {"1024": 0.10, "4096": 0.40}}}, [{1024: 0.12, 4096: 0.44}, {1024: 0.14}])
+        self.assertAlmostEqual(g["1024"]["ratio_job3_over_job2"], 0.13 / 0.10)
+        self.assertAlmostEqual(g["4096"]["ratio_job3_over_job2"], 1.1)
+        self.assertEqual(g["1024"]["n_job3_boots"], 2)
 
 
 def SY_stamp(t):

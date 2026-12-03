@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runner of the preemption-frequency + retraction-cost Job (PREREG_PREEMPT_FREQ rev0.2 DRAFT, NOT SEALED; pf_job.sh gates it).
+"""Runner of the preemption-frequency + retraction-cost Job (PREREG_PREEMPT_FREQ rev1 DRAFT, audit r1 applied 2026-12-03, NOT SEALED; pf_job.sh gates it).
 
   pf_runner.py plan   [--stages S,..] [--configs C,..]
   pf_runner.py run    --out RAW --py PYTHON --variant-dir DIR --cache-root DIR --trace FILE [--stages ..] [--configs ..] [--lambda-sat X] [--no-engine-tree]
@@ -211,14 +211,16 @@ def boot_facts(text: str) -> dict:
 
 
 def check_facts(boot: dict, f: dict) -> list:
-    """Boot validity (deterministic problems -> BOOT_INVALID).  A fact the log does not show is recorded as unknown and does not fail the boot, except the three that
-    the registered conditions need."""
+    """Boot validity (deterministic problems -> BOOT_INVALID).  A fact the log does not show is recorded as unknown and does not fail the boot, except the ones that
+    the registered conditions need (ready, pool size, context_len, decode cuda graph; radix flag when the dump shows it)."""
     bad = []
     if not f.get("ready"):
         bad.append("ready line missing")
     if f.get("max_total_num_tokens") is None:
         bad.append("max_total_num_tokens not in the boot log (pool size unknown)")
-    if f.get("context_len") is not None and f["context_len"] != S.CONTEXT_LEN:
+    if f.get("context_len") is None:
+        bad.append("context_len not in the boot log (audit r1 m6: the registered 131,072 / zero-exclusion claim is unverified)")
+    elif f["context_len"] != S.CONTEXT_LEN:
         bad.append(f"context_len {f['context_len']} != registered {S.CONTEXT_LEN} (the exclusion share would be wrong)")
     if not f.get("cuda_graph_captured"):
         bad.append("decode cuda graph was not captured (operating point is cudagraph ON)")
@@ -243,11 +245,23 @@ def scrape(ctx) -> dict:
 
 
 def flush_cache(ctx) -> dict:
-    try:
-        st, body = ctx.client.post_path(S.PORT, "/flush_cache", {})
-        return {"status": st, "ok": st == 200}
-    except Exception as e:  # noqa: BLE001
-        return {"status": None, "ok": False, "error": f"{type(e).__name__}: {str(e)[:160]}"}
+    """POST /flush_cache, retried: SGLang answers 400 while any request is pending or the scheduler is not idle (http_server.py:720-733, scheduler.py:3089), e.g. right after
+    a drain abort.  Up to S.FLUSH_TRIES calls, S.FLUSH_WAIT_S apart, each with an S.FLUSH_TIMEOUT_S HTTP timeout; `ok` = the last call answered 200 (audit r1 M4: a failed flush
+    makes the cell / pass INVALID in the analysis, never silently valid)."""
+    res = {"status": None, "ok": False, "tries": 0}
+    for k in range(S.FLUSH_TRIES):
+        res["tries"] = k + 1
+        try:
+            st, _ = ctx.client.post_path(S.PORT, "/flush_cache", {}, timeout=S.FLUSH_TIMEOUT_S)
+            res.update(status=st, ok=(st == 200))
+            res.pop("error", None)
+        except Exception as e:  # noqa: BLE001
+            res.update(status=None, ok=False, error=f"{type(e).__name__}: {str(e)[:160]}")
+        if res["ok"]:
+            break
+        if k + 1 < S.FLUSH_TRIES:
+            ctx.sleep(S.FLUSH_WAIT_S)
+    return res
 
 
 # ------------------------------------------------------------------ requests --------------------------------------------------------
@@ -402,7 +416,7 @@ def ladder_step(ctx, boot, bdir: Path, trace, store_cache, servers, out: Path, c
         alive = all(s.alive() for s in servers)
         if not alive or sat["saturated"] or sat["status"] == "NO_DATA":
             break
-    res = {**R.first_saturated(rungs), "rungs": rungs, "grid": S.ladder_rates(), "rule": "second-half waiting-count slope, moving-block bootstrap 95 % lower bound > 0"}
+    res = {**R.first_saturated(rungs), "job_name": ctx.base_env.get("PDMUX_JOB_NAME"), "boot_id": boot["boot_id"], "rungs": rungs, "grid": S.ladder_rates(), "rule": "second-half waiting-count slope, moving-block bootstrap 95 % lower bound > 0"}
     dump(res, out / "LADDER_RESULT.json")
     dump(res, bdir / "ladder.json")
     return res
@@ -542,8 +556,10 @@ def run_boot(ctx, boot, out: Path, job: dict) -> dict:
 
 
 # ------------------------------------------------------------------ job ---------------------------------------------------------------
-def followup_boots(plan_boots, results: dict, out: Path) -> list:
-    """INTERVAL 128 boots for (radix, length) pairs whose INTERVAL-64 forced boots had overlapping re-admission windows (PREREG sec 7, 'if short -> 128')."""
+def followup_boots(plan_boots, results: dict, out: Path, deferred: dict | None = None) -> list:
+    """INTERVAL 128 boots for (radix, length) pairs whose INTERVAL-64 forced boots had overlapping re-admission windows (PREREG sec 7, 'if short -> 128').
+    Audit r1 M6 (main-session decision 2026-12-03): only the lengths S.FOLLOWUP_LENGTHS run inside the Job (the Job 1 cap counts exactly those); a tripped length outside them
+    is NOT run and is recorded in `deferred` {radix: [L, ..]} ("follow-up needed", separate-Job candidate)."""
     extra = []
     for cfg, radix in (("n_on", "on"), ("n_off", "off")):
         forced = [b for b in plan_boots if b["stage"] == "retract" and b["config"] == cfg and b["retract_interval"] == S.RT_INTERVALS[0]]
@@ -553,15 +569,22 @@ def followup_boots(plan_boots, results: dict, out: Path) -> list:
         lens = PA.rt_followup_lengths(dirs)
         if not lens:
             continue
+        run_l = [L for L in lens if L in S.FOLLOWUP_LENGTHS]
+        if deferred is not None and [L for L in lens if L not in S.FOLLOWUP_LENGTHS]:
+            deferred[radix] = sorted(L for L in lens if L not in S.FOLLOWUP_LENGTHS)
+        if not run_l:
+            continue
         for i in range(S.RT_BOOTS_PER_RADIX):
             extra.append({"boot_id": f"PF_rt_{radix}_i{S.RT_INTERVALS[1]}_{i}", "stage": "retract", "config": cfg, "idx": 10 + i, "pos": -1, "model": "nano",
-                          "radix": radix == "on", "retract_interval": S.RT_INTERVALS[1], "role": "followup", "lengths": sorted(lens),
-                          "program": [{"kind": "warm"}] + [{"kind": "rt_len", "L": L, "interval": S.RT_INTERVALS[1]} for L in sorted(lens)]})
+                          "radix": radix == "on", "retract_interval": S.RT_INTERVALS[1], "role": "followup", "lengths": sorted(run_l),
+                          "program": [{"kind": "warm"}] + [{"kind": "rt_len", "L": L, "interval": S.RT_INTERVALS[1]} for L in sorted(run_l)]})
     return extra
 
 
-def run_job(ctx, plan, out, trace, lambda_sat=None, lambda_source=None, stages=None, configs=None) -> list:
-    """`plan` = the FULL plan (pf_spec.make_plan); stages / configs select the boots that run in this Job."""
+def run_job(ctx, plan, out, trace, lambda_sat=None, lambda_source=None, stages=None, configs=None, lambda_provenance=None) -> list:
+    """`plan` = the FULL plan (pf_spec.make_plan); stages / configs select the boots that run in this Job.
+    Audit r1 M2: a lambda_sat handed in from outside is accepted only when (a) it is an element of the registered ladder (S.ladder_rates()), (b) `lambda_provenance`
+    (pf_lambda.py: Job 2 LADDER_RESULT.json status OK, its sha256, the Job name) is given, and (c) no ladder stage runs in this same Job."""
     problems = S.plan_problems(plan)
     if problems:
         raise JobAbort("ABORT_PLAN", str(problems))
@@ -573,14 +596,22 @@ def run_job(ctx, plan, out, trace, lambda_sat=None, lambda_source=None, stages=N
         raise JobAbort("ABORT_RAW_NOT_EMPTY", "raw directory already has boots (a Job never resumes or pools)")
     sel = S.select(plan, stages, configs)
     boots = list(sel["boots"])
+    if lambda_sat is not None:
+        if not S.lambda_in_grid(lambda_sat):
+            raise JobAbort("ABORT_LAMBDA", f"lambda_sat {lambda_sat} is not an element of the registered ladder {S.ladder_rates()}")
+        pv = lambda_provenance or {}
+        if pv.get("status") != "OK" or not pv.get("sha256") or not pv.get("job_name") or not S.lambda_in_grid(pv.get("lambda_sat")) or abs(float(pv["lambda_sat"]) - float(lambda_sat)) > 1e-9:
+            raise JobAbort("ABORT_LAMBDA", "lambda_sat without a matching Job 2 LADDER_RESULT provenance (status OK, sha256, job name, same value)")
+        if any(b["stage"] == "ladder" for b in boots):
+            raise JobAbort("ABORT_LAMBDA", "a given lambda_sat and a ladder stage in the same Job")
     out.mkdir(parents=True, exist_ok=True)
     dump({"plan_sha": S.sha(plan), "selection": sel["selection"], "boots": [b["boot_id"] for b in boots]}, out / "plan.json")
     dump(collect_substrate(ctx, out), out / "env.json")
     job = {"trace": trace, "out": out, "rates": {}, "reboots": 0}
     if lambda_sat is not None:
         job["rates"] = S.freq_rates(lambda_sat)
-        dump({"lambda_sat": lambda_sat, "source": lambda_source or "env", "rates": {str(k): v for k, v in job["rates"].items()}}, out / "LAMBDA_SAT_GIVEN.json")
-    res, results, followups_done = [], {}, False
+        dump({"lambda_sat": lambda_sat, "source": lambda_source or "env", "provenance": lambda_provenance, "rates": {str(k): v for k, v in job["rates"].items()}}, out / "LAMBDA_SAT_GIVEN.json")
+    res, results, followups_done, deferred = [], {}, False, {}
     queue = list(boots)
     while queue:
         b = queue.pop(0)
@@ -601,8 +632,8 @@ def run_job(ctx, plan, out, trace, lambda_sat=None, lambda_source=None, stages=N
                 job["rates"] = S.freq_rates(lr["lambda_sat"])
         if b["stage"] == "retract" and not followups_done and not any(x["stage"] == "retract" for x in queue):
             followups_done = True
-            queue = followup_boots(boots, results, out) + queue
-    dump({"job": plan["job"], "plan_sha": S.sha(plan), "selection": sel["selection"], "boots": res, "reboots": job["reboots"],
+            queue = followup_boots(boots, results, out, deferred) + queue
+    dump({"job": plan["job"], "plan_sha": S.sha(plan), "selection": sel["selection"], "boots": res, "reboots": job["reboots"], "followup_needed_not_run": deferred,
           "lambda_sat": ({"source": lambda_source or "env", "value": lambda_sat} if lambda_sat is not None else None)}, out / "RUN_DONE.json")
     return res
 
@@ -639,6 +670,7 @@ def main(argv=None) -> int:
     p.add_argument("--cache-root", required=True)
     p.add_argument("--trace", required=True)
     p.add_argument("--lambda-sat", type=float)
+    p.add_argument("--lambda-provenance", help="JSON written by pf_lambda.py resolve (Job 2 LADDER_RESULT.json status/sha256/job name); required with --lambda-sat")
     p.add_argument("--no-engine-tree", action="store_true")
     a = ap.parse_args(argv)
     plan = S.make_plan()
@@ -661,9 +693,15 @@ def main(argv=None) -> int:
     except (T.TraceError, OSError) as e:
         print(f"ABORT_TRACE: {e}", file=sys.stderr)
         return EXIT_ABORT
+    prov = None
+    if a.lambda_sat is not None:
+        try:
+            prov = json.loads(Path(a.lambda_provenance).read_text()) if a.lambda_provenance else None
+        except (OSError, ValueError):
+            prov = None
     ctx = PFCtx(a.py, a.variant_dir, a.cache_root, engine_tree=not a.no_engine_tree)
     try:
-        res = run_job(ctx, plan, a.out, trace, a.lambda_sat, "arg", stages, configs)
+        res = run_job(ctx, plan, a.out, trace, a.lambda_sat, f"job2:{(prov or {}).get('job_name')}" if prov else "arg", stages, configs, lambda_provenance=prov)
     except JobAbort as e:
         print(f"{e.status}: {e.reason}", file=sys.stderr)
         dump({"status": e.status, "reason": e.reason}, Path(a.out) / "JOB_ABORTED.json")

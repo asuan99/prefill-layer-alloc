@@ -200,12 +200,21 @@ class FreqBootTest(Base):
             meta = json.loads((bd / "cells" / cid / "cell.json").read_text())
             self.assertEqual((meta["rate"], meta["seed"], meta["config"]), (rate, seed, "n_on"))
             self.assertGreater(meta["n_requests"], 3)
-            self.assertIn("sglang:num_retracted_requests_total", meta["metrics1"]["metrics"])
+            self.assertIn("sglang:num_running_reqs", meta["metrics1"]["metrics"])
+            self.assertNotIn("sglang:num_retracted_requests_total", meta["metrics1"]["metrics"])      # lazy Counter child: no retraction yet -> no value line (audit r1 B1)
             recs = PA.read_jsonl_gz(bd / "cells" / cid / "requests.jsonl.gz")
             self.assertEqual(len(recs), meta["n_requests"])
             self.assertTrue(all(r["error"] is None and r["n_tokens"] == r["output_len"] for r in recs))
             self.assertTrue(all(r["rid"].startswith(f"PF_n_on_b0.{cid}.") for r in recs))
         self.assertTrue(json.loads((bd / "cells" / "f0.6_s1" / "cell.json").read_text())["flush"]["ok"])
+        eng = self.created[0][3]                                                    # audit r1 m7: the SERVER saw one flush per cell, each before that cell's first request
+        self.assertEqual(eng.flushes, 2)
+        import re
+        kinds = ["flush" if e[0] == "flush" else re.search(r"\.(f[\d.]+_s\d)\.", e[1]).group(1) for e in eng.events if e[0] == "flush" or re.search(r"\.f[\d.]+_s\d\.", e[1])]
+        self.assertEqual(kinds[0], "flush")
+        self.assertEqual(kinds[kinds.index("flush", 1) + 1], "f1.2_s2")                 # the second flush directly precedes the second cell's first request
+        self.assertNotIn("f1.2_s2", kinds[:kinds.index("flush", 1)])
+        self.assertEqual(kinds.count("flush"), 2)
         # the same (frac, seed) cell replays the same trace in another config: hash equality is by construction of (seed, rate)
         m1 = json.loads((bd / "cells" / "f0.6_s1" / "cell.json").read_text())
         win = T.select_window(self.trace[0], 1, 4.0, self.trace[1], 2.0)
@@ -257,6 +266,100 @@ class FreqBootTest(Base):
         R.run_boot(self.ctx(), b, self.root / "raw", self.job())
         self.assertIn("dummy", self.created[0][1])
         self.assertIn("/variant", self.created[0][1])
+
+
+class FlushTest(Base):
+    """Audit r1 M4: /flush_cache is retried and a failure makes the cell invalid (a 400 means requests were pending)."""
+
+    def eng_ctx(self, **kw):
+        eng = SY.FakeEngine(self.root / "e.log", **kw)
+        eng.start()
+        S.PORT = eng.port
+        return eng, R.PFCtx("python", "/v", "/c", sleep=fast_sleep, engine_tree=False)
+
+    def test_flush_is_retried_until_it_answers_200(self):
+        eng, ctx = self.eng_ctx(flush_fail_n=2)
+        try:
+            r = R.flush_cache(ctx)
+            self.assertEqual((r["ok"], r["status"], r["tries"]), (True, 200, 3))
+            self.assertEqual(sum(1 for e in eng.events if e[0] == "flush"), 3)
+        finally:
+            eng.stop()
+
+    def test_flush_that_never_succeeds_is_reported_not_ok(self):
+        eng, ctx = self.eng_ctx(flush_fail_n=99)
+        try:
+            r = R.flush_cache(ctx)
+            self.assertEqual((r["ok"], r["status"], r["tries"]), (False, 400, S.FLUSH_TRIES))
+        finally:
+            eng.stop()
+
+    def test_unreachable_server_is_not_ok(self):
+        ctx = R.PFCtx("python", "/v", "/c", sleep=fast_sleep, engine_tree=False)
+        S.PORT = 1
+        r = R.flush_cache(ctx)
+        self.assertFalse(r["ok"])
+        self.assertIn("error", r)
+
+    def test_a_cell_whose_flush_failed_is_invalid_in_the_analysis(self):
+        b = self.boot("PF_n_on_b0")
+        b["program"] = [{"kind": "warm"}, {"kind": "cell", "frac": 0.6, "seed": 1}]
+        R.run_boot(self.ctx(flush_fail_n=99), b, self.root / "raw", self.job())
+        c = PA.analyze(self.root / "raw")["freq"]["cells"][0]
+        self.assertFalse(c["flush_ok"])
+        ok, why = PA.valid_run(c)
+        self.assertFalse(ok)
+        self.assertTrue(any("flush" in w for w in why))
+
+
+class BootFactsContextTest(Base):
+    def test_context_len_absent_from_the_boot_log_is_boot_invalid(self):
+        """Audit r1 m6: no context_len line -> the 131,072 / zero-exclusion claim is unverified -> BOOT_INVALID (never retried)."""
+        b = self.boot("PF_n_on_b0")
+        b["program"] = [{"kind": "warm"}]
+        res = R.run_boot(self.ctx(no_ctx_line=True), b, self.root / "raw", self.job())
+        self.assertEqual((res["status"], len(res["attempts"])), ("FAILED", 1))
+        self.assertEqual(res["attempts"][0]["status"], "BOOT_INVALID")
+        self.assertIn("context_len", res["attempts"][0]["reason"])
+
+    def test_check_facts_unit(self):
+        f = R.boot_facts(SY.BOOT_LOG.format(dr="False", pool=1_000_000, ctx=131072).replace(", context_len=131072", ""))
+        self.assertIsNone(f.get("context_len"))
+        self.assertTrue(any("context_len" in x for x in R.check_facts({"radix": True}, f)))
+
+
+class ZeroRetractionEndToEndTest(Base):
+    """Audit r1 B1: a world with ZERO retractions (lazy counters never appear) must end in the label 접음, not in 판정 불가."""
+
+    def run_freq(self, **spawn_kw):
+        cells = [{"kind": "cell", "frac": f, "seed": s} for f in (0.6, 0.9, 1.2) for s in (1, 2)]
+        for i in range(2):
+            b = self.boot("PF_n_on_b0")
+            b["boot_id"] = f"PF_n_on_b{i}"
+            b["program"] = [{"kind": "warm"}] + cells
+            R.run_boot(self.ctx(**spawn_kw), b, self.root / "raw", self.job())
+        return PA.analyze(self.root / "raw")
+
+    def test_zero_retraction_world_folds(self):
+        fake_sat = {"status": "OK", "saturated": True, "n_runs": 4}            # M3 has its own tests; here the 1.2 cell is taken as located
+        with mock.patch.object(PA, "sat12_of", lambda pooled: fake_sat):
+            a = self.run_freq()
+        lab = a["freq"]["label"]
+        self.assertEqual(lab["label"], "접음", lab)
+        for f in ("0.6", "0.9"):
+            c = lab["cells"][f]
+            self.assertEqual((c["n_runs"], c["retracted"], c["retracted_hi"], c["recomputed_tokens"], c["n_invalid"]), (4, 0, 0, 0, 0))
+            self.assertGreater(c["requests"], 20)
+        for c in a["freq"]["cells"]:
+            self.assertFalse(c["retract_counter_present"])
+            self.assertTrue(c["metrics_available"] and c["flush_ok"])
+
+    def test_the_old_eager_counter_fake_gives_the_same_label(self):
+        """the old fake exposed the counters at 0 from the first scrape; both worlds must agree on the label"""
+        with mock.patch.object(PA, "sat12_of", lambda pooled: {"status": "OK", "saturated": True, "n_runs": 4}):
+            a = self.run_freq(eager_counters=True)
+        self.assertEqual(a["freq"]["label"]["label"], "접음")
+        self.assertTrue(all(c["retract_counter_present"] for c in a["freq"]["cells"]))
 
 
 class RetryRulesTest(Base):
@@ -387,6 +490,52 @@ class RetractBootTest(Base):
         raw = json.loads((bd / "rt" / "L1024.json").read_text())
         self.assertEqual([p["flush"]["ok"] for p in raw["passes"]], [True, True, True])
 
+    def test_flush_precedes_every_pass_and_is_received_by_the_server(self):
+        """Audit r1 m7: the recorded flush.ok alone proves nothing (a run that skips the call and writes ok=True passes it).  The FAKE ENGINE counts the calls and the order:
+        every pass (warm + 2 meas) of every length starts with exactly one flush, before any of its requests."""
+        b = self.rt_boot("PF_rt_on_forced0", (1024, 4096))
+        R.run_boot(self.ctx(pause_s=0.05), b, self.root / "raw", self.job())
+        ev = self.created[0][3].events
+        segs, cur = [], None
+        for kind, v in ev:
+            if kind == "flush":
+                cur = []
+                segs.append(cur)
+            elif cur is not None and ".L" in v:
+                cur.append(v)
+        self.assertEqual(len(segs), 2 * 3)                                          # 2 lengths x (1 warm + 2 meas)
+        for seg in segs:
+            self.assertEqual(len(seg), 8)                                           # the 8 requests of ONE pass
+            self.assertEqual(len({r.rsplit(".", 1)[0] for r in seg}), 1)            # all of one (length, pass) tag
+        self.assertEqual(len({seg[0].rsplit(".", 1)[0] for seg in segs}), 6)        # six different passes
+        self.assertTrue(all(e[0] == "flush" or e[0] == "req" for e in ev))
+        self.assertEqual(self.created[0][3].flushes, 6)
+
+    def test_forced_pass_without_any_log_event_is_invalid(self):
+        """Audit r1 m2: the switch ran but the log shows no `#retracted_reqs: N>=1` line -> pass invalid, no substitute event definition."""
+        b = self.rt_boot("PF_rt_on_forced0", (1024,))
+        R.run_boot(self.ctx(pause_s=0.1, silent_force=True), b, self.root / "raw", self.job())
+        a = PA.rt_boot_analysis(self.root / "raw" / "boots" / "PF_rt_on_forced0.attempt0")
+        v = a["lengths"][1024]
+        self.assertTrue(all(not p["valid"] and "zero log retraction events" in " ".join(p["invalid_why"]) for p in v["passes"]))
+        self.assertEqual((v["n_gaps"], v["n_invalid_passes"]), (0, 3))
+        self.assertTrue(all(p["retractions_total"] == 3 for p in v["passes"]))    # the client counter saw them: the log is what is missing
+        full = PA.analyze(self.root / "raw")
+        self.assertEqual(full["retract"]["on|interval=64"]["lengths"]["1024"]["n_gaps"], 0)
+        self.assertEqual(full["retract"]["on|interval=64"]["lengths"]["1024"]["n_invalid_passes"], 3)
+
+    def test_control_pass_with_zero_events_is_valid(self):
+        b = self.rt_boot("PF_rt_on_control0", (1024,))
+        R.run_boot(self.ctx(), b, self.root / "raw", self.job())
+        a = PA.rt_boot_analysis(self.root / "raw" / "boots" / "PF_rt_on_control0.attempt0")
+        self.assertTrue(all(p["valid"] for p in a["lengths"][1024]["passes"]))
+
+    def test_forced_pass_with_a_failed_flush_is_invalid(self):
+        b = self.rt_boot("PF_rt_on_forced0", (1024,))
+        R.run_boot(self.ctx(pause_s=0.05, flush_fail_n=99), b, self.root / "raw", self.job())
+        a = PA.rt_boot_analysis(self.root / "raw" / "boots" / "PF_rt_on_forced0.attempt0")
+        self.assertTrue(all((not p["valid"]) and any("flush" in w for w in p["invalid_why"]) for p in a["lengths"][1024]["passes"]))
+
     def test_control_boot_has_no_switch_and_zero_retractions_and_ids_match(self):
         bf = self.rt_boot("PF_rt_on_forced0", (1024,))
         bc = self.rt_boot("PF_rt_on_control0", (1024,))
@@ -422,16 +571,30 @@ class RetractBootTest(Base):
     def test_followup_boots_follow_the_overlap_rule(self):
         plan = S.make_plan()["boots"]
         results = {b["boot_id"]: {"status": "done", "attempts": [{"attempt": 0}]} for b in plan if b["stage"] == "retract"}
-        with mock.patch.object(PA, "rt_followup_lengths", lambda dirs: [16384, 4096]):
+        with mock.patch.object(PA, "rt_followup_lengths", lambda dirs: [65536, 126976]):
             extra = R.followup_boots(plan, results, self.root)
         self.assertEqual(len(extra), 2 * S.RT_BOOTS_PER_RADIX)
-        self.assertTrue(all(b["retract_interval"] == 128 and b["lengths"] == [4096, 16384] for b in extra))
+        self.assertTrue(all(b["retract_interval"] == 128 and b["lengths"] == [65536, 126976] for b in extra))
         self.assertEqual({b["config"] for b in extra}, {"n_on", "n_off"})
         with mock.patch.object(PA, "rt_followup_lengths", lambda dirs: []):
             self.assertEqual(R.followup_boots(plan, results, self.root), [])
         results["PF_rt_on_forced0"]["status"] = "FAILED"
-        with mock.patch.object(PA, "rt_followup_lengths", lambda dirs: [4096]):
+        with mock.patch.object(PA, "rt_followup_lengths", lambda dirs: [65536]):
             self.assertEqual({b["config"] for b in R.followup_boots(plan, results, self.root)}, {"n_off"})
+
+    def test_followup_outside_the_two_long_lengths_is_recorded_not_run(self):
+        """Audit r1 M6: the Job 1 cap counts INTERVAL-128 boots for 64k / 126,976 only; any other tripped length is a 'follow-up needed' record."""
+        plan = S.make_plan()["boots"]
+        results = {b["boot_id"]: {"status": "done", "attempts": [{"attempt": 0}]} for b in plan if b["stage"] == "retract"}
+        deferred = {}
+        with mock.patch.object(PA, "rt_followup_lengths", lambda dirs: [16384, 4096, 65536]):
+            extra = R.followup_boots(plan, results, self.root, deferred)
+        self.assertTrue(all(b["lengths"] == [65536] for b in extra))
+        self.assertEqual(deferred, {"on": [4096, 16384], "off": [4096, 16384]})
+        deferred = {}
+        with mock.patch.object(PA, "rt_followup_lengths", lambda dirs: [1024, 32768]):
+            self.assertEqual(R.followup_boots(plan, results, self.root, deferred), [])                 # nothing runs, both are recorded
+        self.assertEqual(deferred, {"on": [1024, 32768], "off": [1024, 32768]})
 
     def test_followup_boot_runs_only_its_lengths(self):
         b = self.rt_boot("PF_rt_on_forced0", (1024, 4096))
@@ -478,11 +641,53 @@ class JobLevelTest(Base):
         self.assertEqual(self.created, [])
         self.assertEqual(R.exit_code(res), R.EXIT_BOOT_FAIL)
 
+    PROV = {"status": "OK", "sha256": "ab" * 32, "job_name": "pdmux-preempt-ladder-x", "lambda_sat": 1e4}
+
     def test_window_past_the_trace_aborts_before_any_boot(self):
-        with self.assertRaises(R.JobAbort) as cm:
-            R.run_job(self.ctx(), S.make_plan(), self.root / "raw", self.trace, lambda_sat=1e4, stages=["freq"], configs=["n_on"])
+        with mock.patch.object(S, "LADDER_BASE", 1e4), mock.patch.object(S, "LADDER_N", 2):
+            with self.assertRaises(R.JobAbort) as cm:
+                R.run_job(self.ctx(), S.make_plan(), self.root / "raw", self.trace, lambda_sat=1e4, lambda_source="job2:x", stages=["freq"], configs=["n_on"],
+                          lambda_provenance=self.PROV)
         self.assertEqual(cm.exception.status, "ABORT_WINDOW")
         self.assertEqual(self.created, [])
+
+    # ---- audit r1 M2: lambda_sat only as a ladder element with a Job 2 provenance ----
+    def test_lambda_outside_the_grid_or_without_provenance_is_refused(self):
+        prov = dict(self.PROV, lambda_sat=0.8)
+        for kw in (dict(lambda_sat=0.8, lambda_provenance=prov),                                        # 0.8 is not a rung
+                   dict(lambda_sat=S.ladder_rates()[3], lambda_provenance=None),                         # no provenance
+                   dict(lambda_sat=S.ladder_rates()[3], lambda_provenance=dict(self.PROV, lambda_sat=S.ladder_rates()[4])),   # provenance says another rung
+                   dict(lambda_sat=S.ladder_rates()[3], lambda_provenance=dict(self.PROV, lambda_sat=S.ladder_rates()[3], status="NO_SATURATION")),
+                   dict(lambda_sat=S.ladder_rates()[3], lambda_provenance=dict(self.PROV, lambda_sat=S.ladder_rates()[3], sha256=""))):
+            with self.assertRaises(R.JobAbort) as cm:
+                R.run_job(self.ctx(), S.make_plan(), self.root / "raw", self.trace, stages=["freq"], configs=["n_on"], **kw)
+            self.assertEqual(cm.exception.status, "ABORT_LAMBDA", kw)
+        self.assertEqual(self.created, [])
+
+    def test_given_lambda_with_a_ladder_stage_in_the_same_job_is_refused(self):
+        lam = S.ladder_rates()[3]
+        with self.assertRaises(R.JobAbort) as cm:
+            R.run_job(self.ctx(), S.make_plan(), self.root / "raw", self.trace, lambda_sat=lam, stages=["ladder", "freq"], configs=["n_on"],
+                      lambda_provenance=dict(self.PROV, lambda_sat=lam))
+        self.assertEqual(cm.exception.status, "ABORT_LAMBDA")
+
+    def test_provenance_is_recorded_next_to_the_rates(self):
+        lam = S.ladder_rates()[0]
+        prov = dict(self.PROV, lambda_sat=lam)
+        with mock.patch.object(R, "SEEDS_OF", lambda b: []), mock.patch.object(R, "run_boot", lambda *a, **k: {"boot_id": a[1]["boot_id"], "status": "done", "attempts": []}):
+            R.run_job(self.ctx(), S.make_plan(), self.root / "raw", self.trace, lambda_sat=lam, lambda_source="job2:x", stages=["freq"], configs=["n_on"], lambda_provenance=prov)
+        g = json.loads((self.root / "raw" / "LAMBDA_SAT_GIVEN.json").read_text())
+        self.assertEqual((g["lambda_sat"], g["source"], g["provenance"]["job_name"], g["provenance"]["sha256"]), (lam, "job2:x", "pdmux-preempt-ladder-x", "ab" * 32))
+        self.assertEqual(g["rates"]["0.6"], round(0.6 * lam, 4))
+        done = json.loads((self.root / "raw" / "RUN_DONE.json").read_text())
+        self.assertEqual(done["lambda_sat"]["value"], lam)
+
+    def test_main_refuses_a_lambda_without_provenance_file(self):
+        with mock.patch.object(R, "load_trace_arg", lambda path: self.trace):
+            rc = R.main(["run", "--out", str(self.root / "o"), "--py", "python", "--cache-root", str(self.root / "c"), "--trace", str(self.root / "t.jsonl"), "--stages", "freq",
+                         "--configs", "n_on", "--lambda-sat", str(S.ladder_rates()[3])])
+        self.assertEqual(rc, R.EXIT_ABORT)
+        self.assertEqual(json.loads((self.root / "o" / "JOB_ABORTED.json").read_text())["status"], "ABORT_LAMBDA")
 
     def test_ladder_job_writes_result_and_run_done(self):
         with mock.patch.object(S, "LADDER_BASE", 2.0), mock.patch.object(S, "LADDER_FACTOR", 8.0), mock.patch.object(S, "LADDER_N", 3):

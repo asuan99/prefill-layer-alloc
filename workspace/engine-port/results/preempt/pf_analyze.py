@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Analysis of the preemption-frequency + retraction-cost Job raw directory (PREREG rev0.2 sec 4, 5, 7).  CPU only.
+"""Analysis of the preemption-frequency + retraction-cost Job raw directory (PREREG rev1 sec 4, 5, 7; audit r1 applied 2026-12-03).  CPU only.
 
   pf_analyze.py RAW [--out ANALYSIS.json] [--transfer ANALYSIS_REGISTERED_LOCAL.json]
 
@@ -190,11 +190,21 @@ def cell_summary(meta: dict, records: list, log_text: str, idle: dict | None = N
     cnt = {k: sum(1 for e in lines_in if (k == LP.STR_POOL_FULL and e["pool_full"]) or (k == LP.STR_RETRACTED and e["kind"] == "retract")
                   or (k == LP.STR_TESTING and e["testing"]) or (k == LP.STR_ABORT_LAST and e["kind"] == "aborted_last")) for k in ev["counts"]}
     uni = LP.parse_req_time_stats(log_text)
-    waits = [uni[r["rid"]]["queue_s"] for r in sent if r["rid"] in uni]
+    logged = [uni[r["rid"]] for r in sent if r["rid"] in uni]
+    waits = [u["queue_s"] for u in logged if not u["retracted"]]          # M5: a negative queue_duration marks a retracted request, not an admission wait
     retr = [(r.get("total_retractions") or 0) for r in sent]
     m0, m1 = meta["metrics0"]["metrics"], meta["metrics1"]["metrics"]
-    have_m = all(k in m1 and k in m0 for k in (LP.METRIC_RETRACTED_REQS, LP.METRIC_RETRACTED_IN, LP.METRIC_RETRACTED_OUT))
-    md = LP.metrics_delta(m0, m1) if have_m else {}
+    # B1: the retraction counters are lazy (absent before the first retraction): absent = 0 when the scrape itself is good (an always-on metric present, no scrape error)
+    have_m = LP.scrape_ok(m0) and LP.scrape_ok(m1) and not meta["metrics0"].get("error") and not meta["metrics1"].get("error")
+    md = LP.retract_delta(m0, m1) if have_m else {}
+    w0, w1 = meta["metrics0"].get("wall_s", t0w), meta["metrics1"].get("wall_s", t1w)
+    log_ret = LP.retract_lines_in(ev["events"], w0, w1)
+    metric_ev = int(round(md.get(LP.METRIC_RETRACTED_REQS, 0.0))) if have_m else None
+    log_mismatch = bool(have_m and ((metric_ev == 0) != (log_ret["lines"] == 0)))
+    # M1: bounds of the retracted-request count: lower = distinct requests the client saw retracted; upper adds every metric event the client did not see (a request retracted
+    # and then aborted before re-admission has no total_retractions: tokenizer_manager.py:2173-2213)
+    client_distinct, client_events = sum(1 for x in retr if x >= 1), sum(retr)
+    unseen = max(0, metric_ev - client_events) if have_m else 0
     in_tok = sum(r["input_len"] for r in sent)
     ttft = [t for t in (ttft_s(r) for r in sent) if t is not None]
     itl_all, itl_p95_req = [], {}
@@ -216,11 +226,13 @@ def cell_summary(meta: dict, records: list, log_text: str, idle: dict | None = N
             "realized_rate": meta["realized_rate"], "trace_hash": meta["trace_hash"], "excluded": meta["excluded"],
             "n_requests": meta["n_requests"], "n_sent": len(sent), "n_done": len(done), "n_error": sum(1 for r in sent if r.get("error") and not r.get("aborted_at_drain")),
             "n_aborted_at_drain": meta["aborted_at_drain"], "n_unobserved_retr": sum(1 for r in sent if r.get("total_retractions") is None),
-            "retracted_reqs": sum(1 for x in retr if x >= 1), "retractions_total": sum(retr), "input_tokens": in_tok,
-            "metrics_available": have_m, "metrics_delta": md,
+            "retracted_reqs": client_distinct, "retracted_reqs_hi": min(len(sent), client_distinct + unseen), "retractions_total": client_events, "input_tokens": in_tok,
+            "metrics_available": have_m, "retract_counter_present": bool(have_m and LP.METRIC_RETRACTED_REQS in m1), "metrics_delta": md,
+            "flush_ok": bool((meta.get("flush") or {}).get("ok")), "flush": meta.get("flush"),
+            "retract_log_crosscheck": {"metric_events": metric_ev, "log_lines": log_ret["lines"], "log_n": log_ret["n"], "mismatch": log_mismatch, "window_wall": [w0, w1]},
             "recomputed_tokens": (md[LP.METRIC_RETRACTED_IN] + md[LP.METRIC_RETRACTED_OUT]) if have_m else None,
             "server_prompt_tokens": md.get(LP.METRIC_PROMPT_TOKENS) if have_m else None,
-            "client_vs_metric_retractions": {"client": sum(retr), "metric": md.get(LP.METRIC_RETRACTED_REQS) if have_m else None},
+            "client_vs_metric_retractions": {"client": client_events, "metric": md.get(LP.METRIC_RETRACTED_REQS) if have_m else None},
             "log_counts_in_window": cnt, "log_event_source": ev["event_source"], "log_n_events": len(ev_t), "log_ms_resolution": st["ms_resolution"],
             "queue": {"max": max([r["queue"] for r in rows if r["queue"] is not None], default=None),
                       "mean": R.percentile([r["queue"] for r in rows if r["queue"] is not None], 50), "n_lines": len(rows)},
@@ -228,16 +240,37 @@ def cell_summary(meta: dict, records: list, log_text: str, idle: dict | None = N
                             "p50": R.percentile([r["mamba_usage"] for r in rows if r["mamba_usage"] is not None], 50)},
             "token_usage": {"max": max([r["token_usage"] for r in rows if r["token_usage"] is not None], default=None),
                             "p50": R.percentile([r["token_usage"] for r in rows if r["token_usage"] is not None], 50)},
-            "admission_wait_s": {**pctl(waits), "n_matched": len(waits)}, "ttft_s": pctl(ttft), "itl_s": pctl(itl_all), "req_itl_p95_s": pctl(list(itl_p95_req.values())),
+            "queue_series": [[round(r["t"] - t0w, 3), r["queue"]] for r in rows if r["queue"] is not None and 0 <= r["t"] - t0w < meta["cell_s"]], "cell_s": meta["cell_s"],
+            "admission_wait_s": {**pctl(waits), "n_matched": len(waits), "n_retracted_marked": sum(1 for u in logged if u["retracted"]), "n_unlogged": len(sent) - len(logged)},
+            "client_wait_s": client_wait(sent, meta), "ttft_s": pctl(ttft), "itl_s": pctl(itl_all), "req_itl_p95_s": pctl(list(itl_p95_req.values())),
             "aux_slo": aux, "short_behind_long": sbl, "makespan_s": ((end_ns - meta["wall_ref"]["perf_ns"]) / 1e9 if end_ns else None),
             "throttle": throttle_flags(meta.get("smi0", {}), meta.get("smi1", {}))}
 
 
+def client_wait(sent: list, meta: dict) -> dict:
+    """Client-side wait indicator of the caution sentence (audit r1 M5): TTFT of EVERY sent request.  A request without a first token is censored at its last observed instant
+    (end of stream, or the end of the cell + drain window) -- a lower bound, never dropped."""
+    end_ns = meta["wall_ref"]["perf_ns"] + int((meta["cell_s"] + meta["drain_s"]) * 1e9)
+    vals, cens = [], 0
+    for r in sent:
+        if r.get("t_first_ns") is not None:
+            vals.append((r["t_first_ns"] - r["t_send_ns"]) / 1e9)
+        else:
+            cens += 1
+            vals.append(max(0.0, ((r.get("t_end_ns") or end_ns) - r["t_send_ns"]) / 1e9))
+    return {**pctl(vals), "n_censored": cens}
+
+
 def valid_run(c: dict) -> tuple:
-    """A (boot, seed) cell counts as a run of the label only with: metrics counters present, no unjoined thread, server answered (n_done > 0), every sent request observed."""
+    """A (boot, seed) cell counts as a run of the label only with: a good /metrics scrape (always-on metric present; the retraction counters may be absent = 0), the same-window
+    log agreeing with the counter on zero vs non-zero retractions (B1), a successful pre-cell /flush_cache (M4), server answered (n_done > 0), every request sent."""
     why = []
     if not c["metrics_available"]:
-        why.append("metrics counters absent")
+        why.append("metrics scrape failed or no always-on metric")
+    if (c.get("retract_log_crosscheck") or {}).get("mismatch"):
+        why.append("retraction counter and server log disagree on zero vs non-zero retractions")
+    if c.get("flush_ok") is not True:
+        why.append("pre-cell /flush_cache did not succeed")
     if c["n_done"] == 0:
         why.append("no request completed")
     if c["n_sent"] < c["n_requests"]:
@@ -266,35 +299,52 @@ def throttle_flags(*snaps) -> dict:
 
 # ---------------------------------------------------------------- pooling / label ------------------------------------------------------------
 def pool(summaries: list) -> dict:
-    """{(config, frac): pooled counts over valid runs}."""
+    """{(config, frac): pooled counts over valid runs}.  requests = requests SENT (registered denominator); retracted = lower bound, retracted_hi = upper bound (M1)."""
     out = {}
     for c in summaries:
         ok, why = valid_run(c)
         k = (c["config"], c["frac"])
-        e = out.setdefault(k, {"retracted": 0, "requests": 0, "recomputed_tokens": 0, "prefill_tokens": 0, "n_runs": 0, "n_invalid": 0, "invalid_why": [], "rate": c["rate"],
-                               "p95_wait_s": [], "runs": []})
+        e = out.setdefault(k, {"retracted": 0, "retracted_hi": 0, "requests": 0, "recomputed_tokens": 0, "prefill_tokens": 0, "n_runs": 0, "n_invalid": 0, "invalid_why": [], "rate": c["rate"],
+                               "p95_wait_s": [], "p95_log_wait_s": [], "queue_series": [], "runs": []})
         if not ok:
             e["n_invalid"] += 1
             e["invalid_why"].append({"cell": f"{c['boot_id']}/{c['cell_id']}", "why": why})
             continue
         e["retracted"] += c["retracted_reqs"]
+        e["retracted_hi"] += c.get("retracted_reqs_hi", c["retracted_reqs"])
         e["requests"] += c["n_sent"]
         e["recomputed_tokens"] += int(round(c["recomputed_tokens"]))
         e["prefill_tokens"] += c["input_tokens"]
         e["n_runs"] += 1
-        w = c["admission_wait_s"].get("p95")
+        w = (c.get("client_wait_s") or {}).get("p95")                     # M5: caution sentence = client TTFT basis (nothing missing)
         if w is not None:
             e["p95_wait_s"].append(w)
+        wl = c["admission_wait_s"].get("p95")
+        if wl is not None:
+            e["p95_log_wait_s"].append(wl)
+        if c.get("queue_series") is not None:
+            e["queue_series"].append(([x[0] for x in c["queue_series"]], [x[1] for x in c["queue_series"]], c.get("cell_s")))
         e["runs"].append(f"{c['boot_id']}/{c['cell_id']}")
     return out
 
 
+def sat12_of(pooled: dict) -> dict:
+    """M3: the registered saturation rule once on the pooled waiting-count series of the valid runs of the 1.2 lambda_sat cell (Nano radix ON)."""
+    e = pooled.get(("n_on", 1.2))
+    if not e or not e["queue_series"]:
+        return {"status": "ABSENT", "saturated": False, "n_runs": 0}
+    cell_s = e["queue_series"][0][2]
+    return R.saturation_pooled([(t, w) for t, w, _ in e["queue_series"]], cell_s=cell_s)
+
+
 def judged_label(pooled: dict) -> dict:
     cells = {f: pooled[("n_on", f)] for f in S.FRACS if ("n_on", f) in pooled}
-    lab = R.frequency_label(cells)
-    surge = R.admission_surge({f: R.percentile(pooled[("n_on", f)]["p95_wait_s"], 50) for f in S.FRACS if ("n_on", f) in pooled and pooled[("n_on", f)]["p95_wait_s"]})
-    return {**R.label_with_caution(lab, surge), "surge": surge,
-            "cells": {str(f): {k: v for k, v in c.items() if k not in ("p95_wait_s", "runs", "invalid_why")} for f, c in cells.items()},
+    sat12 = sat12_of(pooled)
+    lab = R.frequency_label(cells, sat12=sat12)
+    surge = R.admission_surge({f: R.median(pooled[("n_on", f)]["p95_wait_s"]) for f in S.FRACS if ("n_on", f) in pooled and pooled[("n_on", f)]["p95_wait_s"]})
+    surge_log = R.admission_surge({f: R.median(pooled[("n_on", f)]["p95_log_wait_s"]) for f in S.FRACS if ("n_on", f) in pooled and pooled[("n_on", f)]["p95_log_wait_s"]})
+    return {**R.label_with_caution(lab, surge), "surge": surge, "surge_log_descriptive": surge_log, "sat12": sat12,
+            "cells": {str(f): {k: v for k, v in c.items() if k not in ("p95_wait_s", "p95_log_wait_s", "queue_series", "runs", "invalid_why")} for f, c in cells.items()},
             "scope": "Nano radix ON, target cells 0.6 / 0.9 lambda_sat pooled over boots and seeds; 1.2 lambda_sat, radix OFF and a31 are unlabeled descriptive values"}
 
 
@@ -323,7 +373,9 @@ def rt_boot_cells(bdir) -> dict:
     return out
 
 
-def rt_pass_analysis(ps: dict, log_text: str) -> dict:
+def rt_pass_analysis(ps: dict, log_text: str, forced: bool = False) -> dict:
+    """`forced` = the boot carries SGLANG_TEST_RETRACT.  A forced pass with ZERO log events (`#retracted_reqs: N >= 1` lines in the pass window) is INVALID (audit r1 m2: no
+    substitute event definition, 'pass ran but the switch did nothing' must not pass); a pass whose pre-pass /flush_cache failed is invalid too (M4)."""
     recs = ps["records"]
     wr = ps["wall_ref"]
     t1w = ps["metrics1"]["wall_s"]
@@ -336,8 +388,14 @@ def rt_pass_analysis(ps: dict, log_text: str) -> dict:
     for w in wins:
         w["extend"] = prefill_extend_tokens(stats_rows, wr, w["event_ns"], w["b_ns"])
     retr = [(r.get("total_retractions") or 0) for r in recs]
-    md = LP.metrics_delta(ps["metrics0"]["metrics"], ps["metrics1"]["metrics"]) if ps["metrics1"]["metrics"] else {}
-    return {"kind": ps["kind"], "k": ps["k"], "n_req": len(recs), "n_err": sum(1 for r in recs if r.get("error")), "retracted_reqs": sum(1 for x in retr if x >= 1),
+    m0_, m1_ = ps["metrics0"]["metrics"], ps["metrics1"]["metrics"]
+    md = LP.retract_delta(m0_, m1_) if LP.scrape_ok(m0_) and LP.scrape_ok(m1_) else {}
+    inv = []
+    if forced and len(evt) == 0:
+        inv.append("forced pass with zero log retraction events")
+    if (ps.get("flush") or {}).get("ok") is not True:
+        inv.append("pre-pass /flush_cache did not succeed")
+    return {"valid": not inv, "invalid_why": inv, "kind": ps["kind"], "k": ps["k"], "n_req": len(recs), "n_err": sum(1 for r in recs if r.get("error")), "retracted_reqs": sum(1 for x in retr if x >= 1),
             "retractions_total": sum(retr), "n_unmatched": max(0, sum(retr) - len(wins)), "log_events": len(evt), "event_source": ev["event_source"], "n_windows": len(wins), "recompute_gap_s": [w["gap_s"] for w in wins],
             "windows": [{k: w[k] for k in ("request_id", "gap_s", "n_events_in", "extend")} for w in wins], "window_ns": [(w["event_ns"], w["b_ns"]) for w in wins],
             "overlap_frac": R.window_overlap_frac([(w["event_ns"], w["b_ns"]) for w in wins]), "side_effect": se,
@@ -354,11 +412,11 @@ def rt_boot_analysis(bdir) -> dict:
         if not d["passes"]:
             res["lengths"][L] = {"skipped": d["meta"].get("skipped")}
             continue
-        passes = [rt_pass_analysis(p, log) for p in d["passes"]]
-        meas = [p for p in passes if p["kind"] == "meas"]
+        passes = [rt_pass_analysis(p, log, forced=boot.get("retract_interval") is not None) for p in d["passes"]]
+        meas = [p for p in passes if p["kind"] == "meas" and p["valid"]]
         gaps = [g for p in meas for g in p["recompute_gap_s"]]
         res["lengths"][L] = {"conc": d["meta"]["conc"], "conc_fallback": d["meta"]["conc_fallback"], "passes": passes, "recompute_gap_median_s": R.median(gaps),
-                             "n_gaps": len(gaps), "overlap_frac": (sum(p["overlap_frac"] * p["n_windows"] for p in meas) / max(1, sum(p["n_windows"] for p in meas)))}
+                             "n_gaps": len(gaps), "n_invalid_passes": sum(1 for p in passes if not p["valid"]), "overlap_frac": (sum(p["overlap_frac"] * p["n_windows"] for p in meas) / max(1, sum(p["n_windows"] for p in meas)))}
     return res
 
 
@@ -455,6 +513,18 @@ def boot_dirs(raw: Path) -> list:
     return sorted((raw / "boots").glob("*.attempt*")) if (raw / "boots").exists() else []
 
 
+def idle_ttft_gap(given: dict, job3_tables: list) -> dict:
+    """Audit r1 M3 disclosure: no-load TTFT per length measured in the ladder Job (Job 2, from the provenance of LAMBDA_SAT_GIVEN.json) vs in this Job (median over its boots).
+    A ratio far from 1 = the two Jobs ran on nodes of different speed (lambda_sat position doubtful); descriptive, no threshold."""
+    j2 = ((given or {}).get("provenance") or {}).get("idle_ttft_s") or {}
+    out = {}
+    for L in sorted({int(k) for k in j2} | {L for t in job3_tables for L in t}):
+        v3 = [t[L] for t in job3_tables if L in t]
+        a, b = j2.get(str(L)), R.median(v3) if v3 else None
+        out[str(L)] = {"job2_s": a, "job3_s": b, "ratio_job3_over_job2": (b / a) if a and b else None, "n_job3_boots": len(v3)}
+    return out
+
+
 def analyze(raw, transfer_path=None) -> dict:
     raw = Path(raw)
     out = {"raw": str(raw), "boots": {}, "freq": {}, "ladder": None, "retract": {}, "flags": []}
@@ -498,8 +568,12 @@ def analyze(raw, transfer_path=None) -> dict:
     if any(b["throttle"]["flagged"] for b in out["boots"].values()):
         out["flags"].append({"THROTTLE": "throttle-reason bits seen in nvidia-smi snapshots (see boots[*].throttle)"})
     pooled = pool(summaries)
+    prov = raw / "LAMBDA_SAT_GIVEN.json"
+    if prov.exists():
+        out["lambda_sat_given"] = json.loads(prov.read_text())
+        out["idle_ttft_gap"] = idle_ttft_gap(out["lambda_sat_given"], [idle_calibration(bd)["idle_ttft"] for bd in boot_dirs(raw) if bd.name.startswith(("PF_n_on_b", "PF_n_off_b", "PF_a31_on_b"))])
     out["freq"] = {"cells": [{k: v for k, v in c.items()} for c in summaries], "consistency": consistency(summaries) if summaries else None,
-                   "pooled": {f"{k[0]}|{k[1]}": {kk: vv for kk, vv in v.items() if kk not in ("p95_wait_s",)} for k, v in pooled.items()},
+                   "pooled": {f"{k[0]}|{k[1]}": {kk: vv for kk, vv in v.items() if kk not in ("p95_wait_s", "p95_log_wait_s", "queue_series")} for k, v in pooled.items()},
                    "label": judged_label(pooled) if summaries and any(k[0] == "n_on" for k in pooled) else None}
     # retract: pool by (config, interval)
     rr = {}
@@ -512,14 +586,15 @@ def analyze(raw, transfer_path=None) -> dict:
         per_len = {}
         for L in S.RT_LENGTHS:
             vals = [a["lengths"][L] for _, a in lst if L in a["lengths"] and "passes" in a["lengths"][L]]
-            gaps = [g for v in vals for p in v["passes"] if p["kind"] == "meas" for g in p["recompute_gap_s"]]
-            se = [p["side_effect"] for v in vals for p in v["passes"] if p["kind"] == "meas"]
+            gaps = [g for v in vals for p in v["passes"] if p["kind"] == "meas" and p["valid"] for g in p["recompute_gap_s"]]
+            se = [p["side_effect"] for v in vals for p in v["passes"] if p["kind"] == "meas" and p["valid"]]
             per_len[str(L)] = {"n_boots": len(vals), "per_boot_median_s": [v["recompute_gap_median_s"] for v in vals], "median_s": R.median(gaps), "n_gaps": len(gaps),
                                "side_effect_diff_p50_s": R.median([s["diff_p50_s"] for s in se if s["diff_p50_s"] is not None]),
                                "side_effect_diff_p95_s": R.median([s["diff_p95_s"] for s in se if s["diff_p95_s"] is not None]),
                                "overlap_frac_by_boot": [v["overlap_frac"] for v in vals],
-                               "retractions_client": sum(p["retractions_total"] for v in vals for p in v["passes"] if p["kind"] == "meas"),
-                               "retractions_metric": sum((p["metrics_delta"].get(LP.METRIC_RETRACTED_REQS) or 0) for v in vals for p in v["passes"] if p["kind"] == "meas"),
+                               "retractions_client": sum(p["retractions_total"] for v in vals for p in v["passes"] if p["kind"] == "meas" and p["valid"]),
+                               "retractions_metric": sum((p["metrics_delta"].get(LP.METRIC_RETRACTED_REQS) or 0) for v in vals for p in v["passes"] if p["kind"] == "meas" and p["valid"]),
+                               "n_invalid_passes": sum(v["n_invalid_passes"] for v in vals),
                                "conc": vals[0]["conc"] if vals else None, "conc_fallback": vals[0]["conc_fallback"] if vals else None}
             if interval is not None and per_len[str(L)]["median_s"] is not None:
                 recompute_med[(radix, L)] = per_len[str(L)]["median_s"]

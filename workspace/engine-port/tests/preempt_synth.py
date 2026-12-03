@@ -51,9 +51,15 @@ def utc_stamp(t=None):
 class FakeEngine:
     """cap = concurrent decoders (the rest wait = queue); per-token sleep `tok_s`; retraction injection for the request with index == conc-1 (rid suffix) when `force_interval`."""
 
-    def __init__(self, logpath, cap=1000, tok_s=0.001, force_interval=None, pause_s=0.3, radix=True, with_metrics=True):
+    def __init__(self, logpath, cap=1000, tok_s=0.001, force_interval=None, pause_s=0.3, radix=True, with_metrics=True, flush_fail_n=0, eager_counters=False, silent_force=False):
         self.logpath, self.cap, self.tok_s, self.force_interval, self.pause_s = Path(logpath), cap, tok_s, force_interval, pause_s
         self.radix, self.with_metrics = radix, with_metrics
+        self.flush_fail_n = flush_fail_n                    # /flush_cache answers 400 this many times first (SGLang: not idle / pending requests)
+        self.eager_counters = eager_counters                # True = the old (wrong) fake: retraction counters exposed at 0 from the first scrape
+        self.silent_force = silent_force                    # forced retraction happens (counters, stall) but the log line is not written
+        self.counters_live = False                          # SGLang creates the retraction Counter children lazily: no value line before the first retraction (audit r1 B1)
+        self.flushes = 0
+        self.events = []                                    # ("flush", t) / ("req", rid) in arrival order
         self.sem = threading.Semaphore(cap)
         self.lock = threading.Lock()
         self.inflight = self.waiting = 0
@@ -79,8 +85,10 @@ class FakeEngine:
                 if self.path == "/metrics":
                     body = "# HELP x\n"
                     if eng.with_metrics:
-                        body += (f'sglang:num_retracted_requests_total{{model_name="m"}} {eng.m["req"]}\nsglang:num_retracted_input_tokens_total{{model_name="m"}} {eng.m["in"]}\n'
-                                 f'sglang:num_retracted_output_tokens_total{{model_name="m"}} {eng.m["out"]}\nsglang:prompt_tokens_total{{model_name="m"}} {eng.m["prompt"]}\n')
+                        body += f'sglang:num_running_reqs{{model_name="m"}} {float(eng.inflight)}\nsglang:prompt_tokens_total{{model_name="m"}} {eng.m["prompt"]}\n'
+                        if eng.counters_live or eng.eager_counters:
+                            body += (f'sglang:num_retracted_requests_total{{model_name="m"}} {eng.m["req"]}\nsglang:num_retracted_input_tokens_total{{model_name="m"}} {eng.m["in"]}\n'
+                                     f'sglang:num_retracted_output_tokens_total{{model_name="m"}} {eng.m["out"]}\n')
                     self._send(200, body.encode())
                 else:
                     self._send(200, b"ok")
@@ -95,7 +103,12 @@ class FakeEngine:
                 ln = int(self.headers["Content-Length"])
                 raw = self.rfile.read(ln)
                 if self.path == "/flush_cache":
-                    eng.flushes = getattr(eng, "flushes", 0) + 1
+                    with eng.lock:
+                        eng.events.append(("flush", time.time()))
+                        if eng.flush_fail_n > 0:
+                            eng.flush_fail_n -= 1
+                            return self._send(400, b"Cache not flushed because there are pending requests")
+                        eng.flushes += 1
                     return self._send(200, b"flushed")
                 if self.path == "/abort_request":
                     eng.abort.set()
@@ -103,6 +116,8 @@ class FakeEngine:
                     return self._send(200, b"ok")
                 body = json.loads(raw)
                 eng.bodies.append({k: v for k, v in body.items() if k != "input_ids"} | {"n_in": len(body["input_ids"])})
+                with eng.lock:
+                    eng.events.append(("req", body.get("rid", "")))
                 n = body["sampling_params"]["max_new_tokens"]
                 rid = body.get("rid", "")
                 idx = int(rid.rsplit(".", 1)[-1]) if rid.rsplit(".", 1)[-1].isdigit() else -1
@@ -127,9 +142,10 @@ class FakeEngine:
                             self.wfile.write(b"data: " + json.dumps(obj).encode() + b"\n\n")
                             break
                         if forced and i % eng.force_interval == 0 and i < n:
-                            eng.log("Testing retraction")
-                            eng.log("KV cache pool is full. Retract requests. #retracted_reqs: 1, #aborted_retracted_reqs: 0, #new_token_ratio: 0.1 -> 0.2")
+                            if not eng.silent_force:                      # scheduler.py:2620-2626: one line "Testing retraction. #retracted_reqs: N, #new_tokens_gained: X"
+                                eng.log("Testing retraction. #retracted_reqs: 1, #new_tokens_gained: 100")
                             retr += 1
+                            eng.counters_live = True
                             eng.m["req"] += 1
                             eng.m["in"] += len(body["input_ids"])
                             eng.m["out"] += i
@@ -198,7 +214,7 @@ BOOT_LOG = ("server_args=ServerArgs(model_path='m', disable_radix_cache={dr}, ch
             "max_mamba_cache_size: 136\nCapture cuda graph end. Time elapsed: 5.0 s\nThe server is fired up and ready to roll!\n")
 
 
-def make_spawn(created, pool=4_000_000, ctx_len=131072, cap=1000, tok_s=0.001, pause_s=0.3, fail_boots=0, no_graph=False, with_metrics=True):
+def make_spawn(created, pool=4_000_000, ctx_len=131072, cap=1000, tok_s=0.001, pause_s=0.3, fail_boots=0, no_graph=False, with_metrics=True, no_ctx_line=False, **eng_kw):
     """ctx.spawn replacement.  `created` collects (name, argv, env, engine).  The first `fail_boots` spawns die before ready (BOOT_FAIL path)."""
     state = {"n": 0}
 
@@ -208,7 +224,7 @@ def make_spawn(created, pool=4_000_000, ctx_len=131072, cap=1000, tok_s=0.001, p
         forced = env.get("SGLANG_TEST_RETRACT") == "1"
         interval = int(env["SGLANG_TEST_RETRACT_INTERVAL"]) if forced else None
         radix = "--disable-radix-cache" not in argv
-        eng = FakeEngine(log_path, cap=cap, tok_s=tok_s, force_interval=interval, pause_s=pause_s, radix=radix, with_metrics=with_metrics)
+        eng = FakeEngine(log_path, cap=cap, tok_s=tok_s, force_interval=interval, pause_s=pause_s, radix=radix, with_metrics=with_metrics, **eng_kw)
         created.append((name, list(argv), dict(env), eng))
         if state["n"] <= fail_boots:
             Path(log_path).write_text("starting\nTraceback: boom\n")
@@ -216,6 +232,8 @@ def make_spawn(created, pool=4_000_000, ctx_len=131072, cap=1000, tok_s=0.001, p
             p._alive = False
             return p
         text = BOOT_LOG.format(dr=str(not radix), pool=pool, ctx=ctx_len)
+        if no_ctx_line:
+            text = text.replace(", context_len=" + str(ctx_len), "")
         if no_graph:
             text = text.replace("Capture cuda graph end. Time elapsed: 5.0 s\n", "")
         Path(log_path).write_text(text)

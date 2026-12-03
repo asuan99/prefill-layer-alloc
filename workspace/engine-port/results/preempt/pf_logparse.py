@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Server-log and /metrics parsers of the preemption Job (PREREG rev0.2 sec 4).  CPU only, no I/O.
+"""Server-log and /metrics parsers of the preemption Job (PREREG rev1 sec 4).  CPU only, no I/O.
 
 Log stamps are read as UTC (the Job sets TZ=UTC and SGLANG_LOG_MS=1); a log without millisecond stamps is flagged `ms_resolution` False.
 Strings counted (sec 4): "KV cache pool is full. Retract requests.", "#retracted_reqs", "Testing retraction", "retract_decode: aborted last request".
+Audit r1 (2026-12-03): a forced-retraction line is "Testing retraction. #retracted_reqs: N, ..." (scheduler.py:2620-2626), so it always carries the count; the former
+"Testing retraction"-only substitute for event times is gone (m2) -- an event is a line with `#retracted_reqs: N` and N >= 1, nothing else.
 """
 from __future__ import annotations
 
@@ -26,7 +28,7 @@ _TS_ANY = re.compile(_TS)
 _RETR = re.compile(r"#retracted_reqs: (\d+)")
 _ABORTED_RETR = re.compile(r"#aborted_retracted_reqs: (\d+)")
 _UNI = re.compile(r"Req Time Stats\(rid=(?P<rid>[^,]+), input len=(?P<inp>\d+), output len=(?P<out>\d+), type=unified\): "
-                  r"queue_duration=(?P<q>[\d.]+)ms, forward_duration=(?P<f>[\d.]+)ms, start_time=(?P<start>[\d.]+)")
+                  r"queue_duration=(?P<q>-?[\d.]+)ms, forward_duration=(?P<f>[\d.]+)ms, start_time=(?P<start>[\d.]+)")
 _SEC = {}
 
 
@@ -76,9 +78,8 @@ def parse_stats(text: str) -> dict:
 
 def parse_retract_log(text: str) -> dict:
     """Retraction strings of a server log.
-    events: one per line with "#retracted_reqs: N" (the engine's retraction message) {t, n, pool_full, aborted}, plus one per "Testing retraction" line {t, n None, testing}.
-    counts: the four registered strings.  `event_times` = times of events that retract >= 1 request when the log says so; in a forced boot where only "Testing retraction"
-    lines carry a stamp (probe_2026-12-02: no "KV cache pool is full" line) the "Testing retraction" times are the candidates (`event_source`)."""
+    events: one per line with "#retracted_reqs: N" (the engine's retraction message) {t, n, pool_full, aborted}, plus one per bare "Testing retraction" line {t, n None, testing}.
+    counts: the four registered strings.  `event_times` = times of the lines with `#retracted_reqs: N`, N >= 1 -- the only event definition (audit r1 m2)."""
     ev, counts = [], {STR_POOL_FULL: 0, STR_RETRACTED: 0, STR_TESTING: 0, STR_ABORT_LAST: 0}
     for ln in text.splitlines():
         hit_pool, hit_ret, hit_test, hit_abort = STR_POOL_FULL in ln, STR_RETRACTED in ln, STR_TESTING in ln, STR_ABORT_LAST in ln
@@ -96,20 +97,18 @@ def parse_retract_log(text: str) -> dict:
         elif hit_abort:
             ev.append({"t": t, "n": None, "n_aborted": None, "pool_full": False, "testing": False, "kind": "aborted_last"})
     real = [e for e in ev if e["kind"] == "retract" and (e["n"] or 0) >= 1]
-    if real:
-        times, src = [e["t"] for e in real], "retracted_reqs"
-    else:
-        times, src = [e["t"] for e in ev if e["kind"] == "testing"], "testing_retraction"
-    return {"events": ev, "counts": counts, "event_times": [t for t in times if t is not None], "event_source": src,
+    return {"events": ev, "counts": counts, "event_times": [e["t"] for e in real if e["t"] is not None], "event_source": "retracted_reqs",
             "n_retracted_from_log": sum((e["n"] or 0) for e in real)}
 
 
 def parse_req_time_stats(text: str) -> dict:
-    """{rid: {queue_s, forward_s, start_s, entry_s, input_len, output_len}}; entry_s = start + queue = first forward entry (the admission instant)."""
+    """{rid: {queue_s, retracted, forward_s, start_s, entry_s, input_len, output_len}}; entry_s = start + queue = first forward entry (the admission instant).
+    queue_duration is forward_entry_time - wait_queue_entry_time and a retraction re-stamps the latter (req_time_stats.py:590-610), so it can be NEGATIVE: such a request
+    is marked `retracted` True and its queue_s is not an admission wait (audit r1 M5)."""
     out = {}
     for m in _UNI.finditer(text):
         g = m.groupdict()
-        out[g["rid"]] = {"queue_s": float(g["q"]) / 1e3, "forward_s": float(g["f"]) / 1e3, "start_s": float(g["start"]),
+        out[g["rid"]] = {"queue_s": float(g["q"]) / 1e3, "retracted": float(g["q"]) < 0, "forward_s": float(g["f"]) / 1e3, "start_s": float(g["start"]),
                          "entry_s": float(g["start"]) + float(g["q"]) / 1e3, "input_len": int(g["inp"]), "output_len": int(g["out"])}
     return out
 
@@ -139,13 +138,17 @@ METRIC_RETRACTED_REQS = "sglang:num_retracted_requests_total"
 METRIC_RETRACTED_IN = "sglang:num_retracted_input_tokens_total"
 METRIC_RETRACTED_OUT = "sglang:num_retracted_output_tokens_total"
 METRIC_PROMPT_TOKENS = "sglang:prompt_tokens_total"                  # server-side count of prompt tokens (secondary denominator; absent -> None)
-METRICS = (METRIC_RETRACTED_REQS, METRIC_RETRACTED_IN, METRIC_RETRACTED_OUT, METRIC_PROMPT_TOKENS)
+METRIC_RUNNING = "sglang:num_running_reqs"                           # always-on gauge: proof that the scrape saw a live SGLang /metrics body
+RETRACT_COUNTERS = (METRIC_RETRACTED_REQS, METRIC_RETRACTED_IN, METRIC_RETRACTED_OUT)
+ALWAYS_ON = (METRIC_RUNNING, METRIC_PROMPT_TOKENS)                   # present from the first scrape on (a Counter .labels() child exists only after its first inc())
+METRICS = (METRIC_RETRACTED_REQS, METRIC_RETRACTED_IN, METRIC_RETRACTED_OUT, METRIC_PROMPT_TOKENS, METRIC_RUNNING)
 _LAB = re.compile(r'(\w+)="((?:[^"\\]|\\.)*)"')
 
 
 def parse_metrics(text: str) -> dict:
-    """Sum over label sets of every registered counter present in a Prometheus text body: {name: float}.  A counter that never appears is absent (not 0): a server
-    that has no such metric must be told apart from one that counted 0."""
+    """Sum over label sets of every registered metric present in a Prometheus text body: {name: float}.  A name that never appears is absent here.  The retraction
+    counters are lazily created by SGLang (the first `.labels()` call is the first retraction, metrics_collector.py:885-890, scheduler.py:2599), so ABSENT counter + a
+    present always-on metric (`scrape_ok`) means 0 retractions (audit r1 B1); with NO always-on metric the scrape is not a SGLang /metrics body at all."""
     out = {}
     for ln in text.splitlines():
         ln = ln.strip()
@@ -165,3 +168,23 @@ def parse_metrics(text: str) -> dict:
 
 def metrics_delta(m0: dict, m1: dict) -> dict:
     return {k: (m1[k] - m0.get(k, 0.0)) for k in m1}
+
+
+def scrape_ok(m: dict) -> bool:
+    """A scrape counts only when an always-on metric is present (the body is a live SGLang /metrics, not an empty or foreign body)."""
+    return any(k in m for k in ALWAYS_ON)
+
+
+def retract_delta(m0: dict, m1: dict) -> dict:
+    """The three retraction counters' delta with absent = 0 (lazy counters), plus the registered always-on / request deltas when present."""
+    out = {k: m1.get(k, 0.0) - m0.get(k, 0.0) for k in RETRACT_COUNTERS}
+    for k in (METRIC_PROMPT_TOKENS,):
+        if k in m1:
+            out[k] = m1[k] - m0.get(k, 0.0)
+    return out
+
+
+def retract_lines_in(events: list, t0: float, t1: float) -> dict:
+    """Log lines "#retracted_reqs: N" with N >= 1 stamped in [t0, t1]: {lines, n} (cross-check of the /metrics counters, audit r1 B1)."""
+    ev = [e for e in events if e["kind"] == "retract" and (e["n"] or 0) >= 1 and e["t"] is not None and t0 <= e["t"] <= t1]
+    return {"lines": len(ev), "n": sum(e["n"] for e in ev)}

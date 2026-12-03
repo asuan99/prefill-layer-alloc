@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Registered constants, plan, command builders and time model of the preemption-frequency + retraction-cost Job
-(PREREG_PREEMPT_FREQ rev0.2 DRAFT, NOT SEALED).  CPU only; starts nothing.
+(PREREG_PREEMPT_FREQ rev1 DRAFT, audit r1 applied 2026-12-03, NOT SEALED).  CPU only; starts nothing.
 
 Three stages, one single-GPU SGLang unified server per boot (SGLang defaults: chunked prefill, memory fraction and running-request cap automatic):
   ladder  prior ladder (Nano, radix ON): arrival rate up the grid until the waiting-request count of the second half of a cell trends upward -> lambda_sat.
@@ -92,6 +92,9 @@ RT_CONTROL_BOOTS_PER_RADIX = 1                         # same arguments, switch 
 RT_IDS_COMPARED = 128                                  # first output tokens compared forced vs control
 RT_OVERLAP_MAX = 0.10                                  # PROPOSED: share of re-admission windows overlapping another window above which INTERVAL 128 is run for that (radix, length)
 RT_RADIX = ("on", "off")
+FOLLOWUP_LENGTHS = (65536, 126976)                     # audit r1 M6 (main-session decision 2026-12-03): INTERVAL 128 follow-up boots run Job-internally only for these two lengths
+                                                       # (2 boots per radix setting, worst case counted in the Job 1 cap); any other length that trips the overlap rule is recorded
+                                                       # as "follow-up needed" in RUN_DONE.json (separate-Job candidate), never run inside Job 1
 MEM_USE_LIMIT = 0.85                                   # PROPOSED: concurrency fits when n x (L + out) <= this x pool tokens (as xl_spec.MEM_USE_LIMIT)
 
 # ---- failure handling ----------------------------------------------------------------------------------------------------
@@ -99,6 +102,9 @@ MAX_ATTEMPTS = 2                                       # boot attempts per boot,
 MAX_REBOOTS_TOTAL = 3                                  # Job-wide
 READY_MARK = XS.READY_MARK
 BOOT_TIMEOUT_S = 900.0
+FLUSH_TRIES = 4                                        # audit r1 M4: /flush_cache answers 400 while any request is pending (http_server.py:720-733); retried this many times, FLUSH_WAIT_S apart
+FLUSH_WAIT_S = 2.0
+FLUSH_TIMEOUT_S = 30.0                                 # HTTP timeout of one flush call
 REQUEST_TIMEOUT_S = 1800.0                             # a retracted 126,976-token request at overload can wait a long time; the drain rule ends cells first
 HOST, PORT = XS.HOST, XS.UNIFIED_PORT
 LOG_ENV = {"SGLANG_LOG_MS": "1", "SGLANG_LOG_FORWARD_ITERS": "1", "TZ": "UTC"}     # ms stamps; the analysis reads log stamps as UTC (as xg_spec)
@@ -114,6 +120,15 @@ def sha(obj) -> str:
 
 def ladder_rates() -> list:
     return [round(LADDER_BASE * LADDER_FACTOR ** k, 4) for k in range(LADDER_N)]
+
+
+def lambda_in_grid(x) -> bool:
+    """Audit r1 M2: a lambda_sat handed in from outside must be an element of the registered ladder (its value is a rung rate, never a free number)."""
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return False
+    return any(abs(v - r) <= 1e-9 for r in ladder_rates())
 
 
 def freq_rates(lambda_sat: float) -> dict:
@@ -290,6 +305,7 @@ BOOT_S = {"nano": 111.0, "a31": 105.0}                 # xl_spec v5 probe boots 
 STOP_S = 10.0
 WARM_S = 60.0
 CELL_OVERHEAD_S = 120.0                                # PROPOSED: mean drain beyond the 600 s + flush + scrapes
+CELL_WORST_OVERHEAD_S = 70.0                           # audit r1 m1: worst cell = CELL_S + DRAIN_S (every cell drains to the end, then abort) + this (flush retries, scrapes, abort join)
 DECODE_MEAS_FACTOR = 1.6                               # measured / lower-bound decode step (2026-11-17 fixed-batch audit range 1.26-1.95, mid)
 HBM_BPS = 2.039e12
 
@@ -307,14 +323,14 @@ def idle_s(model="nano") -> float:
     return sum(IDLE_REPS[L] * (_prefill_s(L, model) + IDLE_OUT * _decode_step_s(1, L) + 0.1) for L in IDLE_LENGTHS)
 
 
-def rt_boot_s(radix_on: bool, forced: bool) -> float:
+def rt_boot_s(radix_on: bool, forced: bool, lengths=RT_LENGTHS, interval: int = RT_INTERVALS[0]) -> float:
     """One retraction boot: per length 3 passes (1 warm + 2 measured).  A pass = 8 initial prefills + 512 decode steps (+ 8 recomputes when forced; radix ON
-    recomputes only the part the cache lost: modelled at 25 % of a full prefill, PROPOSED)."""
+    recomputes only the part the cache lost: modelled at 25 % of a full prefill, PROPOSED).  `lengths` / `interval` = a follow-up boot (INTERVAL 128, two lengths)."""
     tot = 0.0
-    for L in RT_LENGTHS:
+    for L in lengths:
         init = RT_CONC * _prefill_s(L)                      # conservative: radix ON passes 2-3 would hit the prompt cache
         dec = RT_OUT * _decode_step_s(RT_CONC, L + RT_OUT // 2)
-        rec = (RT_OUT // RT_INTERVALS[0]) * _prefill_s(L + RT_OUT // 2) * (0.25 if radix_on else 1.0) if forced else 0.0
+        rec = (RT_OUT // interval) * _prefill_s(L + RT_OUT // 2) * (0.25 if radix_on else 1.0) if forced else 0.0
         tot += (sum(RT_PASSES.values())) * (init + dec + rec + 10.0)       # + flush / client slack
     return BOOT_S["nano"] + STOP_S + WARM_S + tot
 
@@ -332,7 +348,15 @@ def boot_time_s(b: dict) -> float:
 def boot_worst_s(b: dict) -> float:
     if b["stage"] == "ladder":
         return BOOT_S["nano"] + STOP_S + WARM_S + idle_s("nano") + LADDER_N * (LADDER_CELL_S + CELL_OVERHEAD_S)
+    if b["stage"] == "freq":                               # audit r1 m1: every cell runs to the end of its drain window and is aborted
+        return BOOT_S[b["model"]] + STOP_S + WARM_S + idle_s(b["model"]) + len(FRACS) * len(SEEDS) * (CELL_S + DRAIN_S + CELL_WORST_OVERHEAD_S)
     return boot_time_s(b)
+
+
+def followup_worst_s(boots: list) -> float:
+    """Audit r1 M6: worst case of the Job-internal INTERVAL-128 follow-up boots = RT_BOOTS_PER_RADIX boots per selected radix setting, lengths FOLLOWUP_LENGTHS only."""
+    radix_sel = {b["radix"] for b in boots if b["stage"] == "retract"}
+    return sum(RT_BOOTS_PER_RADIX * rt_boot_s(r, True, FOLLOWUP_LENGTHS, RT_INTERVALS[1]) for r in radix_sel)
 
 
 def hard_cap_min(total_min: float) -> int:
@@ -342,12 +366,13 @@ def hard_cap_min(total_min: float) -> int:
 def time_model(plan=None, stages=None, configs=None) -> dict:
     sel = select(plan or make_plan(), stages, configs)
     per = {b["boot_id"]: boot_time_s(b) for b in sel["boots"]}
-    worst = sum(boot_worst_s(b) for b in sel["boots"])
+    fw = followup_worst_s(sel["boots"])
+    worst = sum(boot_worst_s(b) for b in sel["boots"]) + fw
     total = sum(per.values()) / 60.0
     by_stage = {s: round(sum(boot_time_s(b) for b in sel["boots"] if b["stage"] == s) / 60.0, 1) for s in STAGES}
     cap = hard_cap_min(max(total, worst / 60.0))
     return {"per_boot_min": {k: round(v / 60.0, 1) for k, v in per.items()}, "by_stage_min": by_stage, "expected_min": round(total, 1),
-            "worst_case_min": round(worst / 60.0, 1), "hard_cap_min": cap, "gpu_hours_expected": round(total / 60.0, 2),
+            "worst_case_min": round(worst / 60.0, 1), "followup_worst_min": round(fw / 60.0, 1), "hard_cap_min": cap, "gpu_hours_expected": round(total / 60.0, 2),
             "within_360_min_principle": cap <= HARD_CAP_PRINCIPLE_MIN, "selection": sel["selection"], "n_boots": len(sel["boots"])}
 
 

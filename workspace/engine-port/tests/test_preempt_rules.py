@@ -120,8 +120,12 @@ def cell(retracted, requests, rec_tok, pre_tok, n_runs=4):
     return {"retracted": retracted, "requests": requests, "recomputed_tokens": rec_tok, "prefill_tokens": pre_tok, "n_runs": n_runs}
 
 
+SAT = {"status": "OK", "saturated": True}                  # the pooled 1.2 lambda_sat cell is saturated (audit r1 M3): the nominal positions are confirmed
+
+
 class LabelTest(unittest.TestCase):
     def lab(self, c06, c09, **kw):
+        kw.setdefault("sat12", SAT)
         return R.frequency_label({0.6: c06, 0.9: c09}, **kw)["label"]
 
     def test_fold_both_below_one_percent(self):
@@ -154,7 +158,7 @@ class LabelTest(unittest.TestCase):
         self.assertEqual(self.lab(cell(99, 10000, 0, 10000), cell(0, 100, 0, 10000)), "접음")
 
     def test_too_few_runs_withholds_the_label(self):
-        r = R.frequency_label({0.6: cell(0, 1000, 0, 10000, n_runs=3), 0.9: cell(0, 1000, 0, 10000)})
+        r = R.frequency_label({0.6: cell(0, 1000, 0, 10000, n_runs=3), 0.9: cell(0, 1000, 0, 10000)}, sat12=SAT)
         self.assertEqual(r["label"], "판정 불가")
         self.assertIn("3 valid runs", r["reason"])
 
@@ -166,7 +170,66 @@ class LabelTest(unittest.TestCase):
 
     def test_other_fractions_are_ignored(self):
         cells = {0.6: cell(0, 1000, 0, 10000), 0.9: cell(0, 1000, 0, 10000), 1.2: cell(900, 1000, 9000, 10000)}
-        self.assertEqual(R.frequency_label(cells)["label"], "접음")
+        self.assertEqual(R.frequency_label(cells, sat12=SAT)["label"], "접음")
+
+    # ---- audit r1 M1: lower / upper bound of the retracted-request count ----
+    def test_bounds_with_the_same_label_keep_it(self):
+        c06 = dict(cell(0, 1000, 0, 10000), retracted_hi=5)                      # 0 .. 5 of 1000 = below 1 % either way
+        self.assertEqual(self.lab(c06, cell(0, 1000, 0, 10000)), "접음")
+
+    def test_bounds_with_different_labels_are_unobserved(self):
+        c06 = dict(cell(0, 1000, 0, 10000), retracted_hi=10)                     # lower 0 % (fold), upper exactly 1 % (hold)
+        r = R.frequency_label({0.6: c06, 0.9: cell(0, 1000, 0, 10000)}, sat12=SAT)
+        self.assertEqual(r["label"], R.UNOBSERVED)
+        self.assertEqual((r["label_lower"], r["label_upper"]), ("접음", "보류"))
+        c09 = dict(cell(40, 1000, 0, 10000), retracted_hi=50)                    # hold .. keep
+        self.assertEqual(R.frequency_label({0.6: cell(0, 1000, 0, 10000), 0.9: c09}, sat12=SAT)["label"], R.UNOBSERVED)
+
+    def test_keep_on_the_lower_bound_stays_keep(self):
+        c06 = dict(cell(50, 1000, 0, 10000), retracted_hi=80)
+        self.assertEqual(self.lab(c06, cell(0, 1000, 0, 10000)), "유지")
+
+    # ---- audit r1 M3: the 1.2 lambda_sat cell must be saturated ----
+    def test_unsaturated_1_2_cell_withholds_every_label(self):
+        for sat in (None, {"status": "OK", "saturated": False}, {"status": "NO_DATA", "saturated": False}, {"status": "ABSENT", "saturated": False}):
+            for c06, c09, want in ((cell(0, 1000, 0, 10000), cell(0, 1000, 0, 10000), "접음"), (cell(50, 1000, 0, 10000), cell(0, 1000, 0, 10000), "유지"),
+                                   (cell(20, 1000, 0, 10000), cell(0, 1000, 0, 10000), "보류")):
+                r = R.frequency_label({0.6: c06, 0.9: c09}, sat12=sat)
+                self.assertEqual(r["label"], R.UNLOCATED)
+                self.assertEqual(r["label_if_located"], want)                 # recorded, not a label
+        self.assertEqual(R.UNLOCATED, "판정 불가(λsat 위치 미확인)")
+
+    def test_default_without_sat12_is_withheld(self):
+        self.assertEqual(R.frequency_label({0.6: cell(0, 1000, 0, 10000), 0.9: cell(0, 1000, 0, 10000)})["label"], R.UNLOCATED)
+
+
+class PooledSaturationTest(unittest.TestCase):
+    def runs(self, kind, n=4, **kw):
+        return [series(kind, seed=i + 1, **kw) for i in range(n)]
+
+    def test_pooled_ramps_are_saturated_flat_are_not(self):
+        self.assertTrue(R.saturation_pooled(self.runs("ramp"), cell_s=600.0)["saturated"])
+        r = R.saturation_pooled(self.runs("flat"), cell_s=600.0)
+        self.assertEqual(r["status"], "OK")
+        self.assertFalse(r["saturated"])
+        self.assertEqual(r["n_runs"], 4)
+
+    def test_one_ramping_run_among_flat_ones_is_judged_on_the_pool(self):
+        runs = self.runs("flat", n=3, noise=0.3) + [series("ramp", seed=9, slope=0.2, noise=0.3)]
+        r = R.saturation_pooled(runs, cell_s=600.0)
+        self.assertGreater(r["slope"], 0.0)
+        self.assertEqual(r["n_bins"], 4 * 30)
+
+    def test_no_runs_and_too_few_bins_are_no_data(self):
+        self.assertEqual(R.saturation_pooled([], cell_s=600.0)["status"], "NO_DATA")
+        r = R.saturation_pooled([([301.0, 305.0], [9, 99])], cell_s=600.0)
+        self.assertEqual((r["status"], r["saturated"]), ("NO_DATA", False))
+
+    def test_pooling_does_not_mix_in_runs_by_block(self):
+        # deterministic with the seed
+        a = R.saturation_pooled(self.runs("ramp"), cell_s=600.0)
+        b = R.saturation_pooled(self.runs("ramp"), cell_s=600.0)
+        self.assertEqual((a["lo"], a["hi"]), (b["lo"], b["hi"]))
 
 
 class CautionTest(unittest.TestCase):

@@ -56,12 +56,25 @@ class RetractTest(unittest.TestCase):
         self.assertEqual(r["n_retracted_from_log"], 3)
         self.assertTrue(r["events"][1]["pool_full"])
 
-    def test_forced_mode_with_only_testing_lines(self):
+    def test_bare_testing_lines_are_not_events(self):
+        # audit r1 m2: the "Testing retraction"-only substitute for event times is gone; an event needs `#retracted_reqs: N`, N >= 1
         txt = "[2026-12-02 08:00:41.000] Testing retraction\n[2026-12-02 08:00:42.000] Testing retraction\n"
         r = LP.parse_retract_log(txt)
-        self.assertEqual(r["event_source"], "testing_retraction")
-        self.assertEqual(len(r["event_times"]), 2)
+        self.assertEqual(r["event_source"], "retracted_reqs")
+        self.assertEqual(r["event_times"], [])
+        self.assertEqual(r["counts"][LP.STR_TESTING], 2)
         self.assertEqual(r["n_retracted_from_log"], 0)
+
+    def test_real_forced_line_is_an_event_and_zero_count_is_not(self):
+        # scheduler.py:2620-2626: "Testing retraction. #retracted_reqs: N, #new_tokens_gained: X" (no "KV cache pool is full")
+        txt = ("[2026-12-02 08:00:41.000] Testing retraction. #retracted_reqs: 1, #new_tokens_gained: 120\n"
+               "[2026-12-02 08:00:42.000] Testing retraction. #retracted_reqs: 0, #new_tokens_gained: 0\n")
+        r = LP.parse_retract_log(txt)
+        self.assertEqual(len(r["event_times"]), 1)
+        self.assertEqual(r["n_retracted_from_log"], 1)
+        self.assertTrue(r["events"][0]["testing"] and not r["events"][0]["pool_full"])
+        self.assertEqual(LP.retract_lines_in(r["events"], LP.utc_sec("2026-12-02 08:00:40"), LP.utc_sec("2026-12-02 08:00:50")), {"lines": 1, "n": 1})
+        self.assertEqual(LP.retract_lines_in(r["events"], LP.utc_sec("2026-12-02 08:00:42"), LP.utc_sec("2026-12-02 08:00:50")), {"lines": 0, "n": 0})
 
     def test_empty_log(self):
         r = LP.parse_retract_log("nothing here\n")
@@ -69,7 +82,36 @@ class RetractTest(unittest.TestCase):
         self.assertEqual(sum(r["counts"].values()), 0)
 
 
+class MetricsTest(unittest.TestCase):
+    LIVE = 'sglang:num_running_reqs{model_name="m"} 3.0\nsglang:prompt_tokens_total{model_name="m"} 100.0\n'
+
+    def test_lazy_counters_absent_means_zero_when_the_scrape_is_live(self):
+        m0, m1 = LP.parse_metrics("# HELP x\n" + self.LIVE), LP.parse_metrics("# HELP x\n" + self.LIVE)
+        self.assertTrue(LP.scrape_ok(m0) and LP.scrape_ok(m1))
+        self.assertNotIn(LP.METRIC_RETRACTED_REQS, m1)
+        d = LP.retract_delta(m0, m1)
+        self.assertEqual((d[LP.METRIC_RETRACTED_REQS], d[LP.METRIC_RETRACTED_IN], d[LP.METRIC_RETRACTED_OUT]), (0.0, 0.0, 0.0))
+
+    def test_counter_born_between_the_scrapes(self):
+        m0 = LP.parse_metrics(self.LIVE)
+        m1 = LP.parse_metrics(self.LIVE + 'sglang:num_retracted_requests_total{model_name="m"} 3.0\nsglang:num_retracted_input_tokens_total{model_name="m"} 3000.0\n'
+                              'sglang:num_retracted_output_tokens_total{model_name="m"} 90.0\n')
+        self.assertEqual(LP.retract_delta(m0, m1)[LP.METRIC_RETRACTED_REQS], 3.0)
+
+    def test_empty_or_foreign_body_is_not_a_scrape(self):
+        self.assertFalse(LP.scrape_ok(LP.parse_metrics("")))
+        self.assertFalse(LP.scrape_ok(LP.parse_metrics("# HELP x\nfoo_total 1\n")))
+
+
 class ReqStatsTest(unittest.TestCase):
+    def test_negative_queue_duration_is_read_and_marked_retracted(self):
+        # a retraction re-stamps wait_queue_entry_time after forward_entry_time (req_time_stats.py:590-610): queue_duration < 0 (audit r1 M5)
+        line = "[2026-12-02 08:00:45.000] Req Time Stats(rid=a, input len=10, output len=5, type=unified): queue_duration=-1234.50ms, forward_duration=1.00ms, start_time=5.0\n"
+        q = LP.parse_req_time_stats(line)["a"]
+        self.assertAlmostEqual(q["queue_s"], -1.2345)
+        self.assertTrue(q["retracted"])
+        self.assertFalse(LP.parse_req_time_stats(LOG)["job.cell.s1r5"]["retracted"])
+
     def test_queue_duration_and_entry(self):
         r = LP.parse_req_time_stats(LOG)
         q = r["job.cell.s1r5"]

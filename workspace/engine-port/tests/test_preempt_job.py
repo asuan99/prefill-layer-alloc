@@ -90,13 +90,55 @@ class JobGateTest(unittest.TestCase):
             r = run_job(PF / "pf_job.sh", {**TEST, "PDMUX_PREEMPT_STAGES": "retract", "PDMUX_PREEMPT_CONFIGS": "a31_on"}, str(Path(t) / "s2"))
             self.assertEqual(r.returncode, 16)
 
-    def test_freq_without_ladder_needs_lambda_sat(self):
+    def test_freq_without_ladder_needs_the_ladder_job(self):
+        import test_preempt_lambda as TL
         with tempfile.TemporaryDirectory() as t:
-            r = run_job(PF / "pf_job.sh", {**TEST, "PDMUX_PREEMPT_STAGES": "freq", "PDMUX_PREEMPT_CONFIGS": "n_on"}, str(Path(t) / "s"))
+            t = Path(t)
+            env = {**TEST, "PDMUX_PREEMPT_STAGES": "freq", "PDMUX_PREEMPT_CONFIGS": "n_on"}
+            r = run_job(PF / "pf_job.sh", env, str(t / "s"))
             self.assertEqual(r.returncode, 16)
-            self.assertIn("LAMBDA_SAT", r.stderr)
-            r = run_job(PF / "pf_job.sh", {**TEST, "PDMUX_PREEMPT_STAGES": "freq", "PDMUX_PREEMPT_CONFIGS": "n_on", "PDMUX_PREEMPT_LAMBDA_SAT": "0.8"}, str(Path(t) / "s2"))
+            self.assertIn("LADDER_FROM", r.stderr)
+            # a finished, checksummed Job 2 export is accepted; the value comes from its LADDER_RESULT.json
+            d = TL.export(t / "io" / "results")
+            r = run_job(PF / "pf_job.sh", {**env, "PDMUX_PREEMPT_LADDER_FROM": TL.JOB2, "PDMUX_PREEMPT_LADDER_DIR": str(d)}, str(t / "s2"))
             self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn(f"lambda_sat={S.ladder_rates()[4]}", (t / "s2" / "selection.txt").read_text())
+            self.assertEqual(json.loads((t / "s2" / "LAMBDA_PROVENANCE.json").read_text())["job_name"], TL.JOB2)
+
+    def test_default_ladder_dir_is_the_object_volume_results_of_the_named_job(self):
+        import test_preempt_lambda as TL
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            TL.export(t / "io" / "results")
+            env = {**TEST, "PDMUX_PREEMPT_STAGES": "freq", "PDMUX_PREEMPT_CONFIGS": "n_on", "PDMUX_PREEMPT_LADDER_FROM": TL.JOB2, "PDMUX_IO": str(t / "io")}
+            self.assertEqual(run_job(PF / "pf_job.sh", env, str(t / "s")).returncode, 0)
+
+    def test_free_lambda_number_is_refused(self):
+        with tempfile.TemporaryDirectory() as t:
+            r = run_job(PF / "pf_job.sh", {**TEST, "PDMUX_PREEMPT_STAGES": "freq", "PDMUX_PREEMPT_CONFIGS": "n_on", "PDMUX_PREEMPT_LAMBDA_SAT": "0.8"}, str(Path(t) / "s"))
+            self.assertEqual(r.returncode, 16)
+            self.assertIn("not accepted", r.stderr)
+
+    def test_unfinished_tampered_or_wrong_named_ladder_job_is_refused(self):
+        import test_preempt_lambda as TL
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            env = {**TEST, "PDMUX_PREEMPT_STAGES": "freq", "PDMUX_PREEMPT_CONFIGS": "n_on"}
+            for i, (kw, name) in enumerate(((dict(done=None), TL.JOB2), (dict(tamper=True), TL.JOB2), (dict(), "pdmux-other-job"))):
+                d = TL.export(t / f"io{i}" / "results", **kw)
+                r = run_job(PF / "pf_job.sh", {**env, "PDMUX_PREEMPT_LADDER_FROM": name, "PDMUX_PREEMPT_LADDER_DIR": str(d)}, str(t / f"s{i}"))
+                self.assertEqual(r.returncode, 16, (kw, name, r.stderr))
+                self.assertIn("ABORT_LAMBDA", r.stderr)
+
+    def test_ladder_from_is_refused_with_a_ladder_stage_or_without_freq(self):
+        import test_preempt_lambda as TL
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            d = TL.export(t / "io" / "results")
+            base = {"PDMUX_PREEMPT_LADDER_FROM": TL.JOB2, "PDMUX_PREEMPT_LADDER_DIR": str(d), "PDMUX_PREEMPT_CONFIGS": "n_on"}
+            for i, st in enumerate(("ladder,freq", "ladder", "retract")):
+                r = run_job(PF / "pf_job.sh", {**TEST, **base, "PDMUX_PREEMPT_STAGES": st}, str(t / f"s{i}"))
+                self.assertEqual(r.returncode, 16, (st, r.stderr))
 
     def test_retract_only_job_is_selectable_and_cap_comes_from_the_time_model(self):
         with tempfile.TemporaryDirectory() as t:

@@ -1,15 +1,18 @@
 #!/bin/bash
-# Job target of PREREG_PREEMPT_FREQ (rev0.2 DRAFT): preemption frequency (prior ladder + 3 configs x 3 rates x 2 seeds x 2 boots) and forced-retraction cost, 1 x A100.
+# Job target of PREREG_PREEMPT_FREQ (rev1 DRAFT, audit r1 applied 2026-12-03): preemption frequency (prior ladder + 3 configs x 3 rates x 2 seeds x 2 boots) and forced-retraction cost, 1 x A100.
 # NOT SEALED: refuses unless PDMUX_PREEMPT_SEALED=1 (after the seal) or PDMUX_PREEMPT_TEST_MODE=1 (CPU tests).
 #
 #   PDMUX_VESSL_ENV=workspace/engine-port/scripts/vessl/vessl.sg312.env \
 #   launch.sh --campaign preempt --target workspace/engine-port/results/preempt/pf_job.sh \
-#     --env PDMUX_PREEMPT_SEALED=1 --env PDMUX_PREEMPT_STAGES=retract [--env PDMUX_PREEMPT_CONFIGS=n_on,n_off] [--env PDMUX_PREEMPT_LAMBDA_SAT=<req/s>]
+#     --env PDMUX_PREEMPT_SEALED=1 --env PDMUX_PREEMPT_STAGES=retract [--env PDMUX_PREEMPT_CONFIGS=n_on,n_off] [--env PDMUX_PREEMPT_LADDER_FROM=<Job 2 name>]
 #
 # STAGE SELECTION (one Job <= 360 min principle; the whole plan is ~12 h expected, so it is split):
 #   PDMUX_PREEMPT_STAGES   comma list of retract | ladder | freq (default: retract,ladder,freq = everything; refused when over 360 min unless PDMUX_PREEMPT_ALLOW_LONG=1)
 #   PDMUX_PREEMPT_CONFIGS  comma list of n_on | n_off | a31_on (default all).  stage ladder needs n_on; stage retract has no a31_on boots.
-#   PDMUX_PREEMPT_LAMBDA_SAT  absolute lambda_sat (req/s) from an earlier ladder Job; REQUIRED when stage freq runs without stage ladder, ignored otherwise
+#   PDMUX_PREEMPT_LADDER_FROM  NAME of the earlier ladder Job (Job 2); REQUIRED when stage freq runs without stage ladder, refused otherwise.  The Job reads
+#                          ${PDMUX_IO:-/io}/results/<NAME>/ (override: PDMUX_PREEMPT_LADDER_DIR) through pf_lambda.py: DONE exit_code=0, SHA256SUMS match, LADDER_RESULT.json
+#                          status OK + job_name + lambda_sat an element of the registered ladder.  There is no free-number input (audit r1 M2; a set
+#                          PDMUX_PREEMPT_LAMBDA_SAT is refused).  Provenance -> ${summary}/LAMBDA_PROVENANCE.json and raw/LAMBDA_SAT_GIVEN.json.
 #   PDMUX_PREEMPT_TRACE    path of conversation_trace.jsonl (default ${HF_HOME:-/data/hf}/raw/mooncake/conversation_trace.jsonl); sha256 b8cbb061... is checked
 # The hard cap is computed from the time model of the SELECTED boots (pf_spec.py cap <stages> <configs>), never typed here.
 #
@@ -28,11 +31,13 @@ raw="${summary}/raw"
 cache="${PDMUX_PREEMPT_CACHE:-${data}/runs/${name}/preempt_cache}"
 stages="${PDMUX_PREEMPT_STAGES:-retract,ladder,freq}"
 configs="${PDMUX_PREEMPT_CONFIGS:-n_on,n_off,a31_on}"
-lam="${PDMUX_PREEMPT_LAMBDA_SAT:-}"
+lam=""
+from_job="${PDMUX_PREEMPT_LADDER_FROM:-}"
+io="${PDMUX_IO:-/io}"
 trace="${PDMUX_PREEMPT_TRACE:-${HF_HOME:-${data}/hf}/raw/mooncake/conversation_trace.jsonl}"
 
 if [[ "${PDMUX_PREEMPT_SEALED:-}" != 1 && "${PDMUX_PREEMPT_TEST_MODE:-}" != 1 ]]; then
-  echo "ABORT_UNSEALED: preempt harness not sealed (PREREG_PREEMPT_FREQ rev0.2)" >&2; exit 16
+  echo "ABORT_UNSEALED: preempt harness not sealed (PREREG_PREEMPT_FREQ rev1)" >&2; exit 16
 fi
 if [[ "${PDMUX_PREEMPT_SEALED:-}" == 1 && "${PDMUX_PREEMPT_TEST_MODE:-}" == 1 ]]; then
   echo "ABORT_CONFIG: SEALED and TEST_MODE are exclusive" >&2; exit 16
@@ -55,16 +60,23 @@ fi
 
 cap_min="$(python3 "${here}/pf_spec.py" cap "${stages}" "${configs}" 2> "${summary}/selection_error.txt")" \
   || { echo "ABORT_CONFIG: selection refused: $(cat "${summary}/selection_error.txt")" >&2; exit 16; }
-echo "stages=${stages} configs=${configs} cap_min=${cap_min} lambda_sat=${lam:-none}" > "${summary}/selection.txt"
 if [[ "${cap_min}" -gt 360 && "${PDMUX_PREEMPT_ALLOW_LONG:-}" != 1 ]]; then
   echo "ABORT_OVER_360: selected stages/configs need a ${cap_min}-min cap (> 360); split the Job (PDMUX_PREEMPT_STAGES / _CONFIGS) or set PDMUX_PREEMPT_ALLOW_LONG=1" >&2; exit 16
 fi
+if [[ -n "${PDMUX_PREEMPT_LAMBDA_SAT:-}" ]]; then
+  echo "ABORT_CONFIG: PDMUX_PREEMPT_LAMBDA_SAT is not accepted (audit r1 M2): name the ladder Job with PDMUX_PREEMPT_LADDER_FROM" >&2; exit 16
+fi
 case ",${stages}," in
   *,freq,*) case ",${stages}," in
-      *,ladder,*) ;;
-      *) [[ -n "${lam}" ]] || { echo "ABORT_CONFIG: stage freq without stage ladder needs PDMUX_PREEMPT_LAMBDA_SAT" >&2; exit 16; } ;;
+      *,ladder,*) [[ -z "${from_job}" ]] || { echo "ABORT_CONFIG: PDMUX_PREEMPT_LADDER_FROM with a ladder stage in the same Job" >&2; exit 16; } ;;
+      *) [[ -n "${from_job}" ]] || { echo "ABORT_CONFIG: stage freq without stage ladder needs PDMUX_PREEMPT_LADDER_FROM=<Job 2 name>" >&2; exit 16; }
+         lam="$(python3 "${here}/pf_lambda.py" resolve --job "${from_job}" --dir "${PDMUX_PREEMPT_LADDER_DIR:-${io}/results/${from_job}}" \
+                  --out "${summary}/LAMBDA_PROVENANCE.json" 2> "${summary}/lambda_error.txt")" \
+           || { echo "ABORT_LAMBDA: $(cat "${summary}/lambda_error.txt")" >&2; exit 16; } ;;
     esac ;;
+  *) [[ -z "${from_job}" ]] || { echo "ABORT_CONFIG: PDMUX_PREEMPT_LADDER_FROM without stage freq" >&2; exit 16; } ;;
 esac
+echo "stages=${stages} configs=${configs} cap_min=${cap_min} lambda_sat=${lam:-none}" > "${summary}/selection.txt"
 problems="$(python3 "${here}/pf_runner.py" plan --stages "${stages}" --configs "${configs}")" || { echo "ABORT_CONFIG: plan failed" >&2; exit 16; }
 echo "${problems}" > "${summary}/plan_summary.json"
 python3 -c 'import json,sys; sys.exit(1 if json.loads(sys.argv[1])["problems"] else 0)' "${problems}" \
@@ -73,7 +85,7 @@ python3 -c 'import json,sys; sys.exit(1 if json.loads(sys.argv[1])["problems"] e
 rc=0
 cp /sys/fs/cgroup/cpu.stat "${summary}/cgroup_cpu_start.txt" 2>/dev/null || true
 extra=()
-[[ -n "${lam}" ]] && extra+=(--lambda-sat "${lam}")
+[[ -n "${lam}" ]] && extra+=(--lambda-sat "${lam}" --lambda-provenance "${summary}/LAMBDA_PROVENANCE.json")
 if [[ "${PDMUX_PREEMPT_TEST_MODE:-}" != 1 ]]; then
   ngpu="$(nvidia-smi -L 2>/dev/null | grep -c '^GPU ')"
   echo "gpu_count=${ngpu}" > "${summary}/preflight.txt"

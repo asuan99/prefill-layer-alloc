@@ -180,6 +180,37 @@ class SelectionTest(unittest.TestCase):
         self.assertTrue(rt["within_360_min_principle"])
         self.assertEqual(rt["n_boots"], 6)
 
+    # ---- audit r1 M6 / m1: caps count the worst case ----
+    def test_retract_cap_counts_the_interval_128_followups_of_the_two_long_lengths(self):
+        import math
+        t = S.time_model(None, ["retract"], ["n_on", "n_off"])
+        self.assertTrue(t["within_360_min_principle"])
+        self.assertGreater(t["followup_worst_min"], 60.0)                                       # 2 radix settings x 2 boots x (64k, 126,976)
+        base = math.ceil(1.3 * t["expected_min"])
+        self.assertGreater(t["hard_cap_min"], base)                                             # the follow-up term moved the cap up (218 -> ~319 min)
+        self.assertGreaterEqual(t["hard_cap_min"] / 1.3, t["expected_min"] + t["followup_worst_min"] - 1.0)
+        one = S.time_model(None, ["retract"], ["n_on"])
+        self.assertLess(one["followup_worst_min"], t["followup_worst_min"])                      # only the selected radix settings
+        self.assertEqual(S.time_model(None, ["freq"], ["n_on"])["followup_worst_min"], 0.0)
+        self.assertEqual(S.FOLLOWUP_LENGTHS, (65536, 126976))
+
+    def test_followup_worst_is_four_boots_of_two_lengths(self):
+        boots = S.select(S.make_plan(), ["retract"], ["n_on", "n_off"])["boots"]
+        want = sum(S.RT_BOOTS_PER_RADIX * S.rt_boot_s(r, True, S.FOLLOWUP_LENGTHS, S.RT_INTERVALS[1]) for r in (True, False))
+        self.assertAlmostEqual(S.followup_worst_s(boots), want)
+        self.assertLess(S.rt_boot_s(True, True, S.FOLLOWUP_LENGTHS, 128), S.rt_boot_s(True, True))   # two lengths, fewer recomputes
+
+    def test_freq_cap_counts_every_cell_draining_to_the_end(self):
+        t = S.time_model(None, ["freq"], ["n_on"])
+        self.assertGreater(t["worst_case_min"], t["expected_min"] + 30.0)                       # 12 cells x (DRAIN 300 s + overhead) beyond the expected mean drain
+        self.assertGreaterEqual(t["hard_cap_min"], t["worst_case_min"] * 1.3 - 1.0)
+        b = [x for x in S.make_plan()["boots"] if x["boot_id"] == "PF_n_on_b0"][0]
+        self.assertGreaterEqual(S.boot_worst_s(b), 6 * (S.CELL_S + S.DRAIN_S))
+
+    def test_lambda_in_grid(self):
+        self.assertTrue(all(S.lambda_in_grid(x) for x in S.ladder_rates()))
+        self.assertFalse(any(S.lambda_in_grid(x) for x in (0.8, 0.31, 3.0, None, "x", 0.0)))
+
     def test_cap_cli_matches_function(self):
         out = subprocess.run([sys.executable, os.path.join(ENG, "results", "preempt", "pf_spec.py"), "cap", "retract", "n_on,n_off"], capture_output=True, text=True)
         self.assertEqual(int(out.stdout), S.cap_for(["retract"], ["n_on", "n_off"]))
