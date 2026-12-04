@@ -1,0 +1,630 @@
+{
+ "engine": "SGLang v0.5.10 schedule_policy.py:641-694 (add_one_req_ignore_eos), replayed",
+ "pool": 1702371,
+ "cells": {
+  "PF_n_off_c174_A|f0.6_s1": {
+   "n_req": 217,
+   "recon_err_vs_log": {
+    "n": 416,
+    "median": -1.174832043074042e-06,
+    "p95_abs": 1.2335736452277441e-05
+   },
+   "admissions": {
+    "n": 217,
+    "pass": 217,
+    "fail": 0,
+    "fail_margin_min_tokens": null
+   },
+   "grid_1s": {
+    "empty": 446,
+    "refused_by_rule": 0,
+    "allowed_by_rule": 178,
+    "cap_reached": 0
+   },
+   "reservation_load": {
+    "max": 0.3860163266409026,
+    "median_when_refused": null,
+    "used_median_when_refused": null,
+    "remaining_output_median_when_refused": null
+   }
+  },
+  "PF_n_off_c174_A|f0.6_s2": {
+   "n_req": 296,
+   "recon_err_vs_log": {
+    "n": 423,
+    "median": -2.349664086148084e-06,
+    "p95_abs": 1.5272816559962546e-05
+   },
+   "admissions": {
+    "n": 296,
+    "pass": 296,
+    "fail": 0,
+    "fail_margin_min_tokens": null
+   },
+   "grid_1s": {
+    "empty": 463,
+    "refused_by_rule": 0,
+    "allowed_by_rule": 167,
+    "cap_reached": 0
+   },
+   "reservation_load": {
+    "max": 0.5248239073621438,
+    "median_when_refused": null,
+    "used_median_when_refused": null,
+    "remaining_output_median_when_refused": null
+   }
+  },
+  "PF_n_off_c174_A|f0.9_s1": {
+   "n_req": 333,
+   "recon_err_vs_log": {
+    "n": 114,
+    "median": -3.524496129222126e-06,
+    "p95_abs": 0.0037853088427845633
+   },
+   "admissions": {
+    "n": 333,
+    "pass": 329,
+    "fail": 4,
+    "fail_margin_min_tokens": -12763.0
+   },
+   "grid_1s": {
+    "empty": 178,
+    "refused_by_rule": 66,
+    "allowed_by_rule": 461,
+    "cap_reached": 0
+   },
+   "reservation_load": {
+    "max": 1.0220151776551645,
+    "median_when_refused": 1.0067341372709004,
+    "used_median_when_refused": 0.9899886687449445,
+    "remaining_output_median_when_refused": 0.014273915615338842
+   }
+  },
+  "PF_n_off_c174_A|f0.9_s2": {
+   "n_req": 422,
+   "recon_err_vs_log": {
+    "n": 108,
+    "median": -7.636408279981273e-06,
+    "p95_abs": 0.0047351605496099266
+   },
+   "admissions": {
+    "n": 422,
+    "pass": 421,
+    "fail": 1,
+    "fail_margin_min_tokens": -236
+   },
+   "grid_1s": {
+    "empty": 221,
+    "refused_by_rule": 64,
+    "allowed_by_rule": 373,
+    "cap_reached": 0
+   },
+   "reservation_load": {
+    "max": 1.0300974346954923,
+    "median_when_refused": 1.0218136939597773,
+    "used_median_when_refused": 0.9935307873548128,
+    "remaining_output_median_when_refused": 0.033041563795435894
+   }
+  },
+  "PF_n_off_c174_A|f1.2_s1": {
+   "n_req": 455,
+   "recon_err_vs_log": {
+    "n": 59,
+    "median": -1.703506462457361e-05,
+    "p95_abs": 0.01572982622471835
+   },
+   "admissions": {
+    "n": 455,
+    "pass": 442,
+    "fail": 13,
+    "fail_margin_min_tokens": -24787.0
+   },
+   "grid_1s": {
+    "empty": 40,
+    "refused_by_rule": 275,
+    "allowed_by_rule": 586,
+    "cap_reached": 0
+   },
+   "reservation_load": {
+    "max": 1.0175467039793324,
+    "median_when_refused": 1.0088494223644553,
+    "used_median_when_refused": 0.9939184819290272,
+    "remaining_output_median_when_refused": 0.015341544234482378
+   }
+  },
+  "PF_n_off_c174_A|f1.2_s2": {
+   "n_req": 549,
+   "recon_err_vs_log": {
+    "n": 62,
+    "median": -2.6433720969165942e-06,
+    "p95_abs": 0.005912342256770117
+   },
+   "admissions": {
+    "n": 549,
+    "pass": 541,
+    "fail": 8,
+    "fail_margin_min_tokens": -18613.0
+   },
+   "grid_1s": {
+    "empty": 41,
+    "refused_by_rule": 178,
+    "allowed_by_rule": 645,
+    "cap_reached": 0
+   },
+   "reservation_load": {
+    "max": 1.0279286947439776,
+    "median_when_refused": 1.014050403819144,
+    "used_median_when_refused": 0.9922070453502791,
+    "remaining_output_median_when_refused": 0.024511695746696812
+   }
+  },
+  "PF_n_off_c58_A|f0.6_s1": {
+   "n_req": 217,
+   "recon_err_vs_log": {
+    "n": 421,
+    "median": -1.174832043074042e-06,
+    "p95_abs": 1.2335736452277441e-05
+   },
+   "admissions": {
+    "n": 217,
+    "pass": 217,
+    "fail": 0,
+    "fail_margin_min_tokens": null
+   },
+   "grid_1s": {
+    "empty": 446,
+    "refused_by_rule": 0,
+    "allowed_by_rule": 177,
+    "cap_reached": 0
+   },
+   "reservation_load": {
+    "max": 0.37396607437509216,
+    "median_when_refused": null,
+    "used_median_when_refused": null,
+    "remaining_output_median_when_refused": null
+   }
+  },
+  "PF_n_off_c58_A|f0.6_s2": {
+   "n_req": 296,
+   "recon_err_vs_log": {
+    "n": 423,
+    "median": -2.349664086148084e-06,
+    "p95_abs": 1.5272816559962546e-05
+   },
+   "admissions": {
+    "n": 296,
+    "pass": 296,
+    "fail": 0,
+    "fail_margin_min_tokens": null
+   },
+   "grid_1s": {
+    "empty": 454,
+    "refused_by_rule": 0,
+    "allowed_by_rule": 161,
+    "cap_reached": 15
+   },
+   "reservation_load": {
+    "max": 0.4871552675650607,
+    "median_when_refused": null,
+    "used_median_when_refused": null,
+    "remaining_output_median_when_refused": null
+   }
+  },
+  "PF_n_off_c58_A|f0.9_s1": {
+   "n_req": 333,
+   "recon_err_vs_log": {
+    "n": 128,
+    "median": -3.524496129222126e-06,
+    "p95_abs": 0.0008358929986471809
+   },
+   "admissions": {
+    "n": 333,
+    "pass": 333,
+    "fail": 0,
+    "fail_margin_min_tokens": null
+   },
+   "grid_1s": {
+    "empty": 155,
+    "refused_by_rule": 0,
+    "allowed_by_rule": 353,
+    "cap_reached": 202
+   },
+   "reservation_load": {
+    "max": 0.648473217647622,
+    "median_when_refused": null,
+    "used_median_when_refused": null,
+    "remaining_output_median_when_refused": null
+   }
+  },
+  "PF_n_off_c58_A|f0.9_s2": {
+   "n_req": 422,
+   "recon_err_vs_log": {
+    "n": 128,
+    "median": -8.223824301518294e-06,
+    "p95_abs": 0.0036519654058956596
+   },
+   "admissions": {
+    "n": 422,
+    "pass": 422,
+    "fail": 0,
+    "fail_margin_min_tokens": null
+   },
+   "grid_1s": {
+    "empty": 196,
+    "refused_by_rule": 0,
+    "allowed_by_rule": 267,
+    "cap_reached": 200
+   },
+   "reservation_load": {
+    "max": 0.5137229193871371,
+    "median_when_refused": null,
+    "used_median_when_refused": null,
+    "remaining_output_median_when_refused": null
+   }
+  },
+  "PF_n_off_c58_A|f1.2_s1": {
+   "n_req": 455,
+   "recon_err_vs_log": {
+    "n": 72,
+    "median": -3.407012924914722e-05,
+    "p95_abs": 0.009740532469126883
+   },
+   "admissions": {
+    "n": 455,
+    "pass": 455,
+    "fail": 0,
+    "fail_margin_min_tokens": null
+   },
+   "grid_1s": {
+    "empty": 24,
+    "refused_by_rule": 0,
+    "allowed_by_rule": 304,
+    "cap_reached": 573
+   },
+   "reservation_load": {
+    "max": 0.7011268401541144,
+    "median_when_refused": null,
+    "used_median_when_refused": null,
+    "remaining_output_median_when_refused": null
+   }
+  },
+  "PF_n_off_c58_A|f1.2_s2": {
+   "n_req": 549,
+   "recon_err_vs_log": {
+    "n": 110,
+    "median": -3.34827132276102e-05,
+    "p95_abs": 0.005968146778816134
+   },
+   "admissions": {
+    "n": 549,
+    "pass": 549,
+    "fail": 0,
+    "fail_margin_min_tokens": null
+   },
+   "grid_1s": {
+    "empty": 31,
+    "refused_by_rule": 0,
+    "allowed_by_rule": 230,
+    "cap_reached": 614
+   },
+   "reservation_load": {
+    "max": 0.5525663912272941,
+    "median_when_refused": null,
+    "used_median_when_refused": null,
+    "remaining_output_median_when_refused": null
+   }
+  },
+  "PF_n_off_c174_B|f0.6_s1": {
+   "n_req": 217,
+   "recon_err_vs_log": {
+    "n": 425,
+    "median": -1.174832043074042e-06,
+    "p95_abs": 1.2335736452277441e-05
+   },
+   "admissions": {
+    "n": 217,
+    "pass": 217,
+    "fail": 0,
+    "fail_margin_min_tokens": null
+   },
+   "grid_1s": {
+    "empty": 451,
+    "refused_by_rule": 0,
+    "allowed_by_rule": 172,
+    "cap_reached": 0
+   },
+   "reservation_load": {
+    "max": 0.3592195825704268,
+    "median_when_refused": null,
+    "used_median_when_refused": null,
+    "remaining_output_median_when_refused": null
+   }
+  },
+  "PF_n_off_c174_B|f0.6_s2": {
+   "n_req": 296,
+   "recon_err_vs_log": {
+    "n": 425,
+    "median": -2.349664086148084e-06,
+    "p95_abs": 1.5272816559962546e-05
+   },
+   "admissions": {
+    "n": 296,
+    "pass": 296,
+    "fail": 0,
+    "fail_margin_min_tokens": null
+   },
+   "grid_1s": {
+    "empty": 465,
+    "refused_by_rule": 0,
+    "allowed_by_rule": 164,
+    "cap_reached": 0
+   },
+   "reservation_load": {
+    "max": 0.5215619861945486,
+    "median_when_refused": null,
+    "used_median_when_refused": null,
+    "remaining_output_median_when_refused": null
+   }
+  },
+  "PF_n_off_c174_B|f0.9_s1": {
+   "n_req": 333,
+   "recon_err_vs_log": {
+    "n": 120,
+    "median": -3.524496129222126e-06,
+    "p95_abs": 6.461576236907231e-05
+   },
+   "admissions": {
+    "n": 333,
+    "pass": 330,
+    "fail": 3,
+    "fail_margin_min_tokens": -12792.0
+   },
+   "grid_1s": {
+    "empty": 183,
+    "refused_by_rule": 64,
+    "allowed_by_rule": 455,
+    "cap_reached": 0
+   },
+   "reservation_load": {
+    "max": 1.0241874421028083,
+    "median_when_refused": 1.0069599987311815,
+    "used_median_when_refused": 0.9899980674012892,
+    "remaining_output_median_when_refused": 0.014243663690229686
+   }
+  },
+  "PF_n_off_c174_B|f0.9_s2": {
+   "n_req": 422,
+   "recon_err_vs_log": {
+    "n": 115,
+    "median": -7.636408279981273e-06,
+    "p95_abs": 0.0028184220713346267
+   },
+   "admissions": {
+    "n": 422,
+    "pass": 421,
+    "fail": 1,
+    "fail_margin_min_tokens": -8285.0
+   },
+   "grid_1s": {
+    "empty": 231,
+    "refused_by_rule": 46,
+    "allowed_by_rule": 377,
+    "cap_reached": 0
+   },
+   "reservation_load": {
+    "max": 1.0313051620357725,
+    "median_when_refused": 1.0201795025878613,
+    "used_median_when_refused": 0.9871285401360808,
+    "remaining_output_median_when_refused": 0.033050962451780484
+   }
+  },
+  "PF_n_off_c174_B|f1.2_s1": {
+   "n_req": 455,
+   "recon_err_vs_log": {
+    "n": 70,
+    "median": -4.699328172296168e-06,
+    "p95_abs": 0.00799414463709732
+   },
+   "admissions": {
+    "n": 455,
+    "pass": 441,
+    "fail": 14,
+    "fail_margin_min_tokens": -24787.0
+   },
+   "grid_1s": {
+    "empty": 46,
+    "refused_by_rule": 269,
+    "allowed_by_rule": 582,
+    "cap_reached": 0
+   },
+   "reservation_load": {
+    "max": 1.0175467039793324,
+    "median_when_refused": 1.0091965852331837,
+    "used_median_when_refused": 0.9939184819290272,
+    "remaining_output_median_when_refused": 0.015341544234482378
+   }
+  },
+  "PF_n_off_c174_B|f1.2_s2": {
+   "n_req": 549,
+   "recon_err_vs_log": {
+    "n": 63,
+    "median": -1.762248064611063e-06,
+    "p95_abs": 0.008311936704748847
+   },
+   "admissions": {
+    "n": 549,
+    "pass": 541,
+    "fail": 8,
+    "fail_margin_min_tokens": -19015.0
+   },
+   "grid_1s": {
+    "empty": 55,
+    "refused_by_rule": 185,
+    "allowed_by_rule": 611,
+    "cap_reached": 0
+   },
+   "reservation_load": {
+    "max": 1.025602527298691,
+    "median_when_refused": 1.014186096920119,
+    "used_median_when_refused": 0.9921157021589301,
+    "remaining_output_median_when_refused": 0.024278491586146617
+   }
+  },
+  "PF_n_off_c58_B|f0.6_s1": {
+   "n_req": 217,
+   "recon_err_vs_log": {
+    "n": 425,
+    "median": -1.174832043074042e-06,
+    "p95_abs": 1.174832043074042e-05
+   },
+   "admissions": {
+    "n": 217,
+    "pass": 217,
+    "fail": 0,
+    "fail_margin_min_tokens": null
+   },
+   "grid_1s": {
+    "empty": 450,
+    "refused_by_rule": 0,
+    "allowed_by_rule": 173,
+    "cap_reached": 0
+   },
+   "reservation_load": {
+    "max": 0.3592195825704268,
+    "median_when_refused": null,
+    "used_median_when_refused": null,
+    "remaining_output_median_when_refused": null
+   }
+  },
+  "PF_n_off_c58_B|f0.6_s2": {
+   "n_req": 296,
+   "recon_err_vs_log": {
+    "n": 424,
+    "median": -2.349664086148084e-06,
+    "p95_abs": 1.174832043074042e-05
+   },
+   "admissions": {
+    "n": 296,
+    "pass": 296,
+    "fail": 0,
+    "fail_margin_min_tokens": null
+   },
+   "grid_1s": {
+    "empty": 455,
+    "refused_by_rule": 0,
+    "allowed_by_rule": 161,
+    "cap_reached": 13
+   },
+   "reservation_load": {
+    "max": 0.4871552675650607,
+    "median_when_refused": null,
+    "used_median_when_refused": null,
+    "remaining_output_median_when_refused": null
+   }
+  },
+  "PF_n_off_c58_B|f0.9_s1": {
+   "n_req": 333,
+   "recon_err_vs_log": {
+    "n": 135,
+    "median": -3.524496129222126e-06,
+    "p95_abs": 0.0007888997169242192
+   },
+   "admissions": {
+    "n": 333,
+    "pass": 333,
+    "fail": 0,
+    "fail_margin_min_tokens": null
+   },
+   "grid_1s": {
+    "empty": 162,
+    "refused_by_rule": 0,
+    "allowed_by_rule": 354,
+    "cap_reached": 189
+   },
+   "reservation_load": {
+    "max": 0.648473217647622,
+    "median_when_refused": null,
+    "used_median_when_refused": null,
+    "remaining_output_median_when_refused": null
+   }
+  },
+  "PF_n_off_c58_B|f0.9_s2": {
+   "n_req": 422,
+   "recon_err_vs_log": {
+    "n": 134,
+    "median": -8.517532312286806e-06,
+    "p95_abs": 0.0028184220713346267
+   },
+   "admissions": {
+    "n": 422,
+    "pass": 422,
+    "fail": 0,
+    "fail_margin_min_tokens": null
+   },
+   "grid_1s": {
+    "empty": 214,
+    "refused_by_rule": 0,
+    "allowed_by_rule": 241,
+    "cap_reached": 204
+   },
+   "reservation_load": {
+    "max": 0.5137229193871371,
+    "median_when_refused": null,
+    "used_median_when_refused": null,
+    "remaining_output_median_when_refused": null
+   }
+  },
+  "PF_n_off_c58_B|f1.2_s1": {
+   "n_req": 455,
+   "recon_err_vs_log": {
+    "n": 86,
+    "median": -3.172046516299914e-05,
+    "p95_abs": 0.012012070224410542
+   },
+   "admissions": {
+    "n": 455,
+    "pass": 455,
+    "fail": 0,
+    "fail_margin_min_tokens": null
+   },
+   "grid_1s": {
+    "empty": 34,
+    "refused_by_rule": 0,
+    "allowed_by_rule": 329,
+    "cap_reached": 538
+   },
+   "reservation_load": {
+    "max": 0.7011268401541144,
+    "median_when_refused": null,
+    "used_median_when_refused": null,
+    "remaining_output_median_when_refused": null
+   }
+  },
+  "PF_n_off_c58_B|f1.2_s2": {
+   "n_req": 549,
+   "recon_err_vs_log": {
+    "n": 110,
+    "median": -3.377642123837871e-05,
+    "p95_abs": 0.004944868069298643
+   },
+   "admissions": {
+    "n": 549,
+    "pass": 549,
+    "fail": 0,
+    "fail_margin_min_tokens": null
+   },
+   "grid_1s": {
+    "empty": 45,
+    "refused_by_rule": 0,
+    "allowed_by_rule": 243,
+    "cap_reached": 573
+   },
+   "reservation_load": {
+    "max": 0.5525663912272941,
+    "median_when_refused": null,
+    "used_median_when_refused": null,
+    "remaining_output_median_when_refused": null
+   }
+  }
+ }
+}
