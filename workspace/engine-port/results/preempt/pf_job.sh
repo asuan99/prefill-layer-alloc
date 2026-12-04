@@ -1,5 +1,6 @@
 #!/bin/bash
 # Job target of PREREG_PREEMPT_FREQ (rev1 sealed 2026-12-03, audits r1+r2 applied): preemption frequency (prior ladder + 3 configs x 3 rates x 2 seeds x 2 boots) and forced-retraction cost, 1 x A100.
+# + PREREG_PREEMPT_CAPSEP rev0 (2026-12-04): stage capsep (radix OFF, running-request cap 174 vs 58), two Jobs (parts A, B).
 # SEALED 2026-12-03 (PREREG_PREEMPT_FREQ_rev1_2026-12-03.html, HARNESS_DIGEST.txt): still refuses unless PDMUX_PREEMPT_SEALED=1 or PDMUX_PREEMPT_TEST_MODE=1 (CPU tests).
 #
 #   PDMUX_VESSL_ENV=workspace/engine-port/scripts/vessl/vessl.sg312.env \
@@ -9,6 +10,8 @@
 # STAGE SELECTION (one Job <= 360 min principle; the whole plan is ~12 h expected, so it is split):
 #   PDMUX_PREEMPT_STAGES   comma list of retract | ladder | freq (default: retract,ladder,freq = everything; refused when over 360 min unless PDMUX_PREEMPT_ALLOW_LONG=1)
 #   PDMUX_PREEMPT_CONFIGS  comma list of n_on | n_off | a31_on (default all).  stage ladder needs n_on; stage retract has no a31_on boots.
+#   PDMUX_PREEMPT_PART     capsep only (PREREG_PREEMPT_CAPSEP rev0, 2026-12-04): A or B.  Stage capsep runs alone with PDMUX_PREEMPT_CONFIGS=n_off_c174,n_off_c58 and one part;
+#                          each part = one boot of each arm (radix OFF, Mamba slots 174, cap 174 vs 58), counterbalanced order; it needs PDMUX_PREEMPT_LADDER_FROM like freq.
 #   PDMUX_PREEMPT_LADDER_FROM  NAME of the earlier ladder Job (Job 2); REQUIRED when stage freq runs without stage ladder, refused otherwise.  The Job reads
 #                          ${PDMUX_IO:-/io}/results/<NAME>/ (override: PDMUX_PREEMPT_LADDER_DIR) through pf_lambda.py: DONE exit_code=0, SHA256SUMS match, LADDER_RESULT.json
 #                          status OK + job_name + lambda_sat an element of the registered ladder.  There is no free-number input (audit r1 M2; a set
@@ -31,6 +34,7 @@ raw="${summary}/raw"
 cache="${PDMUX_PREEMPT_CACHE:-${data}/runs/${name}/preempt_cache}"
 stages="${PDMUX_PREEMPT_STAGES:-retract,ladder,freq}"
 configs="${PDMUX_PREEMPT_CONFIGS:-n_on,n_off,a31_on}"
+part="${PDMUX_PREEMPT_PART:-}"
 lam=""
 from_job="${PDMUX_PREEMPT_LADDER_FROM:-}"
 io="${PDMUX_IO:-/io}"
@@ -58,7 +62,7 @@ if [[ "${PDMUX_PREEMPT_SEALED:-}" == 1 ]]; then
     || { echo "ABORT_HARNESS_DIGEST: sealed preempt harness bytes differ" >&2; exit 13; }
 fi
 
-cap_min="$(python3 "${here}/pf_spec.py" cap "${stages}" "${configs}" 2> "${summary}/selection_error.txt")" \
+cap_min="$(python3 "${here}/pf_spec.py" cap "${stages}" "${configs}" "${part}" 2> "${summary}/selection_error.txt")" \
   || { echo "ABORT_CONFIG: selection refused: $(cat "${summary}/selection_error.txt")" >&2; exit 16; }
 if [[ "${cap_min}" -gt 360 && "${PDMUX_PREEMPT_ALLOW_LONG:-}" != 1 ]]; then
   echo "ABORT_OVER_360: selected stages/configs need a ${cap_min}-min cap (> 360); split the Job (PDMUX_PREEMPT_STAGES / _CONFIGS) or set PDMUX_PREEMPT_ALLOW_LONG=1" >&2; exit 16
@@ -67,17 +71,17 @@ if [[ -n "${PDMUX_PREEMPT_LAMBDA_SAT:-}" ]]; then
   echo "ABORT_CONFIG: PDMUX_PREEMPT_LAMBDA_SAT is not accepted (audit r1 M2): name the ladder Job with PDMUX_PREEMPT_LADDER_FROM" >&2; exit 16
 fi
 case ",${stages}," in
-  *,freq,*) case ",${stages}," in
+  *,freq,*|*,capsep,*) case ",${stages}," in
       *,ladder,*) [[ -z "${from_job}" ]] || { echo "ABORT_CONFIG: PDMUX_PREEMPT_LADDER_FROM with a ladder stage in the same Job" >&2; exit 16; } ;;
-      *) [[ -n "${from_job}" ]] || { echo "ABORT_CONFIG: stage freq without stage ladder needs PDMUX_PREEMPT_LADDER_FROM=<Job 2 name>" >&2; exit 16; }
+      *) [[ -n "${from_job}" ]] || { echo "ABORT_CONFIG: stage freq / capsep without stage ladder needs PDMUX_PREEMPT_LADDER_FROM=<Job 2 name>" >&2; exit 16; }
          lam="$(python3 "${here}/pf_lambda.py" resolve --job "${from_job}" --dir "${PDMUX_PREEMPT_LADDER_DIR:-${io}/results/${from_job}}" \
                   --out "${summary}/LAMBDA_PROVENANCE.json" 2> "${summary}/lambda_error.txt")" \
            || { echo "ABORT_LAMBDA: $(cat "${summary}/lambda_error.txt")" >&2; exit 16; } ;;
     esac ;;
-  *) [[ -z "${from_job}" ]] || { echo "ABORT_CONFIG: PDMUX_PREEMPT_LADDER_FROM without stage freq" >&2; exit 16; } ;;
+  *) [[ -z "${from_job}" ]] || { echo "ABORT_CONFIG: PDMUX_PREEMPT_LADDER_FROM without stage freq / capsep" >&2; exit 16; } ;;
 esac
-echo "stages=${stages} configs=${configs} cap_min=${cap_min} lambda_sat=${lam:-none}" > "${summary}/selection.txt"
-problems="$(python3 "${here}/pf_runner.py" plan --stages "${stages}" --configs "${configs}")" || { echo "ABORT_CONFIG: plan failed" >&2; exit 16; }
+echo "stages=${stages} configs=${configs} part=${part:-none} cap_min=${cap_min} lambda_sat=${lam:-none}" > "${summary}/selection.txt"
+problems="$(python3 "${here}/pf_runner.py" plan --stages "${stages}" --configs "${configs}" --parts "${part}")" || { echo "ABORT_CONFIG: plan failed" >&2; exit 16; }
 echo "${problems}" > "${summary}/plan_summary.json"
 python3 -c 'import json,sys; sys.exit(1 if json.loads(sys.argv[1])["problems"] else 0)' "${problems}" \
   || { echo "ABORT_CONFIG: plan problems (see plan_summary.json)" >&2; exit 16; }
@@ -105,14 +109,14 @@ if [[ "${PDMUX_PREEMPT_TEST_MODE:-}" != 1 ]]; then
       cp "${cache}/variants/a31/variant.json" "${summary}/variant_a31.json" 2>/dev/null || true ;;
   esac
   timeout -k 60 "$(( cap_min * 60 ))" python3 "${here}/pf_runner.py" run --out "${raw}" --py "${py}" --variant-dir "${cache}/variants/a31" \
-    --cache-root "${cache}/servers" --trace "${trace}" --stages "${stages}" --configs "${configs}" "${extra[@]}"
+    --cache-root "${cache}/servers" --trace "${trace}" --stages "${stages}" --configs "${configs}" --parts "${part}" "${extra[@]}"
   rc=$?
 else
   if [[ "${PDMUX_PREEMPT_TEST_SKIP_RUN:-}" == 1 ]]; then
     rc=0; echo "runner skipped (layout test)" > "${raw}/RUN_SKIPPED_TEST"
   else
     timeout -k 60 "$(( cap_min * 60 ))" python3 "${here}/pf_runner.py" run --out "${raw}" --py "${py}" --variant-dir "${PDMUX_PREEMPT_TEST_VARIANT:-/nonexistent}" \
-      --cache-root "${cache}/servers" --trace "${trace}" --stages "${stages}" --configs "${configs}" --no-engine-tree "${extra[@]}"
+      --cache-root "${cache}/servers" --trace "${trace}" --stages "${stages}" --configs "${configs}" --parts "${part}" --no-engine-tree "${extra[@]}"
     rc=$?
   fi
 fi

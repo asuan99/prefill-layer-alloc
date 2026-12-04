@@ -227,6 +227,14 @@ def check_facts(boot: dict, f: dict) -> list:
     dr = f.get("disable_radix_cache")
     if dr is not None and (dr == "True") == bool(boot["radix"]):
         bad.append(f"server_args disable_radix_cache={dr} contradicts radix={boot['radix']}")
+    c = S.CAPSEP_CONFIGS.get(boot.get("config"))
+    if c is not None:                                   # PREREG_PREEMPT_CAPSEP rev0: the treatment (cap) and the pinned Mamba pool must be realized, else the boot is not that arm
+        if dr != "True":
+            bad.append(f"capsep: server_args disable_radix_cache={dr} (radix OFF required, the dump must show it)")
+        if f.get("max_mamba_cache_size") != S.CAPSEP_SLOTS:
+            bad.append(f"capsep: max_mamba_cache_size {f.get('max_mamba_cache_size')} != pinned {S.CAPSEP_SLOTS}")
+        if f.get("max_running_requests") != c["expect_cap"]:
+            bad.append(f"capsep: max_running_requests {f.get('max_running_requests')} != {c['expect_cap']} of arm {boot['config']}")
     return bad
 
 
@@ -474,14 +482,14 @@ def run_boot_attempt(ctx, boot, out: Path, attempt: int, job: dict) -> dict:
     try:
         root = f"{ctx.cache_root}/{boot['boot_id']}.a{attempt}"
         env = S.server_env(ctx.base_env, root, boot["retract_interval"])
-        argv = S.server_argv(boot["model"], boot["radix"], ctx.variant_dir)
+        argv = S.server_argv(boot["model"], boot["radix"], ctx.variant_dir, S.extra_server_args(boot["config"]))
         srv = ctx.spawn("server", argv, env, bdir / "server.log", bdir / "engine_tree_server.json")
         clk.append({"at": "boot_start", **smi_snapshot(ctx)})
         why = XR.wait_ready(ctx, [srv])
         text = (bdir / "server.log").read_text(errors="replace")
         facts = boot_facts(text)
         stamp = json.loads((bdir / "engine_tree_server.json").read_text()) if (bdir / "engine_tree_server.json").exists() else {}
-        dump({"boot_id": boot["boot_id"], "attempt": attempt, "config": boot["config"], "stage": boot["stage"], "model": boot["model"], "radix": boot["radix"],
+        dump({"boot_id": boot["boot_id"], "attempt": attempt, "config": boot["config"], "stage": boot["stage"], "part": boot.get("part"), "model": boot["model"], "radix": boot["radix"],
               "retract_interval": boot["retract_interval"], "argv": argv, "env_forced": {k: env.get(k) for k in S.FORCE_ENV_NAMES if k in env},
               "env_log": {k: env.get(k) for k in S.LOG_ENV}, "facts": facts, "fingerprint": fingerprint_from_stamp(stamp), "ready_reason": why or "READY"},
              bdir / "boot.json")
@@ -581,20 +589,20 @@ def followup_boots(plan_boots, results: dict, out: Path, deferred: dict | None =
     return extra
 
 
-def run_job(ctx, plan, out, trace, lambda_sat=None, lambda_source=None, stages=None, configs=None, lambda_provenance=None) -> list:
+def run_job(ctx, plan, out, trace, lambda_sat=None, lambda_source=None, stages=None, configs=None, lambda_provenance=None, parts=None) -> list:
     """`plan` = the FULL plan (pf_spec.make_plan); stages / configs select the boots that run in this Job.
     Audit r1 M2: a lambda_sat handed in from outside is accepted only when (a) it is an element of the registered ladder (S.ladder_rates()), (b) `lambda_provenance`
     (pf_lambda.py: Job 2 LADDER_RESULT.json status OK, its sha256, the Job name) is given, and (c) no ladder stage runs in this same Job."""
     problems = S.plan_problems(plan)
     if problems:
         raise JobAbort("ABORT_PLAN", str(problems))
-    bad = S.selection_problems(stages or list(S.STAGES), configs or list(S.CONFIGS))
+    bad = S.selection_problems(stages or list(S.DEFAULT_STAGES), configs or list(S.CONFIGS), parts)
     if bad:
         raise JobAbort("ABORT_SELECTION", str(bad))
     out = Path(out)
     if (out / "boots").exists() and any((out / "boots").iterdir()):
         raise JobAbort("ABORT_RAW_NOT_EMPTY", "raw directory already has boots (a Job never resumes or pools)")
-    sel = S.select(plan, stages, configs)
+    sel = S.select(plan, stages, configs, parts)
     boots = list(sel["boots"])
     if lambda_sat is not None:
         if not S.lambda_in_grid(lambda_sat):
@@ -615,10 +623,10 @@ def run_job(ctx, plan, out, trace, lambda_sat=None, lambda_source=None, stages=N
     queue = list(boots)
     while queue:
         b = queue.pop(0)
-        if b["stage"] == "freq" and not job["rates"]:
+        if b["stage"] in ("freq", "capsep") and not job["rates"]:
             res.append({"boot_id": b["boot_id"], "status": "NOT_RUN", "attempts": [], "reason": "no lambda_sat (ladder not OK and none given)"})
             continue
-        if b["stage"] == "freq":
+        if b["stage"] in ("freq", "capsep"):
             for s_ in SEEDS_OF(b):
                 for f in S.FRACS:
                     if not T.window_fits(s_, job["rates"][f], trace[1]):
@@ -663,6 +671,7 @@ def main(argv=None) -> int:
         p = sub.add_parser(n)
         p.add_argument("--stages")
         p.add_argument("--configs")
+        p.add_argument("--parts", help="capsep part (A or B; PREREG_PREEMPT_CAPSEP rev0)")
     p = sub.choices["run"]
     p.add_argument("--out", required=True)
     p.add_argument("--py", required=True)
@@ -674,18 +683,18 @@ def main(argv=None) -> int:
     p.add_argument("--no-engine-tree", action="store_true")
     a = ap.parse_args(argv)
     plan = S.make_plan()
-    stages, configs = _split(a.stages), _split(a.configs)
+    stages, configs, parts = _split(a.stages), _split(a.configs), _split(a.parts)
     if a.cmd == "plan":
-        bad = S.selection_problems(stages or list(S.STAGES), configs or list(S.CONFIGS))
-        print(json.dumps({"plan_sha": S.sha(plan), "problems": S.plan_problems(plan) + bad, "boots": len(S.select(plan, stages, configs)["boots"]),
-                          "time_model": S.time_model(plan, stages, configs)}))
+        bad = S.selection_problems(stages or list(S.DEFAULT_STAGES), configs or list(S.CONFIGS), parts)
+        print(json.dumps({"plan_sha": S.sha(plan), "problems": S.plan_problems(plan) + bad, "boots": len(S.select(plan, stages, configs, parts)["boots"]),
+                          "time_model": S.time_model(plan, stages, configs, parts)}))
         return 0
-    bad = S.selection_problems(stages or list(S.STAGES), configs or list(S.CONFIGS))
+    bad = S.selection_problems(stages or list(S.DEFAULT_STAGES), configs or list(S.CONFIGS), parts)
     if bad:
         print(f"ABORT_SELECTION: {bad}", file=sys.stderr)
         return EXIT_SETUP
-    st_eff = stages or list(S.STAGES)
-    if "freq" in st_eff and "ladder" not in st_eff and a.lambda_sat is None:
+    st_eff = stages or list(S.DEFAULT_STAGES)
+    if ("freq" in st_eff or "capsep" in st_eff) and "ladder" not in st_eff and a.lambda_sat is None:
         print("ABORT_SELECTION: stage freq without ladder needs --lambda-sat (absolute rates from the ladder Job)", file=sys.stderr)
         return EXIT_SETUP
     try:
@@ -701,7 +710,7 @@ def main(argv=None) -> int:
             prov = None
     ctx = PFCtx(a.py, a.variant_dir, a.cache_root, engine_tree=not a.no_engine_tree)
     try:
-        res = run_job(ctx, plan, a.out, trace, a.lambda_sat, f"job2:{(prov or {}).get('job_name')}" if prov else "arg", stages, configs, lambda_provenance=prov)
+        res = run_job(ctx, plan, a.out, trace, a.lambda_sat, f"job2:{(prov or {}).get('job_name')}" if prov else "arg", stages, configs, lambda_provenance=prov, parts=parts)
     except JobAbort as e:
         print(f"{e.status}: {e.reason}", file=sys.stderr)
         dump({"status": e.status, "reason": e.reason}, Path(a.out) / "JOB_ABORTED.json")

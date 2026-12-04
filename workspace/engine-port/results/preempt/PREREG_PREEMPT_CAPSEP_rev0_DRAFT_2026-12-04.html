@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>선점 상한 분리 사전등록</title>
+<style>body{font-family:system-ui,sans-serif;max-width:900px;margin:2em auto;padding:0 16px;line-height:1.55}h2{margin-top:1.6em}code{font-size:.92em}table{border-collapse:collapse;margin:.5em 0}td,th{border:1px solid #bbb;padding:.2em .6em;vertical-align:top}.q{background:#f4f4f4;padding:.4em .8em;border-left:3px solid #888}</style>
+</head><body>
+<h1>동시 요청 상한 분리 비교 사전등록 rev0 (초안, 2026-12-04)</h1>
+<p>상태: <b>초안</b>. 하네스 감사 전이며 봉인하지 않았다.
+배경은 두 감사다. Job 3 감사 r1(<code>VERDICT_preempt_job3_r1_2026-12-04.html</code>) J3은 "자동 상한 58이 회수 부재에 얼마나 기여했는지 미분리"로 판정하고, 상한을 바꾼 비교를 1순위로 권고했다.
+사용자 지시(2026-12-04): "상한을 떼어 보는 비교를 진행해봐".
+하네스는 rev1 하네스(<code>PREREG_PREEMPT_FREQ_rev1_2026-12-03.html</code>)에 단계 <code>capsep</code>를 덧붙인 것이다. rev1 부분의 계획 sha는 봉인값(4631199d…)과 같다(시험 <code>test_rev1_part_unchanged</code>).</p>
+
+<h2>1. 질문</h2>
+<p>Mooncake conversation trace, Nano, A100 1장에서 동시 요청 상한을 174에서 58로 낮추면 회수(선점)가 사라지는가? 즉 상한이 회수를 가리는가?</p>
+<p>왜 접두 캐시를 끈 쌍으로 묻는가:</p>
+<ul>
+<li>접두 캐시 켬(Job 3 조건)에서는 상한이 Mamba 칸 // 3으로 정해진다(<code>model_runner_kv_cache_mixin.py:871-873</code>, 비율 :64). 사용자가 <code>--max-running-requests</code>로 올려도 이 min에 다시 걸린다. 상한을 174로 올리려면 Mamba 칸이 522개 필요하고, 그만큼 메모리(약 69 GB)가 KV에서 빠진다. 그러면 상한과 KV 용량이 함께 바뀐다.</li>
+<li>접두 캐시를 끄면 나누는 수가 1이다. Mamba 칸을 174로 고정하고 <code>--max-running-requests 58</code>만 더하면, 두 arm은 KV 용량·Mamba 칸·스케줄러 설정이 같고 상한만 다르다. 엔진 코드: 명시한 <code>--max-mamba-cache-size</code>는 "상한으로 Mamba 칸을 정하는" 분기보다 먼저 적용된다(:217-229). 상한은 min(사용자 값, 추정값, 칸 // 1)이다(:857-875).</li>
+<li>Mamba 칸을 지정하지 않고 상한만 58로 주면 Mamba 칸도 58이 되고(:222-229), 남는 약 15 GB가 KV로 간다. 그래서 두 arm 모두 칸 수를 174로 고정한다. 174는 Job 1의 접두 캐시 끔 부팅이 자동으로 정한 값이다(<code>PF_rt_off_control0</code> 부팅 로그: max_mamba_cache_size 174, max_total_num_tokens 1,702,371, max_running_requests 174).</li>
+</ul>
+<p>이 비교가 답하지 않는 것: 접두 캐시 켬에서 상한의 기여. 그쪽으로 옮기는 해석은 §6의 범위 안에서만 한다.</p>
+
+<h2>2. 고정하는 것 (rev1 §2와 같음, 차이만 적음)</h2>
+<ul>
+<li>기판, 엔진(공개 v0.5.10 트리), 워크로드(Mooncake conversation trace sha256 b8cbb061…, 토큰 생성, 출력 길이 고정, 창 규칙), 모델(Nano)은 rev1 §2와 같다. 셀 600초, drain 300초 뒤 abort, 셀 전 flush도 같다.</li>
+<li>λsat은 Job 2 사다리 값 0.7324 req/s를 rev1 §6의 전달 방식(<code>PDMUX_PREEMPT_LADDER_FROM=pdmux-preempt-7c22f77-20261203052452</code>, pf_lambda.py 검사)으로 받는다. 도착률은 Job 3과 같은 절대값 0.4394, 0.6592, 0.8789 req/s다.</li>
+<li><b>rev1과 다른 서버 인자</b>:
+  <ul>
+  <li>두 arm 모두 <code>--disable-radix-cache --max-mamba-cache-size 174</code>.</li>
+  <li>상한 58 arm만 <code>--max-running-requests 58</code>을 더한다.</li>
+  </ul></li>
+<li><b>접두 캐시 끔에 딸려 바뀌는 엔진 자동값 (공시)</b>: overlap schedule이 켜진다(Job 1 로그 기준 disable_overlap_schedule False; 접두 캐시 켬 부팅은 True). 두 arm에서는 같으므로 비교 안에서는 통제된다. 다만 Job 3과 직접 비교하면 접두 캐시·overlap·상한 세 가지가 함께 다르다.</li>
+<li>부팅 검사(어기면 BOOT_INVALID, 재시도 없음):
+  <ul>
+  <li>disable_radix_cache=True.</li>
+  <li>max_mamba_cache_size = 174.</li>
+  <li>max_running_requests = arm 값(174 또는 58).</li>
+  <li>rev1 검사(context_len 131,072, cuda graph 캡처, ready).</li>
+  </ul></li>
+</ul>
+
+<h2>3. arm · 셀 · Job 분할</h2>
+<table><tr><th>arm (config)</th><th>서버 인자 차이</th><th>실현 상한</th></tr>
+<tr><td><code>n_off_c174</code></td><td>없음(칸 174 고정만)</td><td>174</td></tr>
+<tr><td><code>n_off_c58</code></td><td><code>--max-running-requests 58</code></td><td>58 (= Job 3 자동 상한)</td></tr></table>
+<ul>
+<li>셀: arm마다 0.6·0.9·1.2 λsat × seed 1·2. seed가 정하는 trace 창은 rev1과 같다(0.0 / 0.5).</li>
+<li><b>Job 두 개(part A, B)</b>. 각 Job에 두 arm의 부팅이 하나씩 들어 있어, 비교는 Job 안에서 닫힌다(운영 규약 "한 비교의 arm은 한 Job 안에").
+  <ul>
+  <li>A는 174 → 58 순서, B는 58 → 174 순서(역균형).</li>
+  <li>부팅 안 6셀 순서는 시드 고정 무작위다.</li>
+  </ul></li>
+<li>칸(arm, 부하)마다 유효 run 4개 = 2 Job × seed 2. 판정은 두 Job을 합쳐 한 번 한다.</li>
+<li>왜 한 Job이 아닌가: 4부팅을 한 Job에 넣으면 최악 시간 기준 cap이 360분을 넘는다(4 × 101분 × 1.3). 두 Job은 동시에 돌려도 되고 순서 의존도 없다.</li>
+</ul>
+
+<h2>4. 기록하는 것</h2>
+<p>rev1 §4 전부(회수 요청 하한·상한, 다시 계산한 토큰, 로그·카운터 교차 확인, 대기, TTFT·ITL, 클럭)에 더해 아래를 기록한다.</p>
+<ul>
+<li><b>동시 요청 통계</b>(처치가 실제로 걸렸는지 확인): 셀 창 안 주기 통계 줄의 <code>#running-req</code>.
+  <ul>
+  <li>최대값.</li>
+  <li>58 초과 줄 수, 58 이상 줄 수, 전체 줄 수.</li>
+  </ul></li>
+<li>부팅 실현값: max_total_num_tokens, max_mamba_cache_size, max_running_requests.</li>
+</ul>
+
+<h2>5. 판정 규칙 (실행 전 고정)</h2>
+<p>판정 대상은 세 부하 칸(0.6·0.9·1.2 λsat) 모두다. rev1에서 1.2는 기술값이었지만, 이 질문에서는 상한이 가장 자주 걸리는 칸이라 포함한다. 두 Job을 합친 유효 run으로 판정한다. 유효 run의 정의는 rev1 §5와 같다(/metrics 수집 성공, 카운터와 로그 일치, flush 성공, 완료 요청 ≥ 1, 요청 모두 보냄).</p>
+<p><b>칸 상태</b>(정수 비교, 분모 = 보낸 요청 수, 토큰 분모 = 그 요청들의 입력 토큰 합):</p>
+<ul>
+<li>있음: 회수 요청 하한 ≥ 1%, 또는 다시 계산한 토큰 ≥ 1%.</li>
+<li>없음: 회수 요청 상한 &lt; 1%, 그리고 다시 계산한 토큰 &lt; 1%.</li>
+<li>불명: 그 밖의 경우. 하한과 상한이 1% 경계를 사이에 둔 경우다.</li>
+</ul>
+<p><b>처치 발현</b>: 한 부하 칸에서 상한 174 arm의 유효 run 중 2개 이상이 58 넘게 동시 실행했으면(셀 창 안 통계 줄 하나라도 #running-req &gt; 58) 그 칸은 "처치 발현"이다.</p>
+<p><b>라벨</b>(위에서부터 처음 맞는 것):</p>
+<table><tr><th>순서</th><th>조건</th><th>라벨</th></tr>
+<tr><td>0</td><td>(arm, 부하) 6칸 중 하나라도 유효 run &lt; 4이거나 분모가 0 · Job 안 두 arm의 KV 풀이 1% 넘게 다름 · Mamba 칸 ≠ 174 · part A·B 중 하나라도 없음</td><td>판정 불가</td></tr>
+<tr><td>1</td><td>어느 칸이든 "불명"</td><td>판정 불가(회수 관측 누락)</td></tr>
+<tr><td>2</td><td>어느 부하에서든 상한 58 arm이 "있음"</td><td>캐시 끔 자체로 회수(상한 58에서도 회수)</td></tr>
+<tr><td>3</td><td>처치 발현 부하에서 상한 174 "있음", 상한 58 "없음"</td><td>상한이 회수를 가림(캐시 끔)</td></tr>
+<tr><td>3′</td><td>174 "있음"·58 "없음"이 처치 미발현 부하에서만</td><td>판정 불가(차이가 처치 미발현 칸에서)</td></tr>
+<tr><td>4</td><td>모든 칸 "없음", 처치 발현 부하가 하나 이상</td><td>상한 무관(캐시 끔, 상한 174에서도 회수 없음)</td></tr>
+<tr><td>5</td><td>모든 칸 "없음", 처치 발현 부하 없음</td><td>처치 미발현(상한 174 arm도 동시 요청 58을 넘지 않음)</td></tr></table>
+<p>구현: <code>pf_rules.capsep_label</code>(규칙), <code>pf_analyze.py capsep RAW_A RAW_B</code>(두 Job 합산). 시험 <code>CapsepLabelTest</code>가 1% 정수 경계(1000건 중 10건 = 있음, 9건 = 없음)를 포함한 경로를 고정한다.</p>
+<p>검정이 아니다. 같은 seed 창은 두 Job에서 같은 요청열을 다시 재생하므로, 독립 trace 창은 2개다. 라벨은 문턱 기술이며 유의성 주장이 아니다. 칸마다 Job·seed별 원 계수를 함께 적는다.</p>
+
+<h2>6. 해석 범위 (사전 고정)</h2>
+<ul>
+<li>"상한 무관"이 나오면, 접두 캐시 켬으로 옮기는 근거는 지배 논증뿐이다.
+  <ul>
+  <li>근거: 접두 캐시 켬은 공유 접두를 한 번만 저장하고, 비울 수 있는 캐시를 회수 전에 먼저 비운다(<code>schedule_batch.py:1937</code>). 그래서 같은 실행 요청 수에서 KV 압박이 캐시 끔 이하다.</li>
+  <li>허용 문장: "캐시 끔에서 상한 174로 동시 요청이 58을 넘어도 회수가 1% 미만이었다. 접두 캐시 켬의 회수 부재를 상한 58 탓으로 돌릴 근거는 이 trace·메모리 분할에서 찾지 못했다."</li>
+  <li>이 논증은 감사 대상이다.</li>
+  </ul></li>
+<li>"상한이 회수를 가림"이 나와도 접두 캐시 켬에 대해서는 결론을 내지 않는다. 지배 논증이 그 방향으로는 서지 않는다.
+  <ul>
+  <li>허용 문장: "캐시 끔에서는 상한 58이 회수를 막았다. 접두 캐시 켬에서의 기여는 미분리로 남는다."</li>
+  </ul></li>
+<li>금지 문장:
+  <ul>
+  <li>"hybrid는 선점이 드물다"</li>
+  <li>"Mamba 상한 때문에 회수가 없다"(라벨 3이 나와도 캐시 켬에는 쓰지 않음)</li>
+  <li>"상한을 올리면 처리량이 오른다/내린다"(처리량은 기술값만)</li>
+  <li>"부팅 간 재현"</li>
+  </ul></li>
+<li>Job 3(접두 캐시 켬)과 이 Job의 수치를 한 표에 둘 때: 다른 Job·다른 노드이고, 접두 캐시·overlap·상한이 함께 다르다는 문장을 붙인다.</li>
+</ul>
+
+<h2>7. 시간 · cap</h2>
+<p>pf_spec 시간 모델(rev1과 같은 식, 셀 단계 = freq):</p>
+<ul>
+<li>part당 부팅 2개, 기대 152.2분, 최악 202.2분(12셀 모두 drain 끝까지 + abort).</li>
+<li>cap = 올림(1.3 × 202.2) = 263분. 360분 원칙 이내다.</li>
+<li>GPU는 Job마다 A100 1장이다. 두 Job을 동시에 내면 걸리는 시간은 Job 하나 길이다.</li>
+</ul>
+
+<h2>8. 기판 · caveat (문자 그대로 등록)</h2>
+<ul>
+<li>K1 "두 arm은 같은 Job·같은 노드에서 측정됐다. 두 Job(part A·B)은 다른 노드일 수 있으며, 판정은 두 Job을 합친 계수다."</li>
+<li>K2 "도착률은 접두 캐시 켬 사다리의 λsat 기준 절대값이다. 접두 캐시 끔의 포화점은 따로 재지 않았으므로, 이 부하 칸들이 캐시 끔에서 포화 아래인지 위인지는 기술값(대기열·TTFT)으로만 본다."</li>
+<li>K3 "접두 캐시 끔은 overlap schedule을 켠다(엔진 자동값). 두 arm 사이에서는 같다."</li>
+<li>K4 "독립 trace 창은 seed 2개뿐이다. 두 Job의 같은 seed 칸은 같은 요청열의 재생이다."</li>
+<li>K5 "Mamba 칸 174 고정은 Job 1 접두 캐시 끔 부팅의 자동값을 옮긴 것이다. 실현 KV 풀은 부팅 로그로 확인하며, Job 1의 1,702,371과 다를 수 있다."</li>
+<li>클럭(SwPowerCap 비율)은 Job별로 적는다(Job 1·2 감사 C5와 같은 방식).</li>
+</ul>
+
+<h2>9. 예상 (실행 전 기록, 판정에 쓰지 않음)</h2>
+<ul>
+<li>Job 3 0.6~1.2 칸 요청열 기준, 요청당 평균 입력은 10.7k~14.5k 토큰, 평균 출력은 약 365토큰이다. 캐시 끔에서는 요청마다 전체 문맥을 KV에 둔다.
+  <ul>
+  <li>상한 58 arm: 58 × 평균 문맥 ≈ 0.64M~0.86M 토큰으로 KV 풀(약 1.70M)의 40~50%다. 회수가 나오려면 긴 요청이 몰려야 한다. 회수 0 쪽이 유력하다.</li>
+  <li>상한 174 arm: 174 × 평균 문맥 ≈ 1.9M~2.6M 토큰으로 풀을 넘는다. 동시 요청이 약 115~150을 넘으면 KV가 입장을 막는다. 회수는 입장 시점의 decode 예약이 실제 증가보다 모자랄 때 생긴다. 출력이 짧아 예약 오차가 작을 수 있다.</li>
+  </ul></li>
+<li>기대: 0.6 칸은 처치 미발현 가능성이 크다. 0.9·1.2 칸은 캐시 끔으로 prefill 부담이 커서 decode가 길어지므로 동시 요청이 58을 넘을 가능성이 높다. 라벨은 "상한 무관"과 "상한이 회수를 가림" 사이에서 갈린다고 본다.</li>
+<li>기대와 어긋날 때의 뜻:
+  <ul>
+  <li>라벨 2(58에서도 회수): 캐시 끔 자체의 KV 압박이 Job 3과 다른 영역이라는 뜻이다. 상한보다 캐시 효과가 크다.</li>
+  <li>라벨 5(처치 미발현): 캐시 끔에서도 동시 요청이 58에 닿지 않는다는 뜻이다. Job 3에서 상한에 닿은 것은 캐시 켬의 overlap 끔·대기 구조 때문일 수 있다.</li>
+  </ul></li>
+</ul>
+
+<h2>10. 다음 절차</h2>
+<p>하네스 감사 r1(이 대상 1/2) → 반영 → 봉인(HARNESS_DIGEST.txt 갱신, rev1 digest는 <code>HARNESS_DIGEST_rev1_2026-12-03.txt</code>로 보존) → part A·B dry-run → 사용자 제출 승인 → 두 Job 제출 → 회수(fetch.sh) → <code>pf_analyze.py capsep</code> → 결과 감사.</p>
+</body></html>

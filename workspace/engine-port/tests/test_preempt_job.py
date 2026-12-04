@@ -153,6 +153,29 @@ class JobGateTest(unittest.TestCase):
             self.assertEqual(subprocess.run(["sha256sum", "--quiet", "-c", "SHA256SUMS"], cwd=s / "raw", capture_output=True).returncode, 0)
             self.assertFalse((s / "preflight.txt").exists())
 
+    def test_capsep_part_selection(self):
+        """PREREG_PREEMPT_CAPSEP rev0: stage capsep alone, both arms, exactly one part, the ladder Job named; each part = 2 boots, cap from the time model."""
+        import test_preempt_lambda as TL
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            d = TL.export(t / "io" / "results")
+            base = {**TEST, "PDMUX_PREEMPT_STAGES": "capsep", "PDMUX_PREEMPT_CONFIGS": "n_off_c174,n_off_c58", "PDMUX_PREEMPT_LADDER_FROM": TL.JOB2, "PDMUX_PREEMPT_LADDER_DIR": str(d)}
+            for part in ("A", "B"):
+                s = t / f"ok{part}"
+                r = run_job(PF / "pf_job.sh", {**base, "PDMUX_PREEMPT_PART": part}, str(s))
+                self.assertEqual(r.returncode, 0, r.stderr)
+                ps = json.loads((s / "plan_summary.json").read_text())
+                self.assertEqual((ps["problems"], ps["boots"]), ([], 2))
+                sel = (s / "selection.txt").read_text()
+                self.assertIn(f"part={part}", sel)
+                self.assertEqual(int(re.search(r"cap_min=(\d+)", sel).group(1)), S.cap_for(["capsep"], sorted(S.CAPSEP_CONFIGS), [part]))
+            bad = ({"PDMUX_PREEMPT_PART": ""}, {"PDMUX_PREEMPT_PART": "A,B"}, {"PDMUX_PREEMPT_PART": "A", "PDMUX_PREEMPT_CONFIGS": "n_off_c174"},
+                   {"PDMUX_PREEMPT_PART": "A", "PDMUX_PREEMPT_STAGES": "capsep,freq", "PDMUX_PREEMPT_CONFIGS": "n_off_c174,n_off_c58,n_on"},
+                   {"PDMUX_PREEMPT_PART": "A", "PDMUX_PREEMPT_LADDER_FROM": ""})
+            for i, kw in enumerate(bad):
+                r = run_job(PF / "pf_job.sh", {**base, **kw}, str(t / f"bad{i}"))
+                self.assertEqual(r.returncode, 16, (kw, r.stderr))
+
     def test_no_hardcoded_cap_in_the_script(self):
         txt = (PF / "pf_job.sh").read_text()
         self.assertIsNone(re.search(r"^cap_min=\d+", txt, re.M))

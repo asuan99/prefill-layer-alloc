@@ -31,7 +31,9 @@ JOB = "PREEMPT"
 SEED = 20261203
 SEALED_ENV = "PDMUX_PREEMPT_SEALED"
 TEST_ENV = "PDMUX_PREEMPT_TEST_MODE"
-STAGES = ("retract", "ladder", "freq")                  # execution order inside one Job (PREREG sec 7: the forced-retraction part runs before the frequency part)
+STAGES = ("retract", "ladder", "freq", "capsep")        # execution order inside one Job (PREREG sec 7: the forced-retraction part runs before the frequency part);
+                                                       # capsep = PREREG_PREEMPT_CAPSEP rev0 (2026-12-04): running-request cap separation, radix OFF, cap 174 vs 58
+DEFAULT_STAGES = ("retract", "ladder", "freq")         # capsep audit r1 MINOR 7: an empty stage selection means the rev1 stages (capsep is only ever named explicitly)
 
 # ---- workload (PREREG sec 2) --------------------------------------------------------------------------------------------
 TRACE_SHA256 = "b8cbb061a85206d729d91cdc2981f43c9e0d99209dce588d3af5f7934408b9df"
@@ -52,6 +54,36 @@ WINDOW_START_FRAC = {0: 0.25, 1: 0.0, 2: 0.5}          # PROPOSED: seed -> start
 CONFIGS = {"n_on": {"model": "nano", "radix": True, "role": "judge"},
            "n_off": {"model": "nano", "radix": False, "role": "descriptive-control"},
            "a31_on": {"model": "a31", "radix": True, "role": "descriptive"}}
+# ---- cap separation (PREREG_PREEMPT_CAPSEP rev0, 2026-12-04) ------------------------------------------------------------------
+# Both arms: Nano, radix OFF, Mamba slots pinned to 174 (= the automatic value of every Job 1 boot on this image: mamba_full_memory_ratio 0.9, mem_fraction 0.836) so the
+# KV pool is the same in both arms; the only difference is the running-request cap.  With radix OFF and an explicit --max-mamba-cache-size the engine keeps the slot count
+# (model_runner_kv_cache_mixin.py:217-221, the explicit branch comes before the "max_running_requests sizes the Mamba pool" branch :222-229) and caps
+# max_running_requests at min(user value, estimate, slots // 1) (:857-875).
+CAPSEP_SLOTS = 174
+CAPSEP_CONFIGS = {"n_off_c174": {"model": "nano", "radix": False, "role": "capsep", "max_running": None, "expect_cap": 174},
+                  "n_off_c58": {"model": "nano", "radix": False, "role": "capsep", "max_running": 58, "expect_cap": 58}}
+CAPSEP_LOW_CAP = 58                                    # = Job 3 (n_on) automatic cap 174 // 3
+CAPSEP_PARTS = {"A": ("n_off_c174", "n_off_c58"), "B": ("n_off_c58", "n_off_c174")}   # two Jobs, each holds one boot of BOTH arms (counterbalanced order)
+CAPSEP_POOL_TOL = 0.0                                  # capsep audit r1 MINOR 3: the KV pool is sized before the running-request cap (mixin :406 after :857-875), so both arms must report
+                                                       # the SAME max_total_num_tokens inside a Job; any difference withholds the comparison (and is reported)
+ALL_CONFIGS = {**CONFIGS, **CAPSEP_CONFIGS}
+
+
+def config_of(name: str) -> dict:
+    return ALL_CONFIGS[name]
+
+
+def extra_server_args(config: str) -> list:
+    """Server arguments beyond the registered common set: only the capsep configs carry any (rev1 configs: none, so their argv is byte-identical to the sealed rev1)."""
+    c = CAPSEP_CONFIGS.get(config)
+    if not c:
+        return []
+    a = ["--max-mamba-cache-size", str(CAPSEP_SLOTS)]
+    if c["max_running"] is not None:
+        a += ["--max-running-requests", str(c["max_running"])]
+    return a
+
+
 FRACS = (0.6, 0.9, 1.2)                                # of lambda_sat
 JUDGED_FRACS = (0.6, 0.9)                              # PREREG sec 5: target cells of the label
 N_BOOTS_FREQ = 2                                       # PREREG sec 3 "부팅 2"
@@ -137,7 +169,7 @@ def freq_rates(lambda_sat: float) -> dict:
 
 
 # ---- commands ------------------------------------------------------------------------------------------------------------
-def server_argv(model: str, radix: bool, variant_dir: str = "") -> list:
+def server_argv(model: str, radix: bool, variant_dir: str = "", extra=()) -> list:
     """`python -m sglang.launch_server ...` arguments (without the interpreter).  SGLang defaults for chunked prefill, memory fraction and running-request cap;
     the pins are the ones every earlier Job on this image used (flashinfer, bf16, piecewise cuda graph off = decode cuda graph stays ON, seed 1)."""
     a = ["-m", "sglang.launch_server"] + XS.model_args(model, variant_dir) + [
@@ -145,7 +177,7 @@ def server_argv(model: str, radix: bool, variant_dir: str = "") -> list:
         "--disable-piecewise-cuda-graph", "--host", HOST, "--port", str(PORT), "--enable-metrics", "--enable-request-time-stats-logging"]
     if not radix:
         a.append("--disable-radix-cache")
-    return a
+    return a + list(extra)
 
 
 def server_env(base: dict, cache_root: str, retract_interval=None) -> dict:
@@ -161,7 +193,7 @@ def server_env(base: dict, cache_root: str, retract_interval=None) -> dict:
 
 # ---- plan ----------------------------------------------------------------------------------------------------------------
 def _boot(boot_id, stage, config, idx, pos, program, retract_interval=None, radix_label=None, role=None):
-    c = CONFIGS[config]
+    c = ALL_CONFIGS[config]
     return {"boot_id": boot_id, "stage": stage, "config": config, "idx": idx, "pos": pos, "model": c["model"], "radix": c["radix"],
             "retract_interval": retract_interval, "role": role, "program": program}
 
@@ -190,6 +222,17 @@ def make_plan() -> dict:
         prog = [{"kind": "warm"}, {"kind": "idle"}] + [{"kind": "cell", "frac": f, "seed": s} for f, s in cells]
         boots.append(_boot(f"PF_{c}_b{i}", "freq", c, i, pos, prog))
         pos += 1
+    # -- capsep (PREREG_PREEMPT_CAPSEP rev0): its own rng stream, appended after the rev1 boots, so the rev1 part of the plan is unchanged
+    rc = random.Random(f"{JOB}:{SEED}:capsep")
+    for part, order in CAPSEP_PARTS.items():
+        for c in order:
+            cells = [(f, s) for f in FRACS for s in SEEDS]
+            rc.shuffle(cells)
+            prog = [{"kind": "warm"}, {"kind": "idle"}] + [{"kind": "cell", "frac": f, "seed": s} for f, s in cells]
+            b = _boot(f"PF_{c}_{part}", "capsep", c, 0 if part == "A" else 1, pos, prog)
+            b["part"] = part
+            boots.append(b)
+            pos += 1
     return {"job": JOB, "seed": SEED, "boots": boots,
             "registered": {"CELL_S": CELL_S, "DRAIN_S": DRAIN_S, "SEEDS": list(SEEDS), "FRACS": list(FRACS), "CONFIGS": {k: dict(v) for k, v in CONFIGS.items()},
                            "N_BOOTS_FREQ": N_BOOTS_FREQ, "LADDER": {"rates": ladder_rates(), "cell_s": LADDER_CELL_S, "bin_s": SAT_BIN_S, "block": SAT_BLOCK,
@@ -198,29 +241,49 @@ def make_plan() -> dict:
                                   "overlap_max": RT_OVERLAP_MAX},
                            "VERDICT": {"fold_pct": FOLD_PCT, "keep_pct": KEEP_PCT, "judged_fracs": list(JUDGED_FRACS), "min_runs": MIN_RUNS,
                                        "surge_factor": SURGE_FACTOR, "surge_min_s": SURGE_MIN_S},
-                           "TRACE": {"sha256": TRACE_SHA256, "rows": TRACE_ROWS, "context_len": CONTEXT_LEN, "window_start_frac": {str(k): v for k, v in WINDOW_START_FRAC.items()}}}}
+                           "TRACE": {"sha256": TRACE_SHA256, "rows": TRACE_ROWS, "context_len": CONTEXT_LEN, "window_start_frac": {str(k): v for k, v in WINDOW_START_FRAC.items()}},
+                           "CAPSEP": {"slots": CAPSEP_SLOTS, "configs": {k: dict(v) for k, v in CAPSEP_CONFIGS.items()}, "parts": {k: list(v) for k, v in CAPSEP_PARTS.items()},
+                                      "pool_tol": CAPSEP_POOL_TOL, "low_cap": CAPSEP_LOW_CAP}}}
 
 
-def select(plan: dict, stages=None, configs=None) -> dict:
+def select(plan: dict, stages=None, configs=None, parts=None) -> dict:
     """The sub-plan of the chosen stages / configs, boots in their plan order.  A forced-retraction selection by config picks the radix side (n_on -> on, n_off -> off).
     a31_on has no retract boots (PREREG sec 7 is Nano only), so selecting it alone for stage retract is empty and refused."""
-    stages = list(stages or STAGES)
+    stages = list(stages or DEFAULT_STAGES)
     configs = list(configs or CONFIGS)
-    out = [b for b in plan["boots"] if b["stage"] in stages and b["config"] in configs]
-    return {**plan, "boots": out, "selection": {"stages": stages, "configs": configs}}
+    out = [b for b in plan["boots"] if b["stage"] in stages and b["config"] in configs and (b["stage"] != "capsep" or not parts or b.get("part") in parts)]
+    sel = {"stages": stages, "configs": configs}
+    if parts:
+        sel["parts"] = list(parts)
+    return {**plan, "boots": out, "selection": sel}
 
 
-def selection_problems(stages, configs) -> list:
+def selection_problems(stages, configs, parts=None) -> list:
     out = []
     for s in stages:
         if s not in STAGES:
             out.append(f"unknown stage {s}")
     for c in configs:
-        if c not in CONFIGS:
+        if c not in ALL_CONFIGS:
             out.append(f"unknown config {c}")
+    for p in parts or []:
+        if p not in CAPSEP_PARTS:
+            out.append(f"unknown capsep part {p}")
     if not out and "ladder" in stages and "n_on" not in configs:
         out.append("stage ladder needs config n_on")
-    if not out and not select(make_plan(), stages, configs)["boots"]:
+    if not out and "capsep" in stages:
+        # PREREG_PREEMPT_CAPSEP rev0: a capsep Job runs exactly one part with BOTH arms and nothing else (the comparison closes inside the Job)
+        if list(stages) != ["capsep"]:
+            out.append("stage capsep runs alone in its Job")
+        if sorted(configs) != sorted(CAPSEP_CONFIGS):
+            out.append(f"stage capsep needs exactly the configs {sorted(CAPSEP_CONFIGS)}")
+        if not parts or len(parts) != 1:
+            out.append("stage capsep needs exactly one part (A or B)")
+    if not out and any(c in CAPSEP_CONFIGS for c in configs) and "capsep" not in stages:
+        out.append("capsep configs run only in stage capsep")
+    if not out and parts and "capsep" not in stages:
+        out.append("a capsep part without stage capsep")
+    if not out and not select(make_plan(), stages, configs, parts)["boots"]:
         out.append("selection is empty")
     return out
 
@@ -273,17 +336,40 @@ def plan_problems(plan: dict) -> list:
         env = server_env({"SGLANG_TEST_RETRACT": "1", "SGLANG_TEST_RETRACT_INTERVAL": "3"}, "/x", b["retract_interval"])
         if (b["retract_interval"] is None) == ("SGLANG_TEST_RETRACT" in env):
             out.append(f"{b['boot_id']}: forced-retraction env does not follow retract_interval")
-        argv = server_argv(b["model"], b["radix"], "/v")
-        if b["radix"] != CONFIGS[b["config"]]["radix"] or b["model"] != CONFIGS[b["config"]]["model"]:
+        argv = server_argv(b["model"], b["radix"], "/v", extra_server_args(b["config"]))
+        if b["radix"] != ALL_CONFIGS[b["config"]]["radix"] or b["model"] != ALL_CONFIGS[b["config"]]["model"]:
             out.append(f"{b['boot_id']}: radix / model do not follow the config {b['config']}")
         if b["radix"] == ("--disable-radix-cache" in argv):
             out.append(f"{b['boot_id']}: radix flag does not follow the boot's radix field")
         for must in ("--enable-metrics",):
             if must not in argv:
                 out.append(f"{b['boot_id']}: {must} missing")
+        allowed = set(extra_server_args(b["config"])[0::2])          # capsep: --max-mamba-cache-size (both arms), --max-running-requests (cap-58 arm only)
         for forbidden in ("--mem-fraction-static", "--max-running-requests", "--chunked-prefill-size", "--disable-cuda-graph"):
-            if forbidden in argv:
+            if forbidden in argv and forbidden not in allowed:
                 out.append(f"{b['boot_id']}: {forbidden} must stay at the SGLang default")
+    cs = [b for b in boots if b["stage"] == "capsep"]
+    if cs:
+        for part, order in CAPSEP_PARTS.items():
+            pb = sorted((b for b in cs if b.get("part") == part), key=lambda b: b["pos"])
+            if [b["config"] for b in pb] != list(order):
+                out.append(f"capsep part {part}: boot order {[b['config'] for b in pb]} != {list(order)}")
+        for b in cs:
+            c = CAPSEP_CONFIGS.get(b["config"])
+            if c is None or b["radix"] or b["model"] != "nano":
+                out.append(f"{b['boot_id']}: capsep boots are Nano radix OFF of a capsep config")
+                continue
+            cells = sorted((s_["frac"], s_["seed"]) for s_ in b["program"] if s_["kind"] == "cell")
+            if cells != sorted((f, s) for f in FRACS for s in SEEDS):
+                out.append(f"{b['boot_id']}: cells != FRACS x SEEDS")
+            if b["retract_interval"] is not None:
+                out.append(f"{b['boot_id']}: a capsep boot must not carry the forced-retraction switch")
+            if [s_["kind"] for s_ in b["program"][:2]] != ["warm", "idle"]:
+                out.append(f"{b['boot_id']}: warm-up and idle calibration must precede the cells")
+            ex = extra_server_args(b["config"])
+            want = ["--max-mamba-cache-size", str(CAPSEP_SLOTS)] + (["--max-running-requests", str(c["max_running"])] if c["max_running"] is not None else [])
+            if ex != want or "--disable-radix-cache" not in server_argv("nano", False, "/v", ex):
+                out.append(f"{b['boot_id']}: capsep server arguments {ex} != {want}")
     if max(RT_LENGTHS) + RT_OUT > CONTEXT_LEN:
         out.append("retraction length + output exceeds CONTEXT_LEN")
     if ladder_rates() != sorted(ladder_rates()):
@@ -348,7 +434,7 @@ def boot_time_s(b: dict) -> float:
 def boot_worst_s(b: dict) -> float:
     if b["stage"] == "ladder":
         return BOOT_S["nano"] + STOP_S + WARM_S + idle_s("nano") + LADDER_N * (LADDER_CELL_S + CELL_OVERHEAD_S)
-    if b["stage"] == "freq":                               # audit r1 m1: every cell runs to the end of its drain window and is aborted
+    if b["stage"] in ("freq", "capsep"):                   # audit r1 m1: every cell runs to the end of its drain window and is aborted
         return BOOT_S[b["model"]] + STOP_S + WARM_S + idle_s(b["model"]) + len(FRACS) * len(SEEDS) * (CELL_S + DRAIN_S + CELL_WORST_OVERHEAD_S)
     return boot_time_s(b)
 
@@ -363,8 +449,8 @@ def hard_cap_min(total_min: float) -> int:
     return int(-(-total_min * CAP_FACTOR // 1))
 
 
-def time_model(plan=None, stages=None, configs=None) -> dict:
-    sel = select(plan or make_plan(), stages, configs)
+def time_model(plan=None, stages=None, configs=None, parts=None) -> dict:
+    sel = select(plan or make_plan(), stages, configs, parts)
     per = {b["boot_id"]: boot_time_s(b) for b in sel["boots"]}
     fw = followup_worst_s(sel["boots"])
     worst = sum(boot_worst_s(b) for b in sel["boots"]) + fw
@@ -376,24 +462,25 @@ def time_model(plan=None, stages=None, configs=None) -> dict:
             "within_360_min_principle": cap <= HARD_CAP_PRINCIPLE_MIN, "selection": sel["selection"], "n_boots": len(sel["boots"])}
 
 
-def cap_for(stages, configs) -> int:
-    return time_model(None, stages, configs)["hard_cap_min"]
+def cap_for(stages, configs, parts=None) -> int:
+    return time_model(None, stages, configs, parts)["hard_cap_min"]
 
 
 def _cli(argv) -> int:
     cmd = argv[0] if argv else "plan"
-    stages = argv[1].split(",") if len(argv) > 1 and argv[1] else list(STAGES)
+    stages = argv[1].split(",") if len(argv) > 1 and argv[1] else list(DEFAULT_STAGES)
     configs = argv[2].split(",") if len(argv) > 2 and argv[2] else list(CONFIGS)
+    parts = argv[3].split(",") if len(argv) > 3 and argv[3] else None
     if cmd == "cap":
-        bad = selection_problems(stages, configs)
+        bad = selection_problems(stages, configs, parts)
         if bad:
             print("; ".join(bad), file=sys.stderr)
             return 2
-        print(cap_for(stages, configs))
+        print(cap_for(stages, configs, parts))
         return 0
     plan = make_plan()
     print(json.dumps({"plan_sha": sha(plan), "problems": plan_problems(plan), "boots": len(plan["boots"]), "order": [b["boot_id"] for b in plan["boots"]],
-                      "time_model": time_model(plan, stages, configs)}, indent=1))
+                      "time_model": time_model(plan, stages, configs, parts)}, indent=1))
     return 0
 
 

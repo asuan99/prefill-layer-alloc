@@ -19,7 +19,15 @@ class PlanTest(unittest.TestCase):
     def test_plan_is_clean_and_deterministic(self):
         self.assertEqual(S.plan_problems(self.plan), [])
         self.assertEqual(S.sha(S.make_plan()), S.sha(self.plan))
-        self.assertEqual(len(self.plan["boots"]), 13)
+        self.assertEqual(len(self.plan["boots"]), 17)
+
+    def test_rev1_part_unchanged(self):
+        """PREREG_PREEMPT_CAPSEP rev0 appends its boots: the rev1 part (boots + registered constants) still hashes to the sealed rev1 plan sha."""
+        import copy
+        q = copy.deepcopy(self.plan)
+        q["boots"] = [b for b in q["boots"] if b["stage"] != "capsep"]
+        del q["registered"]["CAPSEP"]
+        self.assertEqual(S.sha(q), "4631199d4fb3366b25fb63b4c8af0a305c1a34cd3e0e672166047bb489f38a56")
 
     def test_counts_per_stage(self):
         b = self.plan["boots"]
@@ -220,3 +228,52 @@ class SelectionTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CapsepSpecTest(unittest.TestCase):
+    """PREREG_PREEMPT_CAPSEP rev0: radix OFF, Mamba slots pinned 174, cap 174 (auto) vs 58 (explicit); two parts, each one boot of both arms."""
+    def setUp(self):
+        self.plan = S.make_plan()
+        self.cfgs = sorted(S.CAPSEP_CONFIGS)
+
+    def test_parts_hold_both_arms_counterbalanced(self):
+        for part, order in S.CAPSEP_PARTS.items():
+            sel = S.select(self.plan, ["capsep"], self.cfgs, [part])["boots"]
+            self.assertEqual([b["config"] for b in sel], list(order))
+            self.assertTrue(all(b["part"] == part and not b["radix"] and b["retract_interval"] is None for b in sel))
+        self.assertEqual(list(S.CAPSEP_PARTS["A"]), list(reversed(S.CAPSEP_PARTS["B"])))
+
+    def test_argv(self):
+        a174 = S.server_argv("nano", False, "/v", S.extra_server_args("n_off_c174"))
+        a58 = S.server_argv("nano", False, "/v", S.extra_server_args("n_off_c58"))
+        self.assertEqual(a174[a174.index("--max-mamba-cache-size") + 1], "174")
+        self.assertNotIn("--max-running-requests", a174)
+        self.assertEqual(a58[a58.index("--max-running-requests") + 1], "58")
+        self.assertEqual([x for x in a58 if x not in ("--max-running-requests", "58")], a174)       # the arms differ only in the cap
+        for c in S.CONFIGS:
+            self.assertEqual(S.extra_server_args(c), [])                                                 # rev1 argv unchanged
+
+    def test_selection_rules(self):
+        self.assertEqual(S.selection_problems(["capsep"], self.cfgs, ["A"]), [])
+        self.assertTrue(S.selection_problems(["capsep"], self.cfgs, None))                   # no part
+        self.assertTrue(S.selection_problems(["capsep"], self.cfgs, ["A", "B"]))             # both parts in one Job
+        self.assertTrue(S.selection_problems(["capsep"], ["n_off_c174"], ["A"]))             # one arm only
+        self.assertTrue(S.selection_problems(["capsep", "freq"], self.cfgs + ["n_on"], ["A"]))
+        self.assertTrue(S.selection_problems(["freq"], ["n_off_c58"], None))
+        self.assertTrue(S.selection_problems(["freq"], ["n_on"], ["A"]))
+        self.assertTrue(S.selection_problems(["capsep"], self.cfgs, ["C"]))
+
+    def test_cap_within_principle(self):
+        for part in S.CAPSEP_PARTS:
+            tm = S.time_model(self.plan, ["capsep"], self.cfgs, [part])
+            self.assertEqual(tm["n_boots"], 2)
+            self.assertLessEqual(tm["hard_cap_min"], S.HARD_CAP_PRINCIPLE_MIN)
+
+    def test_plan_problems_catch_a_wrong_cap_argument(self):
+        import copy
+        q = copy.deepcopy(self.plan)
+        for b in q["boots"]:
+            if b["stage"] == "capsep" and b["part"] == "A":
+                b["part"] = "B"
+                break
+        self.assertTrue(S.plan_problems(q))

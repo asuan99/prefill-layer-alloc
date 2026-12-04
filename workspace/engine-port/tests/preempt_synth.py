@@ -232,6 +232,11 @@ def make_spawn(created, pool=4_000_000, ctx_len=131072, cap=1000, tok_s=0.001, p
             p._alive = False
             return p
         text = BOOT_LOG.format(dr=str(not radix), pool=pool, ctx=ctx_len)
+        if "--max-mamba-cache-size" in argv:          # capsep arms (PREREG_PREEMPT_CAPSEP rev0): realized slots / cap follow the engine rule for radix OFF + explicit slots
+            slots = int(argv[argv.index("--max-mamba-cache-size") + 1])
+            cap_ = int(argv[argv.index("--max-running-requests") + 1]) if "--max-running-requests" in argv else 10 ** 9
+            cap_ = min(cap_, slots // (1 if not radix else 3))
+            text = text.replace("max_mamba_cache_size: 136", f"max_mamba_cache_size: {slots}").replace("max_running_requests=45", f"max_running_requests={cap_}")
         if no_ctx_line:
             text = text.replace(", context_len=" + str(ctx_len), "")
         if no_graph:

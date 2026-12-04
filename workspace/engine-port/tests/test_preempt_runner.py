@@ -739,3 +739,139 @@ class MainTest(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CapsepBootTest(Base):
+    """PREREG_PREEMPT_CAPSEP rev0: both arms boot radix OFF with the pinned Mamba slots; the cap-58 arm alone carries --max-running-requests; realized cap / slots are checked."""
+
+    def test_arms_argv_and_facts(self):
+        for bid, cap in (("PF_n_off_c174_A", 174), ("PF_n_off_c58_A", 58)):
+            b = self.boot(bid)
+            b["program"] = [{"kind": "warm"}]
+            self.created.clear()
+            res = R.run_boot(self.ctx(), b, self.root / "raw", self.job())
+            self.assertEqual(res["status"], "done", res)
+            argv = self.created[0][1]
+            self.assertIn("--disable-radix-cache", argv)
+            self.assertEqual(argv[argv.index("--max-mamba-cache-size") + 1], "174")
+            self.assertEqual("--max-running-requests" in argv, cap == 58)
+            facts = json.loads((self.root / "raw" / "boots" / f"{bid}.attempt0" / "boot.json").read_text())["facts"]
+            self.assertEqual((facts["max_running_requests"], facts["max_mamba_cache_size"]), (cap, 174))
+
+    def test_wrong_realized_cap_is_boot_invalid(self):
+        f = R.boot_facts(SY.BOOT_LOG.format(dr="True", pool=1_000_000, ctx=131072).replace("max_mamba_cache_size: 136", "max_mamba_cache_size: 174"))
+        bad = R.check_facts(self.boot("PF_n_off_c58_A"), f)                 # log says 45, the arm needs 58
+        self.assertTrue(any("max_running_requests" in x for x in bad))
+        f2 = R.boot_facts(SY.BOOT_LOG.format(dr="True", pool=1_000_000, ctx=131072).replace("max_running_requests=45", "max_running_requests=58"))
+        self.assertTrue(any("max_mamba_cache_size" in x for x in R.check_facts(self.boot("PF_n_off_c58_A"), f2)))   # slots 136 != pinned 174
+        f3 = R.boot_facts(SY.BOOT_LOG.format(dr="True", pool=1_000_000, ctx=131072).replace("max_running_requests=45", "max_running_requests=58")
+                          .replace("max_mamba_cache_size: 136", "max_mamba_cache_size: 174"))
+        self.assertEqual(R.check_facts(self.boot("PF_n_off_c58_A"), f3), [])
+
+    def test_two_parts_end_to_end_analysis(self):
+        raws = []
+        for part in ("A", "B"):
+            raw = self.root / f"raw_{part}"
+            for b in [b for b in S.make_plan()["boots"] if b["stage"] == "capsep" and b["part"] == part]:
+                b = copy.deepcopy(b)
+                b["program"] = [{"kind": "warm"}, {"kind": "idle"}, {"kind": "cell", "frac": 0.9, "seed": 1}]
+                res = R.run_boot(self.ctx(), b, raw, {**self.job(), "out": raw})
+                self.assertEqual(res["status"], "done", res)
+            raws.append(raw)
+        one = PA.analyze(raws[0])
+        self.assertTrue(one["capsep"]["pool_check"]["ok"], one["capsep"]["pool_check"])
+        self.assertEqual(one["capsep"]["pool_check"]["caps"], {"PF_n_off_c174_A.attempt0": 174, "PF_n_off_c58_A.attempt0": 58})
+        self.assertIsNone(one["freq"]["label"])                                    # no n_on cells: the rev1 label is not computed
+        d = PA.analyze_capsep(raws)
+        self.assertEqual(d["parts"], ["A", "B"])
+        self.assertEqual(d["label"]["label"], "판정 불가")                          # 2 valid runs per (arm, 0.9) and the other fracs absent
+        self.assertEqual(len(d["runs"]), 4)
+        self.assertTrue(all(v["valid"] for v in d["runs"].values()))
+        self.assertEqual(PA.analyze_capsep(raws[:1])["label"]["label"], "판정 불가")  # one part alone never labels
+
+
+class CapsepAuditR1Test(Base):
+    """capsep harness audit r1: B1 (stats window ends at the post-cell scrape), M3 (exactly two Jobs, distinct parts, both arms, cap-174 death label), MINOR 7 (default stages)."""
+
+    def two_parts(self, program=None):
+        raws = []
+        for part in ("A", "B"):
+            raw = self.root / f"raw_{part}"
+            for b in [b for b in S.make_plan()["boots"] if b["stage"] == "capsep" and b["part"] == part]:
+                b = copy.deepcopy(b)
+                b["program"] = program or [{"kind": "warm"}, {"kind": "cell", "frac": 0.9, "seed": 1}]
+                R.run_boot(self.ctx(), b, raw, {**self.job(), "out": raw})
+            raws.append(raw)
+        return raws
+
+    def test_next_cell_load_does_not_enter_the_cell_window(self):
+        raw = self.two_parts()[0]
+        bd = raw / "boots" / "PF_n_off_c174_A.attempt0"
+        meta = json.loads((bd / "cells" / "f0.9_s1" / "cell.json").read_text())
+        w1 = meta["metrics1"]["wall_s"]
+        self.assertLess(w1 + 1.0, meta["t_load_start_wall"] + meta["cell_s"] + meta["drain_s"] + 5.0)     # the injected line lies inside the old fixed window
+        with open(bd / "server.log", "a") as f:                                                       # the "next cell" starts after the scrape with 100 running
+            f.write(f"[{SY.utc_stamp(w1 + 1.0)}] Decode batch, #running-req: 100, #full token: 0, full token usage: 0.90, mamba num: 100, mamba usage: 0.5, "
+                    "cuda graph: True, gen throughput (token/s): 100.0, #queue-req: 77, \n")
+        c = [c for c in PA.analyze(raw)["freq"]["cells"] if c["config"] == "n_off_c174"][0]
+        self.assertEqual(c["running"]["n_gt_low_cap"], 0)
+        self.assertNotEqual(c["queue"]["max"], 77)
+        self.assertLess(c["token_usage"]["max"], 0.9)
+
+    def test_only_exactly_two_distinct_parts_label(self):
+        a, b = self.two_parts()
+        self.assertEqual(PA.analyze_capsep([a, a])["label"]["label"], "판정 불가")             # part repeated
+        self.assertEqual(PA.analyze_capsep([a, b, b])["label"]["label"], "판정 불가")          # third Job
+        d = PA.analyze_capsep([a, b])
+        self.assertEqual(d["label"]["label"], "판정 불가")                                    # n < 4 (one frac, one seed)
+        self.assertNotIn("parts", d["label"]["reason"])
+
+    def test_cap174_death_is_its_own_label(self):
+        a, b = self.two_parts()
+        rd = json.loads((a / "RUN_DONE.json").read_text()) if (a / "RUN_DONE.json").exists() else None
+        if rd is None:                                                                            # run_boot alone writes no RUN_DONE: write the Job status the runner would
+            rd = {"boots": [{"boot_id": "PF_n_off_c174_A", "status": "INCOMPLETE", "attempts": [{"attempt": 0}]},
+                            {"boot_id": "PF_n_off_c58_A", "status": "done", "attempts": [{"attempt": 0}]}]}
+        (a / "RUN_DONE.json").write_text(json.dumps(rd))
+        self.assertEqual(PA.analyze_capsep([a, b])["label"]["label"], PA.R.CS_DIED)
+
+    def test_pool_check_sees_boots_that_left_cells(self):
+        a, _ = self.two_parts()
+        bj = a / "boots" / "PF_n_off_c58_A.attempt0" / "result.json"
+        r = json.loads(bj.read_text())
+        r["status"] = "DEAD"
+        bj.write_text(json.dumps(r))
+        pc = PA.analyze(a)["capsep"]["pool_check"]
+        self.assertIn("PF_n_off_c58_A.attempt0", pc["max_total_num_tokens"])                  # a dead boot with cells still enters the check
+
+    def test_pool_check_ignores_a_failed_attempt_without_cells(self):
+        """capsep audit r2 new-1: a BOOT_FAIL attempt0 (no cells, no pool fact) beside the measured attempt1 must not fail the pool check."""
+        a, _ = self.two_parts()
+        src = a / "boots" / "PF_n_off_c58_A.attempt0"
+        dst = a / "boots" / "PF_n_off_c58_A.attempt1"
+        src.rename(dst)
+        src.mkdir()
+        b = json.loads((dst / "boot.json").read_text())
+        b["facts"] = {"ready": False}
+        (src / "boot.json").write_text(json.dumps(b))
+        (src / "result.json").write_text(json.dumps({"status": "BOOT_FAIL"}))
+        pc = PA.analyze(a)["capsep"]["pool_check"]
+        self.assertTrue(pc["ok"], pc)
+        self.assertNotIn("PF_n_off_c58_A.attempt0", pc["max_total_num_tokens"])
+
+    def test_boot_invalid_cap174_is_not_the_death_label(self):
+        a, b = self.two_parts()
+        (a / "RUN_DONE.json").write_text(json.dumps({"boots": [
+            {"boot_id": "PF_n_off_c174_A", "status": "FAILED", "attempts": [{"attempt": 0, "status": "BOOT_INVALID", "reason": "capsep: max_running_requests 45 != 174"}]},
+            {"boot_id": "PF_n_off_c58_A", "status": "done", "attempts": [{"attempt": 0, "status": "OK"}]}]}))
+        lab = PA.analyze_capsep([a, b])["label"]
+        self.assertEqual(lab["label"], "판정 불가")
+        self.assertIn("BOOT_INVALID", lab["reason"])
+
+    def test_default_stages_exclude_capsep(self):
+        self.assertEqual(S.selection_problems(list(S.DEFAULT_STAGES), list(S.CONFIGS)), [])
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(R.main(["plan"]), 0)
+        self.assertEqual(json.loads(out.getvalue())["problems"], [])

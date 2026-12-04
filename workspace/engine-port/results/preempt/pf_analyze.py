@@ -182,6 +182,11 @@ def cell_summary(meta: dict, records: list, log_text: str, idle: dict | None = N
     sent = [r for r in records if r.get("t_send_ns") is not None]
     t0w = meta["t_load_start_wall"]
     t1w = t0w + meta["cell_s"] + meta["drain_s"] + 5.0
+    # capsep audit r1 B1: replay returns as soon as every request ended (it does not wait out the drain) and the next cell starts ~3 s later, so the fixed window above
+    # reached into the NEXT cell's load (Job 3: 26 % of one 0.6-cell window).  The window ends at the post-cell /metrics scrape when that came first.
+    w1_scr = (meta.get("metrics1") or {}).get("wall_s")
+    if w1_scr is not None:
+        t1w = min(t1w, w1_scr)
     st = LP.parse_stats(log_text)
     rows = [r for r in st["rows"] if t0w <= r["t"] < t1w]
     ev = LP.parse_retract_log(log_text)
@@ -239,6 +244,10 @@ def cell_summary(meta: dict, records: list, log_text: str, idle: dict | None = N
                       "mean": R.percentile([r["queue"] for r in rows if r["queue"] is not None], 50), "n_lines": len(rows)},
             "mamba_usage": {"max": max([r["mamba_usage"] for r in rows if r["mamba_usage"] is not None], default=None),
                             "p50": R.percentile([r["mamba_usage"] for r in rows if r["mamba_usage"] is not None], 50)},
+            "running": {"max": max([r["running"] for r in rows if r["running"] is not None], default=None),
+                        "n_gt_low_cap": sum(1 for r in rows if r["running"] is not None and r["running"] > S.CAPSEP_LOW_CAP),
+                        "n_ge_low_cap": sum(1 for r in rows if r["running"] is not None and r["running"] >= S.CAPSEP_LOW_CAP),
+                        "n_lines": sum(1 for r in rows if r["running"] is not None)},
             "token_usage": {"max": max([r["token_usage"] for r in rows if r["token_usage"] is not None], default=None),
                             "p50": R.percentile([r["token_usage"] for r in rows if r["token_usage"] is not None], 50)},
             "queue_series": [[round(r["t"] - t0w, 3), r["queue"]] for r in rows if r["queue"] is not None and 0 <= r["t"] - t0w < meta["cell_s"]], "cell_s": meta["cell_s"],
@@ -555,13 +564,15 @@ def analyze(raw, transfer_path=None) -> dict:
         out["boots"][bd.name]["throttle"] = throttle_flags(*clk)
         log = (bd / "server.log").read_text(errors="replace") if (bd / "server.log").exists() else ""
         idle = idle_calibration(bd)
-        if boot["stage"] in ("freq", "ladder") and (bd / "cells").exists():
+        if boot["stage"] in ("freq", "ladder", "capsep") and (bd / "cells").exists():
             for cd in sorted((bd / "cells").iterdir()):
                 if not (cd / "cell.json").exists():
                     continue
                 meta, recs = load_cell(cd)
-                if boot["stage"] == "freq":
-                    summaries.append(cell_summary(meta, recs, log, idle))
+                if boot["stage"] in ("freq", "capsep"):
+                    s_ = cell_summary(meta, recs, log, idle)
+                    s_["stage"], s_["part"], s_["boot_dir"] = boot["stage"], boot.get("part"), bd.name
+                    summaries.append(s_)
         if boot["stage"] == "ladder" and (bd / "ladder.json").exists():
             out["ladder"] = json.loads((bd / "ladder.json").read_text())
         if boot["stage"] == "retract":
@@ -574,10 +585,12 @@ def analyze(raw, transfer_path=None) -> dict:
     prov = raw / "LAMBDA_SAT_GIVEN.json"
     if prov.exists():
         out["lambda_sat_given"] = json.loads(prov.read_text())
-        out["idle_ttft_gap"] = idle_ttft_gap(out["lambda_sat_given"], [idle_calibration(bd)["idle_ttft"] for bd in boot_dirs(raw) if bd.name.startswith(("PF_n_on_b", "PF_n_off_b", "PF_a31_on_b"))])
+        out["idle_ttft_gap"] = idle_ttft_gap(out["lambda_sat_given"], [idle_calibration(bd)["idle_ttft"] for bd in boot_dirs(raw) if bd.name.startswith(("PF_n_on_b", "PF_n_off_b", "PF_a31_on_b", "PF_n_off_c"))])
     out["freq"] = {"cells": [{k: v for k, v in c.items()} for c in summaries], "consistency": consistency(summaries) if summaries else None,
                    "pooled": {f"{k[0]}|{k[1]}": {kk: vv for kk, vv in v.items() if kk not in ("p95_wait_s", "p95_log_wait_s", "queue_series")} for k, v in pooled.items()},
                    "label": judged_label(pooled) if summaries and any(k[0] == "n_on" for k in pooled) else None}
+    if any(c.get("stage") == "capsep" for c in summaries):
+        out["capsep"] = capsep_job(out["boots"], summaries)
     # retract: pool by (config, interval)
     rr = {}
     for (cfg, interval, bid, bname), a in rt.items():
@@ -613,7 +626,156 @@ def analyze(raw, transfer_path=None) -> dict:
     return out
 
 
+# ---------------------------------------------------------------- cap separation (PREREG_PREEMPT_CAPSEP rev0) ------------------------------------
+def capsep_pool_check(boots: dict, summaries: list) -> dict:
+    """Inside one Job (capsep audit r1 M3): EVERY capsep boot that produced a cell, plus every OK capsep boot, enters the check -- the same population as the roll-up.
+    Both arms must be present, Mamba slots = pinned 174, realized caps = the arm's value, and the KV pools must agree within CAPSEP_POOL_TOL (registered: exactly equal)."""
+    with_cells = {c.get("boot_dir") for c in summaries if c.get("stage") == "capsep"}          # capsep audit r2 new-1: the exact attempt directory that left the cells
+    keys = [k for k, v in boots.items() if k.startswith("PF_n_off_c") and (v.get("status") == "OK" or k in with_cells)]
+    toks = {k: boots[k]["facts"].get("max_total_num_tokens") for k in keys}
+    slots = {k: boots[k]["facts"].get("max_mamba_cache_size") for k in keys}
+    caps = {k: boots[k]["facts"].get("max_running_requests") for k in keys}
+    arm_of = {k: ("n_off_c174" if k.startswith("PF_n_off_c174") else "n_off_c58") for k in keys}
+    vals = [v for v in toks.values() if v]
+    med = R.median(vals) if vals else None
+    why = []
+    if sorted(set(arm_of.values())) != sorted(S.CAPSEP_CONFIGS):
+        why.append(f"arms present {sorted(set(arm_of.values()))}")
+    if not vals or len(vals) != len(toks) or any(abs(v - med) > S.CAPSEP_POOL_TOL * med for v in vals):
+        why.append(f"KV pools {toks}")
+    if any(s != S.CAPSEP_SLOTS for s in slots.values()):
+        why.append(f"Mamba slots {slots}")
+    if any(caps[k] != S.CAPSEP_CONFIGS[arm_of[k]]["expect_cap"] for k in keys):
+        why.append(f"caps {caps}")
+    return {"ok": not why, "why": why, "max_total_num_tokens": toks, "max_mamba_cache_size": slots, "caps": caps}
+
+
+def capsep_treated(summaries: list) -> dict:
+    """{frac: {"runs": VALID cap-174 runs with a stats line #running-req > 58, "seeds": distinct seeds among them}} (audit r1 MINOR 5: treated needs >= 2 runs over >= 2 seeds).
+    Stats lines = every scheduler stats line in the cell window (prefill batch lines and decode lines every decode_log_interval steps), registered (audit r1 MINOR 4)."""
+    out = {}
+    for c in summaries:
+        if c["config"] != "n_off_c174" or not valid_run(c)[0]:
+            continue
+        e = out.setdefault(c["frac"], {"runs": 0, "seeds": set()})
+        if (c.get("running") or {}).get("n_gt_low_cap", 0) > 0:
+            e["runs"] += 1
+            e["seeds"].add(c["seed"])
+    return {f: {"runs": e["runs"], "seeds": len(e["seeds"])} for f, e in out.items()}
+
+
+def capsep_descr(summaries: list) -> dict:
+    """Descriptive per (arm, frac, part, seed): counts, running / queue / KV usage, TTFT percentiles -- no threshold."""
+    rows = {}
+    for c in sorted(summaries, key=lambda c: (c["config"], c["frac"], str(c.get("part")), c["seed"])):
+        if c.get("stage") != "capsep":
+            continue
+        rows[f"{c['config']}|{c['frac']}|{c.get('part')}|s{c['seed']}"] = {
+            "valid": valid_run(c)[0], "n_sent": c["n_sent"], "n_done": c["n_done"], "retracted": c["retracted_reqs"], "retracted_hi": c["retracted_reqs_hi"],
+            "recomputed_tokens": c["recomputed_tokens"], "input_tokens": c["input_tokens"], "running": c.get("running"), "queue_max": c["queue"]["max"],
+            "token_usage_max": c["token_usage"]["max"], "ttft_s": c["ttft_s"], "client_wait_p95_s": (c.get("client_wait_s") or {}).get("p95"),
+            "n_aborted_at_drain": c["n_aborted_at_drain"], "realized_rate": c["realized_rate"], "trace_hash": c["trace_hash"], "rate": c["rate"]}
+    return rows
+
+
+def capsep_boot_status(raw: Path, status: dict) -> dict:
+    """{arm: (run status, log tail)} of the Job's capsep boots (RUN_DONE status; the tail from the last attempt's result.json)."""
+    out = {}
+    for bid, b in status.items():
+        if not bid.startswith("PF_n_off_c"):
+            continue
+        arm = "n_off_c174" if bid.startswith("PF_n_off_c174") else "n_off_c58"
+        tail = None
+        att = (b.get("attempts") or [{}])[-1].get("attempt")
+        rp = Path(raw) / "boots" / f"{bid}.attempt{att}" / "result.json"
+        if rp.exists():
+            tail = json.loads(rp.read_text()).get("log_tail")
+        out[arm] = {"status": b.get("status"), "last_attempt_status": (b.get("attempts") or [{}])[-1].get("status"),
+                    "reason": (b.get("attempts") or [{}])[-1].get("reason"), "log_tail": tail}
+    return out
+
+
+def capsep_job(boots: dict, summaries: list) -> dict:
+    cs = [c for c in summaries if c.get("stage") == "capsep"]
+    pooled = pool(cs)
+    return {"pool_check": capsep_pool_check(boots, cs), "treated": {str(k): v for k, v in capsep_treated(cs).items()},
+            "pooled": {f"{k[0]}|{k[1]}": {kk: vv for kk, vv in v.items() if kk not in ("p95_wait_s", "p95_log_wait_s", "queue_series")} for k, v in pooled.items()},
+            "runs": capsep_descr(cs), "parts": sorted({str(c.get("part")) for c in cs})}
+
+
+def analyze_capsep(raws: list) -> dict:
+    """PREREG_PREEMPT_CAPSEP rev0 sec 5: the label over EXACTLY the two capsep Jobs (parts A and B, capsep audit r1 M3).  Each Job closes its own arm comparison; counts
+    are pooled over the two Jobs.  Withheld (never silently n < 4): a raw count other than 2, a part repeated / missing, an arm missing in a Job, a failed pool check,
+    different lambda_sat provenance / rates / trace windows between the Jobs; '판정 불가(상한 174 부팅 사망)' when a cap-174 boot did not finish while its Job's cap-58 boot did."""
+    per, allc, why, died = {}, [], [], []
+    if len(raws) != 2:
+        why.append(f"{len(raws)} raw directories (exactly the two capsep Jobs A and B are pooled)")
+    lam = set()
+    for raw in raws:
+        d = analyze(raw)
+        cj = d.get("capsep")
+        st = capsep_boot_status(raw, d.get("status") or {})
+        g = d.get("lambda_sat_given") or {}
+        lam.add(json.dumps({"lambda_sat": g.get("lambda_sat"), "job": (g.get("provenance") or {}).get("job_name"), "sha": (g.get("provenance") or {}).get("sha256"),
+                            "rates": g.get("rates")}, sort_keys=True))
+        if not cj:
+            per[str(raw)] = {"error": "no capsep cells", "boot_status": st}
+            why.append(f"{raw}: no capsep cells")
+            continue
+        per[str(raw)] = {"parts": cj["parts"], "pool_check": cj["pool_check"], "treated": cj["treated"], "flags": d["flags"], "boot_status": st}
+        if not cj["pool_check"]["ok"]:
+            why.append(f"{raw}: pool check {cj['pool_check']['why']}")
+        if len(cj["parts"]) != 1:
+            why.append(f"{raw}: parts {cj['parts']} (one part per Job)")
+        s174, s58 = st.get("n_off_c174") or {}, st.get("n_off_c58") or {}
+        if s174.get("status") != "done" and s58.get("status") == "done":
+            # capsep audit r2 new-2: label 0a only for a boot that died / failed to come up / stopped mid-way; BOOT_INVALID (realized cap / slots / clock) goes to 0b
+            if s174.get("status") == "INCOMPLETE" or s174.get("last_attempt_status") in ("DEAD", "BOOT_FAIL"):
+                died.append(f"{raw}: status {s174.get('status')}, last attempt {s174.get('last_attempt_status')} ({s174.get('reason')})")
+            else:
+                why.append(f"{raw}: cap-174 boot {s174.get('status')} / {s174.get('last_attempt_status')} ({s174.get('reason')})")
+        allc += [c for c in d["freq"]["cells"] if c.get("stage") == "capsep"]
+    parts = sorted(p for v in per.values() for p in v.get("parts", []))
+    if parts != sorted(S.CAPSEP_PARTS):
+        why.append(f"parts {parts} != {sorted(S.CAPSEP_PARTS)}")
+    if len(lam) != 1:
+        why.append("the two Jobs carry different lambda_sat provenance / rates")
+    hashes = {}
+    for c in allc:
+        hashes.setdefault((c["frac"], c["seed"]), set()).add(c["trace_hash"])
+    if any(len(v) != 1 for v in hashes.values()):
+        why.append("the same (frac, seed) cell replayed different trace windows")
+    pooled = pool(allc)
+    treated = capsep_treated(allc)
+    if died:
+        lab = {"label": R.CS_DIED, "reason": f"cap-174 boot did not finish while the cap-58 boot did: {died} (log tails in jobs[*].boot_status)"}
+    elif why:
+        lab = {"label": "판정 불가", "reason": "; ".join(why)}
+    else:
+        lab = R.capsep_label(pooled, treated, True)
+    return {"label": lab, "jobs": per, "parts": parts, "treated": {str(k): v for k, v in treated.items()},
+            "pooled": {f"{k[0]}|{k[1]}": {kk: vv for kk, vv in v.items() if kk not in ("p95_wait_s", "p95_log_wait_s", "queue_series")} for k, v in pooled.items()},
+            "runs": capsep_descr(allc),
+            "strength": {f"{c['config']}|{c['frac']}": {"running_max": max([r["running"]["max"] or 0 for r in allc if r["config"] == c["config"] and r["frac"] == c["frac"] and r.get("running")], default=None),
+                                                         "token_usage_max": max([r["token_usage"]["max"] or 0 for r in allc if r["config"] == c["config"] and r["frac"] == c["frac"]], default=None)}
+                         for c in allc},
+            "scope": "Nano radix OFF, Mamba slots 174, running-request cap 174 vs 58, absolute rates 0.6/0.9/1.2 x lambda_sat of the radix-ON ladder (Job 2); "
+                     "radix ON (Job 3) is not part of this comparison"}
+
+
 def main(argv=None) -> int:
+    if argv is None:
+        argv = sys.argv[1:]
+    if argv and argv[0] == "capsep":
+        ap = argparse.ArgumentParser(prog="pf_analyze.py capsep")
+        ap.add_argument("raws", nargs="+")
+        ap.add_argument("--out")
+        a = ap.parse_args(argv[1:])
+        d = analyze_capsep(a.raws)
+        if a.out:
+            Path(a.out).write_text(json.dumps(d, indent=1, sort_keys=True, default=str) + "\n")
+        print(json.dumps({"label": d["label"], "parts": d["parts"], "treated": d["treated"]}, indent=1, ensure_ascii=False, default=str))
+        return 0
     ap = argparse.ArgumentParser()
     ap.add_argument("raw")
     ap.add_argument("--out")
@@ -625,7 +787,8 @@ def main(argv=None) -> int:
         Path(a.out).write_text(txt + "\n")
     lab = (d["freq"] or {}).get("label")
     print(json.dumps({"label": lab, "ladder": (d["ladder"] or {}).get("status"), "lambda_sat": (d["ladder"] or {}).get("lambda_sat"), "flags": d["flags"],
-                      "n_cells": len(d["freq"]["cells"])}, indent=1, default=str))
+                      "n_cells": len(d["freq"]["cells"]), "capsep": ({"pool_check": d["capsep"]["pool_check"], "treated": d["capsep"]["treated"]} if d.get("capsep") else None)},
+                     indent=1, default=str))
     return 0
 
 

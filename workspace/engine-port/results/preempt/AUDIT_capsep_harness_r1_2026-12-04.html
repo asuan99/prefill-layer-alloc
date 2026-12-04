@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>상한 분리 하네스 감사 r1</title>
+<style>body{font-family:system-ui,sans-serif;max-width:860px;margin:2em auto;padding:0 16px;line-height:1.55}code{font-size:.92em}table{border-collapse:collapse}td,th{border:1px solid #bbb;padding:.2em .6em}</style>
+</head><body>
+<h1>동시 요청 상한 분리 비교 하네스 감사 r1 (2026-12-04)</h1>
+<p>감사자: claims-auditor. 이 대상의 1/2회차이며 읽기 전용이다. 이 문서는 메인 세션이 감사자 답변을 요약해 옮겨 적은 것이다.</p>
+<ul>
+<li>대상: <code>PREREG_PREEMPT_CAPSEP_rev0_DRAFT_2026-12-04.html</code>, 그리고 하네스 단계 capsep의 미커밋 diff.</li>
+<li>판정: <b>NO-GO</b>. 사유는 B1·B2이며, M1–M3를 고치면 GO-with-caveats 예상이다.</li>
+<li>결정 규칙에서 판정을 뒤집는 자유 표면은 찾지 못했다.</li>
+</ul>
+
+<h2>BLOCKER</h2>
+<ul>
+<li><b>B1: 처치 발현 입력에 다음 셀 부하가 섞인다.</b>
+  <ul>
+  <li>셀 창은 [t0, t0+905 s)로 고정돼 있다(<code>pf_analyze.py:184-186</code>). 그런데 replay는 모든 요청이 끝나면 drain을 기다리지 않고 돌아오고, 다음 셀은 약 3초 뒤 시작한다.</li>
+  <li>Job 3에서 다음 셀이 시작한 시각은 0.6 칸 634.8 s, 0.9 칸 669–717 s, 1.2 s2 칸 872 s다.</li>
+  <li>예: b1 f0.6_s2에서 통계 줄의 26%가 다음 셀 것이었다. 이 때문에 #running≥58 줄이 5에서 20으로, 대기열 최고가 18에서 45로, KV 최고가 0.45에서 0.64로 부풀었다.</li>
+  <li>수정: 창 끝을 셀 뒤 /metrics 수집 시각으로 자른다. 그리고 자르기를 되돌리면 실패하는 변이 시험을 넣는다.</li>
+  </ul></li>
+<li><b>B2: 검출력과 처치 발생의 사전 계산 절이 없다.</b>
+  <ul>
+  <li>rev0 §9의 전제 "캐시 끔으로 prefill 부담이 커서"는 원자료와 어긋난다. Job 3 b0의 cached-token 비율은 3.35%뿐이다.</li>
+  <li>수정: 분모 1,026/1,510/2,008과 1% 문턱 11/16/21건, 그리고 처치 예보표를 넣는다.</li>
+  </ul></li>
+</ul>
+
+<h2>MAJOR</h2>
+<ul>
+<li><b>M1</b>: "Mamba 칸 522 → 약 69 GB가 KV에서 빠진다"는 틀렸다. Mamba+KV 풀은 49.37 GB이고 522칸은 70.2 GB다. 즉 이 분할에서는 실현할 수 없는 구성이다.</li>
+<li><b>M2</b>: §6 지배 논증은 상태 단위로만 성립한다.
+  <ul>
+  <li>overlap이 달라 실행 집합의 궤적이 같다는 보장이 없다.</li>
+  <li>처치 발현이 곧 KV 고갈 영역(약 87–121 동시 요청)에 들어섰다는 뜻은 아니다.</li>
+  <li>1.2 칸은 과부하 칸이다.</li>
+  <li>수정: 허용 문장에 동시 요청 최고·KV 최고·칸을 넣는다. 금지 문장 "상한 174에서 KV 고갈 영역에 도달했다"를 추가한다.</li>
+  </ul></li>
+<li><b>M3</b>: <code>analyze_capsep</code>이 raw 개수를 열어 두고 있다. 또 pool 검사(OK 부팅만)와 롤업(셀 낸 부팅 전부)의 모집단이 다르다. 상한 174 부팅만 죽는 비대칭 사망은 등록 라벨로 처리해야 한다.</li>
+</ul>
+
+<h2>MINOR</h2>
+<ol>
+<li>상한에 묶여 함께 바뀌는 항목을 공시한다: cuda graph bs 목록, req_to_token 행, FutureMap. KV 풀은 영향이 없다.</li>
+<li>코드상 크래시 경로는 없다. 다만 radix OFF에서 동시 요청 8 초과는 이 이미지에서 처음이다.</li>
+<li>KV 풀 허용치는 "정확히 같음"으로 둔다(부팅 4개 모두 1,702,371).</li>
+<li>"통계 줄"의 정의를 등록한다(prefill 줄과 decode 줄 모두).</li>
+<li>처치 발현은 서로 다른 seed 2개 이상으로 정한다.</li>
+<li>라벨 2에서도 두 arm 상태를 출력하고 K3를 붙인다.</li>
+<li>기본 stage 선택 회귀를 막는다(capsep 제외).</li>
+<li>K2에 3.35%와 drain 중단 0–5건을 보강한다.</li>
+<li>측정점 삭제는 없다. 다만 run 하나가 무효여도 판정 불가가 되는 비용은 공시한다.</li>
+<li>시간 모델을 확인했다: part당 152.2분 / 최악 202.2분, cap 263분.</li>
+</ol>
+
+<h2>cost model 기여</h2>
+<ul>
+<li>Nano/A100/0.836의 Mamba+KV 풀은 49.37 GB, Mamba 칸 하나는 0.1344 GB다. radix ON에서 상한 174는 이 분할로 실현할 수 없다. 이 수치는 analytic_terms.py로 다시 계산할 것.</li>
+<li>Mooncake conversation trace에서 접두 캐시의 prefill 절감은 3.35%다.</li>
+<li>입장 대기는 주로 prefill 처리량에서 생긴다. 1.2 칸에서도 상한에 닿은 통계 줄은 약 5–6%다.</li>
+</ul>
+<p>반영본: <code>PREREG_PREEMPT_CAPSEP_rev0.1_DRAFT_2026-12-04.html</code>.</p>
+</body></html>

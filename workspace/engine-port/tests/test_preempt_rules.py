@@ -309,3 +309,42 @@ class AuxSloTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CapsepLabelTest(unittest.TestCase):
+    """PREREG_PREEMPT_CAPSEP rev0 sec 5 on integer counts."""
+
+    def cells(self, r174=(0, 0, 0), r58=(0, 0, 0), hi174=None, hi58=None, tok=0, n=1000, runs=4):
+        out = {}
+        for arm, r, hi in (("n_off_c174", r174, hi174), ("n_off_c58", r58, hi58)):
+            for i, f in enumerate(R.CAPSEP_FRACS):
+                out[(arm, f)] = {"retracted": r[i], "retracted_hi": (hi or r)[i], "requests": n, "recomputed_tokens": tok, "prefill_tokens": 10 ** 7, "n_runs": runs}
+        return out
+
+    TR = {0.6: {"runs": 0, "seeds": 0}, 0.9: {"runs": 2, "seeds": 2}, 1.2: {"runs": 4, "seeds": 2}}
+
+    def test_states(self):
+        self.assertEqual(R.capsep_cell_state({"retracted": 10, "requests": 1000, "recomputed_tokens": 0, "prefill_tokens": 1}), "있음")
+        self.assertEqual(R.capsep_cell_state({"retracted": 9, "retracted_hi": 9, "requests": 1000, "recomputed_tokens": 0, "prefill_tokens": 10}), "없음")
+        self.assertEqual(R.capsep_cell_state({"retracted": 9, "retracted_hi": 10, "requests": 1000, "recomputed_tokens": 0, "prefill_tokens": 10}), "불명")
+        self.assertEqual(R.capsep_cell_state({"retracted": 0, "requests": 1000, "recomputed_tokens": 1, "prefill_tokens": 100}), "있음")
+
+    def test_labels(self):
+        self.assertEqual(R.capsep_label(self.cells(), self.TR, True)["label"], R.CS_LB)
+        self.assertEqual(R.capsep_label(self.cells(), {0.6: {"runs": 0, "seeds": 0}, 0.9: {"runs": 1, "seeds": 1}, 1.2: {"runs": 2, "seeds": 1}}, True)["label"], R.CS_LB0)
+        self.assertEqual(R.capsep_label(self.cells(r174=(0, 0, 30)), self.TR, True)["label"], R.CS_LA)
+        self.assertEqual(R.capsep_label(self.cells(r174=(30, 0, 0)), self.TR, True)["label"], R.CS_NOTREAT)      # difference only in the untreated 0.6 cell
+        self.assertEqual(R.capsep_label(self.cells(r174=(0, 0, 30), r58=(0, 10, 0)), self.TR, True)["label"], R.CS_LC)
+        self.assertEqual(R.capsep_label(self.cells(r174=(0, 0, 9), hi174=(0, 0, 12)), self.TR, True)["label"], R.CS_UNOBS)
+        self.assertEqual(R.capsep_label(self.cells(tok=10 ** 5), self.TR, True)["label"], R.CS_LC)               # 1 % recomputed tokens in the cap-58 arm
+
+    def test_withheld(self):
+        self.assertEqual(R.capsep_label(self.cells(runs=3), self.TR, True)["label"], "판정 불가")
+        self.assertEqual(R.capsep_label(self.cells(), self.TR, False)["label"], "판정 불가")
+        c = self.cells()
+        del c[("n_off_c58", 1.2)]
+        self.assertEqual(R.capsep_label(c, self.TR, True)["label"], "판정 불가")
+
+    def test_boundary_is_integer(self):
+        self.assertEqual(R.capsep_label(self.cells(r174=(0, 0, 10)), self.TR, True)["label"], R.CS_LA)          # 10 / 1000 = exactly 1 %
+        self.assertEqual(R.capsep_label(self.cells(r174=(0, 0, 9)), self.TR, True)["label"], R.CS_LB)

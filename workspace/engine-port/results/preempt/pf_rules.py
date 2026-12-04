@@ -6,6 +6,7 @@
   * sec 5 label (접음 / 유지 / 보류) on integer counts (no float comparison at the 1 % and 5 % edges), the admission-wait caution sentence
   * forced-retraction rules: overlap of re-admission windows (INTERVAL 64 -> 128), first-128-token comparison
   * auxiliary length-proportional SLO from the idle calibration
+  * cap separation label (PREREG_PREEMPT_CAPSEP rev0, 2026-12-04): radix OFF, running-request cap 174 vs 58
 """
 from __future__ import annotations
 
@@ -251,6 +252,77 @@ def label_with_caution(label: dict, surge: dict) -> dict:
     if label["label"] == "접음" and surge.get("surge"):
         out["caution"] = CAUTION_SENTENCE
     return out
+
+
+# ---------------------------------------------------------------- cap separation (PREREG_PREEMPT_CAPSEP rev0) ------------------------------------
+CAPSEP_FRACS = (0.6, 0.9, 1.2)                         # all three cells are judged cells of the cap comparison (the cap binds most at the highest load)
+CAPSEP_PCT = 1                                         # "회수 있음" / "회수 없음" boundary = the rev1 접음 boundary
+CAPSEP_TREAT_MIN_RUNS = 2                              # treatment shown in a cell: the cap-174 arm ran more than 58 requests (a stats line #running-req > 58) in >= this many valid runs
+CAPSEP_TREAT_MIN_SEEDS = 2                             # ... covering >= this many distinct seeds (trace windows) -- capsep audit r1 MINOR 5 (same-seed runs replay one window)
+CS_LA = "상한이 회수를 가림(캐시 끔)"
+CS_LB = "상한 무관(캐시 끔, 상한 174에서도 회수 없음)"
+CS_LB0 = "처치 미발현(상한 174 arm도 동시 요청 58을 넘지 않음)"
+CS_LC = "캐시 끔 자체로 회수(상한 58에서도 회수)"
+CS_UNOBS = "판정 불가(회수 관측 누락)"
+CS_NOTREAT = "판정 불가(차이가 처치 미발현 칸에서)"
+CS_DIED = "판정 불가(상한 174 부팅 사망)"
+
+
+def capsep_cell_state(c: dict, pct: int = CAPSEP_PCT) -> str:
+    """'있음' when the LOWER retracted-request bound or the recomputed tokens reach pct % of the sent requests / their input tokens; '없음' when the UPPER bound and the recomputed
+    tokens are both below pct %; otherwise '불명' (the bounds straddle the boundary: a retracted-then-aborted request the client did not see)."""
+    hi = c.get("retracted_hi", c["retracted"])
+    tok_ge = frac_ge_pct(c["recomputed_tokens"], c["prefill_tokens"], pct)
+    if frac_ge_pct(c["retracted"], c["requests"], pct) or tok_ge:
+        return "있음"
+    if frac_lt_pct(hi, c["requests"], pct) and not tok_ge:
+        return "없음"
+    return "불명"
+
+
+def capsep_label(cells: dict, treated: dict, pool_ok: bool, min_runs: int = S.MIN_RUNS) -> dict:
+    """cells = {(config, frac): pooled counts over the valid runs of BOTH capsep Jobs (keys of pf_analyze.pool)}; treated = {frac: {"runs": valid cap-174 runs with a stats line
+    #running-req > 58, "seeds": distinct seeds among them}}; pool_ok = inside each Job both arms' KV pools agree within CAPSEP_POOL_TOL.  Rule (PREREG_PREEMPT_CAPSEP rev0 sec 5), applied in this order:
+      withheld  any (arm, frac) cell absent / n_runs < min_runs / empty denominator, or pool_ok False                   -> '판정 불가'
+      any cell '불명'                                                                                                   -> CS_UNOBS
+      LC  some frac: cap-58 arm '있음'                                                                                  -> CS_LC
+      LA  some frac: cap-174 '있음' and cap-58 '없음', and that frac treated (>= CAPSEP_TREAT_MIN_RUNS runs over 58)      -> CS_LA
+          (cap-174 '있음' / cap-58 '없음' only in untreated fracs                                                        -> CS_NOTREAT)
+      LB  every cell '없음' and at least one frac treated                                                               -> CS_LB
+      LB0 every cell '없음' and no frac treated                                                                         -> CS_LB0"""
+    arms = sorted(S.CAPSEP_CONFIGS)
+    why = []
+    for a in arms:
+        for f in CAPSEP_FRACS:
+            c = cells.get((a, f))
+            if c is None:
+                why.append(f"{a}/{f} absent")
+            elif c["n_runs"] < min_runs:
+                why.append(f"{a}/{f}: {c['n_runs']} valid runs < {min_runs}")
+            elif c["requests"] <= 0 or c["prefill_tokens"] <= 0:
+                why.append(f"{a}/{f}: empty denominator")
+    if not pool_ok:
+        why.append(f"the two arms' KV pools differ by more than {S.CAPSEP_POOL_TOL:.0%} inside a Job (the arms would differ in more than the cap)")
+    if why:
+        return {"label": "판정 불가", "reason": "; ".join(why)}
+    st = {(a, f): capsep_cell_state(cells[(a, f)]) for a in arms for f in CAPSEP_FRACS}
+    def _tr(v):
+        v = v or {"runs": 0, "seeds": 0}
+        return v["runs"] >= CAPSEP_TREAT_MIN_RUNS and v["seeds"] >= CAPSEP_TREAT_MIN_SEEDS
+    tr = {f: _tr(treated.get(f)) for f in CAPSEP_FRACS}
+    base = {"states": {f"{a}|{f}": v for (a, f), v in st.items()}, "treated": {str(f): v for f, v in tr.items()}}
+    if any(v == "불명" for v in st.values()):
+        return {"label": CS_UNOBS, "reason": "a cell's retracted-request bounds straddle the 1 % boundary", **base}
+    if any(st[("n_off_c58", f)] == "있음" for f in CAPSEP_FRACS):
+        return {"label": CS_LC, "reason": "the cap-58 arm reaches 1 % in some cell: with radix OFF the cap of Job 3 does not prevent retraction", **base}
+    diff = [f for f in CAPSEP_FRACS if st[("n_off_c174", f)] == "있음" and st[("n_off_c58", f)] == "없음"]
+    if diff:
+        if any(tr[f] for f in diff):
+            return {"label": CS_LA, "reason": f"cap 174 >= 1 % and cap 58 < 1 % in treated cell(s) {[f for f in diff if tr[f]]}", **base}
+        return {"label": CS_NOTREAT, "reason": f"cap 174 >= 1 % and cap 58 < 1 % only in cells where the cap-174 arm never ran > 58 requests in >= {CAPSEP_TREAT_MIN_RUNS} runs: {diff}", **base}
+    if any(tr.values()):
+        return {"label": CS_LB, "reason": "every cell < 1 % in both arms although the cap-174 arm ran more than 58 requests", **base}
+    return {"label": CS_LB0, "reason": "every cell < 1 % in both arms and the cap-174 arm never ran more than 58 requests in enough runs: the cap was not exercised", **base}
 
 
 # ---------------------------------------------------------------- forced retraction ---------------------------------------------------
