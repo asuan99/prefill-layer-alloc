@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>상한 분리 결과 감사 r1</title>
+<style>
+:root{--bg:#fff;--fg:#1d1d1f;--line:#bbb}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17181a;--fg:#e8e8ea;--line:#444}}
+:root[data-theme="dark"]{--bg:#17181a;--fg:#e8e8ea;--line:#444}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;max-width:880px;margin:2em auto;padding:0 16px;line-height:1.55}
+code{font-size:.92em}table{border-collapse:collapse;display:block;overflow-x:auto}td,th{border:1px solid var(--line);padding:.2em .6em}
+</style></head><body>
+<h1>상한 분리 비교 결과 감사 r1 (2026-12-04)</h1>
+<p>감사자 claims-auditor(읽기 전용). 이 대상 1/2회차. 메인 세션이 감사 답변을 요약해 옮겼고, 핵심 코드 인용 3곳(<code>schedule_policy.py</code> v0.5.10 641–694·751–752, <code>pf_trace.py:164</code>)은 메인 세션이 직접 대조했다.</p>
+<p>대상: <code>RESULT_capsep_2026-12-04.html</code>, <code>capsep_analysis_2026-12-04.json</code>, 두 Job raw.</p>
+
+<h2>판정</h2>
+<ul>
+<li><b>라벨 계산: CONFIRMED.</b> 규칙 0a–5를 순서대로 대조했고, 라벨 4가 맞다. 회수를 놓칠 경로도 없다. 회수 경로는 decode 메모리 점검(<code>scheduler.py:2562-2606</code>) 하나만 열려 있고, 로그·카운터 모두 0이다. 실행 트리는 pristine이다.</li>
+<li><b>해석과 정본 반영: BLOCKER.</b> 접두 캐시를 끄면 tree_cache가 ChunkCache(<code>disable=True</code>)가 된다. 이때 <code>ignore_eos</code> 요청(하네스는 전 요청에 이 플래그를 붙인다)은 <code>add_one_req_ignore_eos</code>로 들어간다. 이 함수는 남은 출력을 전량(ratio 1.0) 예약하고, 끝나는 순서대로 반환될 토큰까지 따져 모든 시점에 KV가 남을 때만 입장시킨다. 그래서 decode 메모리 점검이 실패할 수 없고 회수는 구조적으로 나지 않는다(코드 확인). 따라서 라벨 3은 이 설계에서 도달할 수 없었고, 라벨 4는 측정이 아니라 항등식에 가깝다.</li>
+<li><b>Job 3(캐시 켬)은 다른 경로다.</b> 일반 <code>add_one_req</code>를 타고, <code>new_token_ratio</code>(0.7에서 0.098까지 감쇠)만큼만 예약한다. 즉 낙관적으로 입장시키고 부족하면 회수로 보정하는 경로다. 그러므로 §6 지배 논증의 전제("같은 실행 집합")가 구조적으로 깨진다.</li>
+<li><b>실제 KV 최고</b>는 0.9979(A)·0.9976(B)이다. "1.00"은 반올림한 표시값이다.</li>
+</ul>
+
+<h2>새 금지 문장 → caveat 상한 규칙 발화</h2>
+<ul>
+<li>(6) "상한은 회수와 무관하다" / "접두 캐시 켬의 회수 부재는 상한 58과 무관하다" (입장 경로 차이를 밝히지 않는 모든 형태)</li>
+<li>(7) "상한 174에서 KV 고갈 영역에 도달했다" (표시값 1.00이어도 금지)</li>
+<li>(8) "capsep 결과가 Job 3의 회수 부재 원인을 닫았다"</li>
+</ul>
+<p>기존 금지 문장은 등록 상한인 5개였다. 사전등록 §8에 따라 <b>이 결과는 정본에 올리지 않고 "설계 재작성"으로 분기한다.</b> 트랙 파일에는 기술값과 이 판정만 남긴다.</p>
+
+<h2>트랙 파일 허용 문안 (정본 아님)</h2>
+<ul>
+<li>"SGLang v0.5.10에서 접두 캐시 끔(ChunkCache)·<code>ignore_eos</code> 요청은 입장 때 남은 출력을 전량 예약하는 경로(<code>schedule_policy.py:751-752, 641-694</code>)를 타므로 decode 메모리 부족 회수가 구조적으로 일어나지 않는다(코드 확인). capsep 비교에서 회수 0은 이 경로와 정합한다."</li>
+<li>"상한 174 arm은 0.9·1.2 λsat(캐시 켬 기준, 캐시 끔에서는 과부하 영역)에서 동시 요청 최고 158·172, 실제 KV 최고 0.998에 이르렀다. 입장을 막은 것은 상한이 아니라 KV 전량 예약이었다."</li>
+</ul>
+
+<h2>MAJOR · MINOR</h2>
+<table>
+<tr><th>등급</th><th>내용</th></tr>
+<tr><td>MAJOR</td><td>처치가 발현한 칸(0.9·1.2)이 모두 과부하였다(TTFT p95 35–280 s, 대기열 29–143). 포화 아래 칸(0.6)에서는 처치가 발현하지 않았다. 근원은 λsat을 캐시 켬 기준으로 잡은 것이다.</td></tr>
+<tr><td>MAJOR (파급)</td><td>이 하네스의 다른 캐시 끔 arm에서 나온 "자연 회수 없음"도 같은 입장 경로의 결과다. Job 3(캐시 켬)은 해당하지 않는다.</td></tr>
+<tr><td>MINOR</td><td>허용 문장 값은 칸별로 쓴다(0.9: 158, 1.2: 172).</td></tr>
+<tr><td>MINOR</td><td>결과 문서의 "기전 코드로 미확인"은 이제 사실과 다르다. 라벨명 옆에 기전 문장을 붙인다.</td></tr>
+<tr><td>MINOR</td><td>"seed 창마다 문맥 길이가 달라서"라는 원인 귀속은 검증되지 않았으므로 기술값으로 강등한다.</td></tr>
+<tr><td>MINOR</td><td>클럭(약 75%)·overlap·같은 seed 재생(실효 독립 창 2개)은 판정을 바꾸지 않는다.</td></tr>
+</table>
+
+<h2>확정 실험 후보 (실행 판단은 사용자)</h2>
+<ol start="0">
+<li><b>CPU, 비용 0:</b> 기존 raw로 <code>add_one_req_ignore_eos</code>의 정렬 검사를 재연한다. KV ≥ 0.99 구간에서 입장이 거부된 시점이 검사식이 <code>NO_TOKEN</code>을 내는 시점과 맞는지 본다.</li>
+<li><b>A:</b> 캐시 끔·상한 174 대 58은 그대로 두고, 요청을 <code>ignore_eos=False, min_new_tokens=max_new_tokens=output_len</code>으로 바꾼다. 이러면 일반 경로(비율 예약)를 탄다. 회수 발화 프로브를 부팅 검사로 두고, 캐시 끔 λsat을 먼저 측정하며, seed는 3개 이상으로 한다.</li>
+<li><b>B:</b> 캐시 켬·상한 58에서 <code>--max-total-tokens</code>로 KV를 줄인다. 묻는 질문이 다르다("비율 예약에서 회수가 나는가").</li>
+</ol>
+<p>감사자 권고는 0단계를 먼저 하고, A·B는 Job 3 질문의 가치를 사용자가 정한 뒤 고르는 것이다.</p>
+
+<h2>cost model 기여</h2>
+<p>v0.5.10에서 KV 용량이 decode 동시성을 제한하는 방식은 두 갈래다.</p>
+<ul>
+<li>(a) ChunkCache·<code>ignore_eos</code>: 전량 예약. 회수는 0이고, 지연은 대기열로 간다.</li>
+<li>(b) 접두 캐시 켬 또는 일반 요청: 비율 예약. 회수가 날 수 있다.</li>
+</ul>
+<p>선점 비용 항을 측정하려면 (b) 경로가 필수다. 이번 결과는 선점 비용 항에 새 수치를 주지 않는다.</p>
+</body></html>

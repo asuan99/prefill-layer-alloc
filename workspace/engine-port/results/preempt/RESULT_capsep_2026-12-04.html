@@ -12,6 +12,7 @@ td:first-child,th:first-child{text-align:left}.m{color:var(--muted);font-size:.9
 <h1>동시 요청 상한 분리 비교 결과 (2026-12-04, 미감사)</h1>
 <p class="m">봉인 사전등록: <code>PREREG_PREEMPT_CAPSEP_rev1_2026-12-04.html</code> · 판정 산출: <code>pf_analyze.py capsep</code> → <code>capsep_analysis_2026-12-04.json</code> · 결과 감사 전이므로 정본 인용 금지.</p>
 
+<p><b>감사 r1(2026-12-04, <code>VERDICT_capsep_r1_2026-12-04.html</code>): 라벨 계산은 CONFIRMED, 해석은 BLOCKER.</b> 접두 캐시 끔(ChunkCache)과 <code>ignore_eos</code>를 함께 쓰면 엔진이 입장 때 남은 출력을 전량 예약하므로 회수가 구조적으로 일어나지 않는다(코드 확인). 그래서 "상한 무관"은 측정 결과가 아니다. 금지 문장이 등록 상한을 넘었으므로 이 결과는 정본에 올리지 않고 설계 재작성으로 분기한다. 아래 §2 허용 문장과 §3의 "기전 미확인" 서술은 감사 판정으로 대체한다.</p>
 <h2>1. Job</h2>
 <table>
 <tr><th>part</th><th>Job</th><th>상태</th><th>부팅</th><th>재부팅</th><th>클럭 제한 표본</th></tr>
