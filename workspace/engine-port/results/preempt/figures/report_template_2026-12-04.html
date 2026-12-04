@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>선점 빈도·회수 비용</title>
+<style>
+:root{--surface:#fcfcfb;--text:#1f1f1e;--text2:#5c5b55;--line:#d9d8d2;--grid:#ecebe6;--s1:#2a78d6;--s2:#eb6834;--muted:#8a897f;--note:#f3f2ed}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--surface:#1a1a19;--text:#f0efec;--text2:#c3c2b7;--line:#3a3a37;--grid:#2a2a28;--s1:#3987e5;--s2:#d95926;--muted:#8f8e85;--note:#242422}}
+:root[data-theme="dark"]{--surface:#1a1a19;--text:#f0efec;--text2:#c3c2b7;--line:#3a3a37;--grid:#2a2a28;--s1:#3987e5;--s2:#d95926;--muted:#8f8e85;--note:#242422}
+body{background:var(--surface);color:var(--text);font-family:system-ui,-apple-system,"Noto Sans KR",sans-serif;max-width:900px;margin:0 auto;padding:24px 16px 64px;line-height:1.6}
+h1{font-size:1.5rem;margin-bottom:.2em}h2{font-size:1.2rem;margin-top:2.2em;border-bottom:1px solid var(--line);padding-bottom:.2em}h3{font-size:1.02rem;margin-top:1.6em}
+.sub{color:var(--text2);font-size:.92rem}
+table{border-collapse:collapse;width:100%;font-size:.9rem;margin:.6em 0;font-variant-numeric:tabular-nums}
+th,td{border-bottom:1px solid var(--line);padding:.35em .5em;text-align:left;vertical-align:top}th{color:var(--text2);font-weight:600}
+.wrap{overflow-x:auto}
+.box{background:var(--note);border-radius:8px;padding:.8em 1em;margin:1em 0}
+.chart{width:100%;height:auto;max-width:640px;display:block;margin:.6em 0}
+.chart .grid{stroke:var(--grid);stroke-width:1}.chart .axis{stroke:var(--line)}
+.chart .tick{fill:var(--text2);font-size:11px}.chart .lab{fill:var(--text2);font-size:12px}.chart .dl{fill:var(--text);font-size:11.5px}
+code{font-size:.88em}
+li{margin:.25em 0}
+</style></head><body>
+<h1>Nano 선점 빈도와 회수 비용</h1>
+<p class="sub">2026-12-04 · 사전등록 <code>PREREG_PREEMPT_FREQ_rev1_2026-12-03.html</code>(봉인) · Job 3개(A100 80GB 1장, VESSL) · 결과 감사 2건 완료(<code>VERDICT_preempt_job12_r1_2026-12-03.html</code>, <code>VERDICT_preempt_job3_r1_2026-12-04.html</code>) · 정본 아님, promote 전</p>
+
+<div class="box">
+<b>요약</b>
+<ol>
+<li><b>회수 빈도</b>: Mooncake conversation trace를 Nano(접두 캐시 켬)에 포화점의 0.6배·0.9배로 넣었을 때 회수는 0건이었다. 고유 요청 기준 95% 상한은 0.6 칸 0.58%, 0.9 칸 0.40%다. 등록 라벨은 <b>접음</b>이고 감사에서 CONFIRMED됐다(범위 한정). 부하가 커질 때 압박은 회수가 아니라 첫 토큰 대기로 나타났다(대기 p95가 17 s에서 57 s로 증가).</li>
+<li><b>회수 1회의 비용</b>(강제 회수, 동시 8건): 접두 캐시를 끄면 회수된 요청을 처음부터 다시 계산한다. 124k에서 17.6 s로, 무부하 TTFT와 거의 같다. 그동안 함께 돌던 요청도 같은 시간만큼 멈춘다. 접두 캐시를 켜면 67–114 ms였다. 다만 이 값은 캐시가 축출되지 않은 조건에서 잰 것이다.</li>
+<li><b>회수가 없었던 이유</b>: KV 점유가 최고 0.32–0.65에 머물러 회수 조건(KV 고갈)에 닿지 않았다. 서버가 자동으로 정한 동시 요청 상한 58(Mamba 칸 174 // 3)은 0.9배 이상에서만 간헐적으로 걸렸다. 이 상한이 회수 부재에 얼마나 기여했는지는 <b>분리하지 못했다</b>.</li>
+</ol>
+</div>
+
+<h2>측정 구성과 진행</h2>
+<div class="wrap"><table>
+<tr><th>Job</th><th>무엇</th><th>계획</th><th>결과</th></tr>
+<tr><td>1 회수 강제 <code>…7c22f77-20261203052327</code></td><td>Nano, 길이 1k–124k × 접두 캐시 켬·끔, 강제 회수(64 step마다) 부팅 2회 + 대조 부팅 1회, 동시 8건</td><td>부팅 6회</td><td>6/6 완료, 무효 회차 0</td></tr>
+<tr><td>2 사다리 <code>…7c22f77-20261203052452</code></td><td>Nano 캐시 켬, 요청률 0.30×1.25<sup>k</sup>, 칸당 600 s, 첫 포화 칸에서 정지</td><td>최대 11칸</td><td>5번째 칸에서 포화, λsat 0.7324</td></tr>
+<tr><td>3 빈도 <code>…e23051b-20261203084911</code></td><td>Nano 캐시 켬, 0.6/0.9/1.2 × λsat, seed 2개 × 부팅 2회</td><td>12칸</td><td>12/12 유효, 라벨 접음</td></tr>
+</table></div>
+<p class="sub">보류(사전등록대로 판정 뒤 결정): 접두 캐시 끔 빈도, a31 빈도. 세 Job 모두 SW power cap 표시가 표본의 64–77%에 있었다. 이때 클럭은 1320–1410 MHz였다(최대 1410).</p>
+
+<h2>1. 포화점 (Job 2)</h2>
+<p>등록 규칙: 각 칸 후반부에서 10초 구간별 대기 요청 수의 기울기를 구하고, 블록 bootstrap 95% 하한이 0보다 크면 포화로 본다.</p>
+{{FIG_LADDER}}
+<div class="wrap"><table><tr><th>명목 req/s</th><th>실현</th><th>대기 기울기 [95% CI]</th><th>판정</th><th>TTFT p50</th><th>TTFT p95</th></tr>
+{{LADDER_ROWS}}</table></div>
+<ul>
+<li>무릎은 0.586과 0.732 사이에 있다. 4번째 칸은 기울기가 양수지만 CI가 0을 포함한다.</li>
+<li>실현 속도가 명목보다 낮은 것(−1~−6%)은 trace 창의 밀도 때문이다. 엔진이 부하를 못 받은 것이 아니며, drain 중 중단은 0건이었다.</li>
+<li>공시(감사): "0.9 λsat 칸의 토큰 부하는 사다리의 무릎 근처이며 seed 창마다 ±12% 다르다." / "λsat은 요청률 기준이고, 포화는 토큰 부하로 결정됐다." 금지: "0.9 λsat은 포화 이하 운영점이다."</li>
+</ul>
+
+<h2>2. 회수 빈도 (Job 3)</h2>
+<div class="wrap"><table><tr><th>칸</th><th>실현 req/s (seed별)</th><th>요청</th><th>회수 요청 (하한/상한)</th><th>TTFT p50</th><th>TTFT p95</th></tr>
+{{FREQ_ROWS}}</table></div>
+<ul>
+<li><b>라벨 접음</b>: 목표 두 칸(0.6·0.9)이 하한·상한 모두 1% 미만이다. 1.2 칸 포화 확인은 OK다({{SAT12}}).</li>
+<li>회수 0건은 세 곳에서 확인했다. 클라이언트 0, 서버 로그의 회수 경고 0줄, 지표 0이다. 지표의 회수 카운터는 첫 회수 전에는 /metrics에 나타나지 않으므로, 로그 0줄이 그 자리를 대신한다(감사 확인).</li>
+<li>두 부팅은 같은 trace를 다시 돌린 것이라 수치가 거의 같다. 부팅 간 재현의 증거가 아니다. 95% 상한은 고유 요청 수(0.6 칸 513건, 0.9 칸 755건)로 계산했다.</li>
+<li>주의 문장(등록): "압박은 회수가 아니라 첫 토큰 시간 기준 대기 급증으로 나타남."</li>
+</ul>
+
+<h3>회수가 없었던 이유 (감사에서 정정)</h3>
+<ul>
+<li>회수 조건은 KV 하나뿐이다. 엔진은 접두 캐시를 먼저 비운 뒤 KV 여유를 보고, 모자랄 때만 회수한다. Mamba 칸은 고갈되지 않도록 동시 요청 상한으로 입장을 막는다.</li>
+<li>서버 자동 설정은 Mamba 174칸, KV 170만 토큰, 동시 요청 상한 58(= 174 // 3, 접두 캐시를 끄면 // 1)이다.</li>
+<li>칸별 측정치: KV 점유 최고는 0.6 칸 0.32–0.45, 0.9 칸 0.49–0.61, 1.2 칸 0.48–0.65다. 상한 58에 닿은 로그 표본은 0.6 칸 0–3/840, 0.9 칸 20–26/720, 1.2 칸 34–49/750이다.</li>
+<li>즉 0.6 칸에서 회수가 없는 이유는 상한이 아니라 부하가 KV에 닿지 않아서다. 0.6 칸의 대기는 prefill 처리량에서 생겼다. 평균 출력이 약 365토큰으로 짧아 decode 중 KV가 거의 늘지 않는 것도 회수를 막는다.</li>
+<li>인용 문안: "Nano radix ON·mem_fraction 0.836·A100 80GB·기본 max_running_requests에서 KV 점유 최고 0.32–0.65(칸별), 회수 조건(KV 고갈) 미도달. 자동 상한 58(= Mamba 칸 174 // 3)은 0.9 이상에서 간헐적으로 걸렸고, 회수 부재에 대한 상한의 기여는 미분리."</li>
+</ul>
+
+<h2>3. 회수 1회의 비용 (Job 1)</h2>
+<p>정의(등록): 회수 사건 뒤 그 요청의 다음 토큰까지 걸린 시간. 회차 전에 매번 캐시를 비웠다. 강제 경로(<code>SGLANG_TEST_RETRACT</code>)를 썼고, 회차마다 회수되는 요청은 1건이다. 독립 표본은 (캐시, 길이)마다 4 회차다.</p>
+{{FIG_GAP}}
+{{FIG_NB}}
+<div class="wrap"><table><tr><th>길이</th><th>간격·캐시 끔</th><th>무부하 TTFT</th><th>간격·캐시 켬</th><th>옆 요청 토큰 간격 p99·강제 끔</th><th>같은 값·대조 끔</th><th>같은 값·강제 켬</th></tr>
+{{GAP_ROWS}}</table></div>
+<ul>
+<li><b>캐시 끔</b>: 간격 안에서 서버가 prefill한 것은 그 요청 전체 길이 하나뿐이다. 회수 대기와 스케줄 지연은 1 step 수준이다. 토큰당으로 보면 1k 161, 4k 118, 16k 117, 32k 120, 64k 126, 124k 139 µs이고, 긴 길이에서 길이 비례보다 빠르게 늘어난다. 해석적 식(<code>analytic_terms.py</code>)과는 아직 대조하지 않았다. 부팅 간 차이는 1.2% 이하다.</li>
+<li><b>캐시 켬</b>: 전체 길이가 캐시에서 적중하고, 새로 계산하는 것은 63토큰 이하다. 부팅 간 차이는 2.5–4.5%다. 강제 회수에 메모리 여유가 있어 캐시가 살아남은 조건이다. 실제 회수는 풀이 찼을 때 일어나고 그때는 캐시가 축출됐을 수 있는데, 이 경우는 미측정이다. 금지 문장: "캐시를 켜면 회수가 거의 공짜다".</li>
+<li><b>옆 요청</b>: 캐시를 끄면 회수되지 않은 요청들도 다시 계산하는 시간 내내 멈춘다. 124k에서 토큰 간격 p99는 17.5 s다(대조 25 ms). chunked prefill이 decode를 막는 것으로 보이지만 엔진 코드로 확인하지는 않았다. 따라서 캐시를 끈 회수 1회의 비용은 대략 다시 계산하는 시간 × (1 + 함께 돌던 decode 요청 수)다.</li>
+<li><b>사전등록 결함 공시(감사 문구 그대로)</b>: "§7 옆 요청 지연(등록 side_effect)은 산출 불가였다. null 창 안 ITL 표본이 0이었고, 회수 창의 끝이 회수 요청의 첫 토큰이라 다른 요청의 멈춤 구간이 창 밖에서 끝나 구조적으로 빠진다. 이는 하네스 감사 r1·r2가 잡지 못한 추정량 결함이며, 옆 요청 영향은 비회수 요청 ITL 꼬리(p99·최대)로 등록 밖 기술값으로만 적는다." 위 표의 p99는 이 등록 밖 기술값이다.</li>
+<li>출력 대조: 회수 요청 7/48, 비회수 요청 14/336이 대조와 달랐다. 대조 부팅 안에서도 회차 사이에 차이가 있다. "회수가 출력을 바꾼다"고 말할 수 없다.</li>
+<li>인용 문안: "Nano, 캐시 끔, 강제 회수, 동시 8건에서 회수 1회의 재입장 간격은 길이에 비례하며 124k에서 17.6초(무부하 TTFT 18.0초와 비슷)."</li>
+</ul>
+
+<h2>4. 쓰면 안 되는 문장</h2>
+<ul>
+<li>"hybrid는 선점이 드물다": 모델 1개이고 attention형 대조가 없으며 기전도 분리하지 못했다.</li>
+<li>"Nano에서 선점은 무시해도 된다": 출력 길이 분포, mem_fraction, 캐시 끔, 과부하 영역이 범위 밖이다.</li>
+<li>"Mamba 상한 때문에 회수가 없다": 0.6 칸에서는 상한에 닿지 않았다.</li>
+<li>"회수 비용 = 이 간격(자연 회수)", "캐시를 켜면 회수가 거의 공짜다", "회수가 출력을 바꾼다", "부팅 간 재현".</li>
+</ul>
+
+<h2>5. 비용 모델에 넣을 것</h2>
+<ol>
+<li>상주 메모리 분할: Nano/A100/mem_fraction 0.836에서 Mamba 174칸(ssm 23.07 GB) 대 KV 170만 토큰이고, <code>mamba_full_memory_ratio</code> 0.9로 정해진다.</li>
+<li>동시 요청 상한 = Mamba 칸 // (캐시 켬 3, 끔 1). KV와 다른 두 번째 용량 제약으로, 입장 대기 항에 들어간다.</li>
+<li>다시 계산하는 시간: 무부하 prefill 시간과 거의 같다(토큰당 117–161 µs). 캐시를 끄면 함께 돌던 decode 요청 수만큼 곱해진다.</li>
+<li>회수 빈도 항: 이 trace·부하 영역에서는 0이다. 상한의 기여를 분리하기 전까지는 "부하·길이 분포 조건부 0"으로 적는다.</li>
+</ol>
+
+<h2>6. 다음 선택지</h2>
+<ul>
+<li><b>상한 분리 비교</b>(감사 권고 1순위): 캐시 끔 빈도 측정이다. 상한이 174로 세 배가 되고, 가장 긴 58건의 합이 175만–301만 토큰이라 KV를 넘을 수 있다. 다만 캐시 효과와 상한 효과가 함께 바뀐다. 가르려면 캐시 켬 + Mamba 칸 확대, 또는 캐시 끔 + 상한 58 고정 짝이 필요하다.</li>
+<li><b>a31 빈도</b>: 상한이 KV 예산 쪽(약 4096)에서 정해진다. 출력이 짧아 a31에서도 0일 공산이 커서 판별력은 중간이다.</li>
+<li>둘 다 새 Job이며, 하네스 변경과 사전등록 개정이 필요하다.</li>
+</ul>
+
+<p class="sub">원자료: <code>workspace/engine-port/results/preempt_runs/&lt;Job 이름&gt;/</code>(git 밖, fetch.sh로 회수, sha256 확인). 그림과 표의 수치: <code>results/preempt/figures/report_data_2026-12-04.json</code>, 생성 코드는 같은 디렉터리의 <code>make_report_figs.py</code>·<code>render_report.py</code>.</p>
+</body></html>

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>선점 Job 3 결과 감사 r1</title>
+<style>body{font-family:system-ui,sans-serif;max-width:860px;margin:2em auto;padding:0 16px;line-height:1.55}code{font-size:.92em}table{border-collapse:collapse}td,th{border:1px solid #bbb;padding:.2em .6em}</style>
+</head><body>
+<h1>선점 빈도 Job 3 결과 감사 r1 (2026-12-04)</h1>
+<p>감사자는 claims-auditor다. 이 대상의 1/2회차이며, 읽기 전용으로 원자료와 엔진 코드를 다시 확인했다. 판정 내용은 메인 세션이 감사자 답변을 옮겨 적었다.
+대상은 <code>preempt_runs/pdmux-preempt-e23051b-20261203084911</code>이다. 조건은 Nano, radix ON, 부팅 2회 × seed 2개 × 0.6/0.9/1.2 λsat이고, λsat은 0.7324다.</p>
+
+<h2>J1 등록 라벨 "접음": CONFIRMED (범위 한정)</h2>
+<ul>
+<li>12칸 모두 클라이언트가 본 회수는 0건이다. 서버 로그에는 "retract", "KV cache pool is full", "out of memory"가 두 부팅 모두 0줄이다. 회수 경로는 회수할 때마다 경고를 남긴다(<code>scheduler.py:2592→2621</code>). 컨텍스트 초과로 제외된 요청과 결합 실패는 0건이다.</li>
+<li>/metrics에 회수 카운터가 없다는 사실은 증거력을 거의 깎지 않는다. 로그 0줄이 카운터를 대신한다. 1.2 칸에는 drain 중 중단된 요청이 8건 있지만, 1.2 칸은 라벨 대상이 아니고 로그 0줄이 이 경우도 덮는다.</li>
+<li>0건일 때의 95% 상한은 0.6 칸 0.29%(0/1,026), 0.9 칸 0.20%(0/1,510)다. 다만 두 부팅은 같은 trace를 다시 돌린 것이라 독립 표본이 아니다. 고유 요청 기준으로는 0.6 칸 513건에서 0.58%, 0.9 칸 755건에서 0.40%다. 회수는 특정 부하 상태에 몰려 일어나므로 독립 이항 가정도 낙관적이다.</li>
+<li>쓸 문장: "이 두 trace 창에서 0건, 고유 요청 기준 95% 상한 &lt;0.6%."</li>
+</ul>
+<h2>J2 두 부팅 수치가 같음: CONFIRMED (기술값)</h2>
+<p>같은 trace와 결정적 입력이므로 기대한 결과다. 부팅 간 분산의 증거로 쓰지 않는다.</p>
+
+<h2>J3 "동시 요청 상한이 KV보다 먼저 걸려 회수 조건이 없었다": 기전은 맞고 귀속은 REFUTED</h2>
+<ul>
+<li>58의 유도는 코드로 확인됐다. <code>_resolve_max_num_reqs</code>는 min(추정값, 토큰 용량//2, Mamba 칸 // 비율)이다(<code>model_runner_kv_cache_mixin.py:871-873</code>). 비율은 radix ON이면 3, OFF면 1이다(:64, :391). 174 // 3 = 58이다. 174는 <code>mamba_full_memory_ratio</code> 0.9로 남은 메모리를 나눈 결과이므로, 모델 상태 크기·mem_fraction 0.836·GPU 메모리의 함수다(:239-247).</li>
+<li>회수 조건은 KV 하나뿐이다. <code>check_decode_mem</code>(<code>schedule_batch.py:1937</code>)은 radix 캐시를 먼저 비운 뒤 KV 여유만 본다. Mamba 칸은 상한으로 입장을 막아 고갈되지 않게 한다.</li>
+<li>로그의 token usage는 비울 수 있는 캐시를 뺀 값이다(<code>scheduler_runtime_checker_mixin.py:63-70</code>). 그래서 KV 여유라는 해석은 맞다. 반면 mamba usage 0.67은 구조 상수(116/174 = 58×2/174)다.</li>
+<li><b>반증</b>: 목표 칸에서는 상한이 거의 걸리지 않았다.
+<table><tr><th>칸</th><th>running=58 표본</th><th>KV 최고</th><th>대기열 최고</th></tr>
+<tr><td>0.6</td><td>0–3 / ~840</td><td>0.32–0.45</td><td>10–18</td></tr>
+<tr><td>0.9</td><td>20–26 / ~720</td><td>0.49–0.61</td><td></td></tr>
+<tr><td>1.2</td><td>34–49 / ~750</td><td>0.48–0.65</td><td>135–144</td></tr></table>
+0.6 칸의 대기는 상한이 아니라 prefill 처리량에서 생긴다. 이 데이터로 보이는 것은 부하가 KV에 닿지 않았다는 것뿐이다(58 × 평균 길이 = 64만–86만 토큰 &lt; 170만). 상한이 회수 부재에 얼마나 기여했는지는 상한을 바꾼 비교 없이는 귀속할 수 없다. 평균 출력이 약 365토큰으로 짧아 decode 중 KV가 거의 늘지 않는 것도 상한과 별개로 회수를 막는 요인이다.</li>
+<li>정정 문안: "Nano radix ON·mem_fraction 0.836·A100 80GB·기본 max_running_requests에서 KV 점유 최고 0.32–0.65(칸별), 회수 조건(KV 고갈) 미도달. 자동 상한 58(= Mamba 칸 174 // 3)은 0.9 이상에서 간헐적으로 걸렸고, 회수 부재에 대한 상한의 기여는 미분리."</li>
+</ul>
+
+<h2>문안</h2>
+<p>인용 가능: "이 trace(평균 출력 ~365토큰) 0.6·0.9 λsat에서 회수 0건(고유 요청 95% 상한 &lt;0.6%)." / "SGLang v0.5.10 hybrid는 radix ON에서 동시 요청 상한을 Mamba 칸 // 3으로 자동 고정."</p>
+<p>금지: "hybrid는 선점이 드물다" · "Nano에서 선점은 무시해도 된다" · "Mamba 상한 때문에 회수가 없다" · "부팅 간 재현".</p>
+
+<h2>보류된 측정의 가치</h2>
+<ul>
+<li><b>캐시 끔 빈도</b>: 상한이 174로 세 배가 된다. 대기열의 140건이 입장하면 KV를 넘을 수 있다(가장 긴 58건의 합이 175만–301만 토큰). 상한의 기여를 직접 가르므로 가치가 높다. 다만 radix 효과와 상한 효과가 함께 바뀐다. 깨끗하게 가르려면 다음 둘 중 하나의 짝이 필요하다.
+  <ul>
+  <li>radix ON에서 Mamba 칸을 키운다.</li>
+  <li>radix OFF에서 상한을 58로 고정한다.</li>
+  </ul></li>
+<li><b>a31 빈도</b>: 상한이 KV 예산 쪽에서 정해지고(약 4096) 입장은 KV 예산이 막는다. 출력이 짧아 a31에서도 회수 0이 나올 공산이 크므로 판별력이 낮다. 가치는 중간이다.</li>
+<li>권고 순서는 상한 분리 비교(캐시 끔 짝 포함)가 먼저, a31이 그다음이다.</li>
+</ul>
+
+<h2>cost model 기여</h2>
+<ol>
+<li>상주 메모리 분할: Nano/A100/0.836 기준 Mamba 174칸(ssm 23.07 GB) 대 KV 170만 토큰이며, <code>mamba_full_memory_ratio</code>로 정해진다.</li>
+<li>동시 요청 상한 = Mamba 칸 // (radix ON 3, OFF 1). KV와 다른 두 번째 용량 제약으로, 입장 대기 항에 들어간다. 수치는 analytic_terms.py 기준으로 맞출 것.</li>
+<li>회수 비용 항은 이 영역에서 0으로 관측됐다. 상한의 기여를 분리하기 전까지는 "부하·길이 분포 조건부 0"으로 적는다.</li>
+<li>대기는 회수가 아니라 prefill 처리량과 상한에서 생긴다. 첫 토큰 대기 p95는 0.6 칸 17.1 s에서 0.9 칸 57.4 s로 오른다.</li>
+</ol>
+</body></html>
