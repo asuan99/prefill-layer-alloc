@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>상한 분리 비교 결과</title>
+<style>
+:root{--bg:#fff;--fg:#1d1d1f;--muted:#666;--line:#ccc}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17181a;--fg:#e8e8ea;--muted:#9a9aa0;--line:#444}}
+:root[data-theme="dark"]{--bg:#17181a;--fg:#e8e8ea;--muted:#9a9aa0;--line:#444}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;max-width:920px;margin:2em auto;padding:0 16px;line-height:1.55}
+code{font-size:.9em}table{border-collapse:collapse;font-size:.92em;display:block;overflow-x:auto}td,th{border:1px solid var(--line);padding:.2em .55em;text-align:right}
+td:first-child,th:first-child{text-align:left}.m{color:var(--muted);font-size:.92em}img{max-width:100%}
+</style></head><body>
+<h1>동시 요청 상한 분리 비교 결과 (2026-12-04, 미감사)</h1>
+<p class="m">봉인 사전등록: <code>PREREG_PREEMPT_CAPSEP_rev1_2026-12-04.html</code> · 판정 산출: <code>pf_analyze.py capsep</code> → <code>capsep_analysis_2026-12-04.json</code> · 결과 감사 전이므로 정본 인용 금지.</p>
+
+<h2>1. Job</h2>
+<table>
+<tr><th>part</th><th>Job</th><th>상태</th><th>부팅</th><th>재부팅</th><th>클럭 제한 표본</th></tr>
+<tr><td>A</td><td><code>pdmux-preempt-09129c8-20261204063425</code></td><td>exit 0 · fetch sha256 · raw sha256 통과</td><td>상한 174 → 58, 둘 다 OK</td><td>0</td><td>75.5% (69,505/92,060)</td></tr>
+<tr><td>B</td><td><code>pdmux-preempt-72e29ac-20261204063447</code></td><td>exit 0 · fetch sha256 · raw sha256 통과</td><td>상한 58 → 174, 둘 다 OK</td><td>0</td><td>75.2% (68,771/91,464)</td></tr>
+</table>
+<p>pool 검사 통과: 네 부팅 모두 KV 풀 1,702,371 토큰, Mamba 칸 174, 실현 상한 174/58. 24셀 모두 유효(무효 0). λsat 출처 Job 2(0.7324 req/s), 도착률 0.4394/0.6592/0.8789.</p>
+
+<h2>2. 등록 판정</h2>
+<p><b>라벨 4: 상한 무관(캐시 끔, 상한 174에서도 회수 없음).</b> 여섯 칸 모두 "없음", 처치 발현 칸 0.9·1.2.</p>
+<table>
+<tr><th>칸</th><th>arm</th><th>보낸 요청(4 run)</th><th>회수 요청 하한/상한</th><th>다시 계산한 토큰</th><th>상태</th><th>동시 요청 최고</th><th>KV 최고</th><th>처치 발현(runs/seeds)</th></tr>
+<tr><td>0.6</td><td>174</td><td>1,026</td><td>0 / 0</td><td>0</td><td>없음</td><td>64</td><td>0.51</td><td rowspan="2">아니오 (2/1)</td></tr>
+<tr><td>0.6</td><td>58</td><td>1,026</td><td>0 / 0</td><td>0</td><td>없음</td><td>58</td><td>0.47</td></tr>
+<tr><td>0.9</td><td>174</td><td>1,510</td><td>0 / 0</td><td>0</td><td>없음</td><td>158</td><td>1.00</td><td rowspan="2">예 (4/2)</td></tr>
+<tr><td>0.9</td><td>58</td><td>1,510</td><td>0 / 0</td><td>0</td><td>없음</td><td>58</td><td>0.64</td></tr>
+<tr><td>1.2</td><td>174</td><td>2,008</td><td>0 / 0</td><td>0</td><td>없음</td><td>172</td><td>1.00</td><td rowspan="2">예 (4/2)</td></tr>
+<tr><td>1.2</td><td>58</td><td>2,008</td><td>0 / 0</td><td>0</td><td>없음</td><td>58</td><td>0.69</td></tr>
+</table>
+<p>회수는 로그(4개 등록 문자열)·/metrics 카운터·클라이언트 세 경로 모두 0건이다. 독립 trace 창은 seed 2개이고, 두 Job의 같은 seed 칸은 같은 요청열의 재생이다(K4).</p>
+<p>등록 허용 문장(§6 라벨 4, 값 채움):</p>
+<blockquote>"캐시 끔·KV 풀 1,702,371 토큰에서 상한 174 arm의 동시 요청 최고 172(KV 최고 1.00), 0.9·1.2 λsat에서 회수 &lt;1%. 접두 캐시 켬의 회수 부재를 상한 58 탓으로 돌릴 근거를 이 trace·부하·메모리 분할에서 찾지 못했다(캐시 켬에서 상한 174는 이 분할에서 실현 불가)."</blockquote>
+<p class="m">기대와의 대조: 상한 58 arm 회수 0(기대대로) · 0.6 칸 처치 미발현(기대대로, s2만 58 초과) · 0.9·1.2 칸 처치 발현(기대대로) · 라벨은 예상한 두 갈래(3 또는 4) 중 4.</p>
+
+<h2>3. 등록 밖 관찰 (기술값, 미감사)</h2>
+<ul>
+<li><b>KV 풀이 찼는데도 회수가 없었다.</b> 상한 174 부팅의 통계 줄 중 KV 사용률 표시 ≥ 0.99가 part A 714/5,201줄, part B 726/5,251줄이다. 예: Decode 줄 <code>#running-req: 138, #full token: 1,695,493</code>(풀 1,702,371의 99.6%). 그동안 동시 요청은 172 최고에서 125–150으로 내려가며 머물렀다(그림). 즉 이 구간에서 입장을 막은 것은 상한이 아니라 KV 여유였고, 엔진은 회수 대신 입장을 늦췄다. 왜 decode가 회수 조건에 닿지 않았는지(입장 시 남은 출력 예약 등)는 코드로 확인하지 않았다.</li>
+<li>사전등록 §9 어림(동시 요청 약 87–121에서 KV 고갈)과의 대조: KV가 처음 0.95에 닿은 순간의 동시 요청은 seed 1 칸에서 106–110(0.9·1.2 모두, 어림 안), seed 2 칸에서 151–155(어림 위)다. 요청당 문맥 길이가 seed 창마다 달라서다.</li>
+<li>첫 토큰 시간(TTFT) p95, 같은 run 짝(174 / 58): 0.9 s1 57.9/63.7·54.8/60.3 s, 0.9 s2 37.6/54.4·35.6/51.3 s, 1.2 s1 267/280·258/271 s, 1.2 s2 200/219·188/205 s. 등록 지표가 아니며 금지 문장 3("상한을 올리면 처리량이 오른다/내린다")에 걸리므로 인용하지 않는다.</li>
+<li>drain 중단: 1.2 s1에서 run당 0–5건(174 A 2건, 58 A 5건, 58 B 2건). 서버 /metrics 회수 카운터가 0이라 회수 요청 상한은 넓어지지 않았다.</li>
+</ul>
+
+<h2>4. 그림</h2>
+<p><img src="figures/capsep_timeseries_2026-12-04.png" alt="part A, seed 2: 0.9·1.2 λsat 칸의 동시 요청 수와 KV 풀 사용률 시계열, 상한 174 대 58"></p>
+<p class="m">볼 것: 위 행에서 상한 58(주황)은 점선 58에 붙어 평평하고, 상한 174(파랑)는 150–170까지 올라간다. 아래 행에서 파랑은 0.95–1.00에 수 분간 머무는데 그 구간에도 회수가 0이다. 생성: <code>figures/make_capsep_fig.py</code>(fetch한 raw 로그를 읽음).</p>
+
+<h2>5. caveat (등록문 그대로 적용)</h2>
+<p>K1(두 arm 같은 Job·노드, 두 Job은 다른 노드일 수 있음) · K2(λsat은 캐시 켬 사다리 기준 절대값) · K3(캐시 끔은 overlap 켬, 두 arm 동일) · K4(독립 창 seed 2개) · K5(Mamba 칸 174 고정, 실현 KV 풀 1,702,371로 Job 1과 같음) · K6(처치 발현 ≠ KV 고갈 도달; 이번엔 KV 최고 1.00이라 금지 문장 5는 발화 조건 밖) · K7(캐시 끔 동시 요청 8 초과는 이 Job이 처음). Job 3(캐시 켬)과 한 표에 둘 때는 다른 Job·노드이고 접두 캐시·overlap·상한이 함께 다르다는 문장을 붙인다.</p>
+
+<h2>6. 다음</h2>
+<p>결과 감사 r1(이 대상 1/2) → 통과 시 트랙 promote. 새로 필요한 금지 문장이 생기면 등록 상한(5개) 초과로 "설계 재작성" 분기.</p>
+</body></html>
