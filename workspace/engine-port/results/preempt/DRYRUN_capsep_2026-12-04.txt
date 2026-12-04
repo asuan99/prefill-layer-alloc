@@ -1,0 +1,13 @@
+PREEMPT_CAPSEP rev1 (sealed b68c8803) dry-run record — 2026-12-04 06:27Z, not submitted
+
+launch.sh dry-run, both rc 0 (job name is stamped at submit time; the two names will differ):
+  part A  env PDMUX_PREEMPT_SEALED=1 PDMUX_PREEMPT_STAGES=capsep PDMUX_PREEMPT_CONFIGS=n_off_c174,n_off_c58
+          PDMUX_PREEMPT_PART=A PDMUX_PREEMPT_LADDER_FROM=pdmux-preempt-7c22f77-20261203052452
+          boots: PF_n_off_c174_A -> PF_n_off_c58_A
+  part B  same env, PDMUX_PREEMPT_PART=B; boots: PF_n_off_c58_B -> PF_n_off_c174_B
+  spec    resourcespec-a100x1, image sglang-py312-runtime@sha256:4414b5f9... (same as Jobs 1-3)
+  cap     263 min each (pf_spec.py cap capsep n_off_c174,n_off_c58 A|B; expected 152.2, worst 202.2)
+
+Rates: lambda_sat 0.7324 (Job 2) -> 0.4394 / 0.6592 / 0.8789 req/s, same windows as Job 3.
+Denominators pooled over both Jobs per arm (PREREG sec 9): 1,026 / 1,510 / 2,008; "있음" thresholds 11 / 16 / 21 retracted requests.
+Label after both Jobs: pf_analyze.py capsep RAW_A RAW_B.
