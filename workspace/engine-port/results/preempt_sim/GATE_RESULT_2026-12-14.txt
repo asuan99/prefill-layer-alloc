@@ -1,0 +1,30 @@
+GATE_RESULT — FCFS calibration gate, preempt replay simulator.  CPU 재분석·미감사·인용 불가.  2026-12-14
+Rule: CALIB_RULE_2026-12-14.txt (committed f339e707 before this run). Run once: `python3 ps_calib.py job3` -> out_2026-12-14/calib_job3.json.
+
+VERDICT: PASS (all criteria (i)-(v) in all 4 gate cells)
+
+cell      n    p95 sim/obs [s]     ratio  (i)<=0.15   rel|d| med (ii)<=0.15  |d| med   Spearman (iii)>=0.90   cap frac sim/obs (v)   done
+f0.6_s1  217   16.72 / 16.65       1.004  ok          0.023 ok               0.039 s   0.998 ok               0.00 / 0.00 ok          217/217
+f0.6_s2  296   18.58 / 17.64       1.053  ok          0.033 ok               0.032 s   0.998 ok               0.01 / 0.01 ok          296/296
+f0.9_s1  333   63.71 / 61.55       1.035  ok          0.037 ok               0.820 s   0.999 ok               0.20 / 0.18 ok          333/333
+f0.9_s2  422   55.67 / 53.62       1.038  ok          0.037 ok               0.470 s   0.999 ok               0.25 / 0.21 ok          422/422
+(iv) class p95 ratio, classes with n >= 30: f0.6_s1 S 1.009 M 0.995 L 1.019 · f0.6_s2 S 1.072 M 1.049 L 1.054 · f0.9_s1 S 1.033 M 1.043 L 1.037 XL 1.038 ·
+     f0.9_s2 S 1.038 M 1.038 L 1.044  -> all within 0.20.  (n < 30, reported only: f0.6_s1 XL 0.983 (18), f0.6_s2 XL 1.029 (12), f0.9_s2 XL 1.037 (21))
+Descriptive (not judged): f1.2_s1 p95 ratio 1.024, rel med 0.022, rho 1.000; f1.2_s2 1.067, 0.071, 0.999.
+Bias: the replay is slower than measured in every gate cell (p95 +0.4 to +5.3 %), although its coefficients come from Job 2, whose idle decode step was 3-4 % faster.
+Not modelled: prefix-cache hits; per-iteration CPU overhead separate from the fitted service times.
+
+Metric fix after the run (no number changed): ps_metrics.length_class put a length exactly equal to a class edge (4096 / 16384 / 32768) into the lower
+class. No request in Job 2 or Job 3 has such a length (checked), so every class value above is unchanged.
+
+Decode-side SLO degeneracy (reported with the gate, not a criterion). Fraction of requests meeting the deadline, FCFS replay [sim] / measured b0 [obs]:
+            TTFT k=5     TTFT ∧ cum 3x   TTFT ∧ cum 5x   decode-only cum 5x   TTFT ∧ ITL p95 5x
+f0.6_s1     0.73/0.73    0.36/0.35       0.40/0.39       0.42/0.42            0.71/0.72
+f0.6_s2     0.73/0.73    0.35/0.34       0.43/0.43       0.45/0.45            0.72/0.72
+f0.9_s1     0.26/0.27    0.03/0.03       0.04/0.05       0.07/0.08            0.17/0.18
+f0.9_s2     0.35/0.35    0.02/0.02       0.03/0.03       0.06/0.06            0.21/0.22
+f1.2_*      0.04-0.06    0.00            0.00            0.04                 0.00
+TPOT 3x / 5x = 41.4 / 69.0 ms (median idle decode step 13.8 ms). Measured cumulative-deadline pass (decode only) at 0.9 lambda_sat stays at 0.04-0.51
+even at TPOT 40x (552 ms): decode is starved while chunked prefills of admissible waiting requests run (engine rule S:2281-2283, S:2365-2368).
+=> The primary metric "TTFT ∧ cumulative deadline" is degenerate (< 10 % under FCFS) at 0.9 and 1.2 lambda_sat for any TPOT up to 20x; the planned
+   primary cell (1 instance, k=5, 0.9 lambda_sat) is excluded by the degenerate-cell rule (B-6) under this metric.

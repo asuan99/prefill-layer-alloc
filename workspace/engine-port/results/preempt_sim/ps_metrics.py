@@ -22,7 +22,7 @@ CLASS_NAMES = ("S", "M", "L", "XL")
 
 
 def length_class(L: int) -> str:
-    return CLASS_NAMES[bisect.bisect_right(CLASS_EDGES, L - 1)] if L > 0 else "S"
+    return CLASS_NAMES[bisect.bisect_right(CLASS_EDGES, L)]
 
 
 def ttft(q: dict, censor_at: float | None = None):
