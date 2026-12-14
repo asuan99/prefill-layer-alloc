@@ -99,8 +99,13 @@ def simulate(spec: dict, cond: dict, win: int, instances: int = 1, router_edge: 
         st.pop("timeline", None)
         stats.append(st)
     prim = M.attainment(outs, k, fl, tmin, tpot, "cum")
-    res = {"win": win, "n": len(outs), "ok": round(prim["all"] * len(outs)), "class_ok": {c: round((prim["class"][c] or 0) * prim["class_n"][c]) for c in M.CLASS_NAMES},
-           "class_n": prim["class_n"], "attain": prim["all"], "attain_ttft": M.attainment(outs, k, fl, tmin)["all"],
+    cn = prim["class_n"]
+    tt = M.attainment(outs, k, fl, tmin)
+    dec_ok = [M.cumulative_ok(q, tpot) for q in outs]
+    res = {"win": win, "n": len(outs), "ok": round(prim["all"] * len(outs)), "class_ok": {c: round((prim["class"][c] or 0) * cn[c]) for c in M.CLASS_NAMES},
+           "ok_ttft": round(tt["all"] * len(outs)), "class_ok_ttft": {c: round((tt["class"][c] or 0) * cn[c]) for c in M.CLASS_NAMES},
+           "ok_dec": sum(dec_ok), "class_ok_dec": {c: sum(o for o, q in zip(dec_ok, outs) if M.length_class(q["input_len"]) == c) for c in M.CLASS_NAMES},
+           "class_n": cn, "attain": prim["all"], "attain_ttft": tt["all"],
            "attain_itl": M.attainment(outs, k, fl, tmin, tpot, "itl")["all"], "ttft": M.pctl([M.ttft(q) for q in outs]),
            "disp": {key: sum(s.get(key, 0) for s in stats) for key in ("pause_p", "pause_p_for_decode", "pause_d", "evict", "recompute_iter_s", "stalled_by_recompute_s", "mixed_iters", "gated_iters")},
            "paused_s": sum(q["paused_s"] for q in outs), "recompute_s": sum(q["recompute_s"] for q in outs),
@@ -122,8 +127,10 @@ def run_many(specs: list, cond: dict, wins: list, instances: int = 1, procs: int
     return out
 
 
-def pooled(per_win: dict) -> dict:
+def pooled(per_win: dict, which: str = "ok") -> dict:
+    """which: 'ok' (TTFT ∧ cumulative), 'ok_ttft' (TTFT only), 'ok_dec' (decode-side cumulative only)."""
+    cw = {"ok": "class_ok", "ok_ttft": "class_ok_ttft", "ok_dec": "class_ok_dec"}[which]
     n = sum(r["n"] for r in per_win.values())
-    ok = sum(r["ok"] for r in per_win.values())
-    cls = {c: (sum(r["class_ok"][c] for r in per_win.values()), sum(r["class_n"][c] for r in per_win.values())) for c in M.CLASS_NAMES}
+    ok = sum(r[which] for r in per_win.values())
+    cls = {c: (sum(r[cw][c] for r in per_win.values()), sum(r["class_n"][c] for r in per_win.values())) for c in M.CLASS_NAMES}
     return {"attain": ok / n if n else None, "n": n, "class": {c: (o / m if m else None) for c, (o, m) in cls.items()}, "class_n": {c: m for c, (o, m) in cls.items()}}
