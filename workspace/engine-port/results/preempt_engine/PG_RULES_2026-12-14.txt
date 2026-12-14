@@ -1,0 +1,103 @@
+PG RULES -- Pb-engine GPU correctness gate (G0-G6, K=1, abort-while-parked) + registered pause/resume cost measurement
+Registered 2026-12-14, BEFORE the submission, in the commit that also holds the harness bytes (PG_HARNESS_SHA256 seals them; pg_job.sh refuses on a differing byte).
+Approval: user message 2026-12-14 ("1번에 대해서 GPU 작업을 승인") + coordinator addition 2026-12-14 (pause/resume cost is a REGISTERED quantity, usable as the simulator input).
+Nothing below is a performance, frequency or benefit claim.  Cost numbers are [측정] with scope: A100x1, Nano-9B-v2-Base (rev dc0661c8), this config, closed batch -- not the Mooncake load.
+Conventions followed: precedent results/preempt/engine_fix_gate_2026-12-03 (criteria fixed before the run, labels per cell, no claims-auditor audit for a correctness gate) +
+the 2026-12-14 output-equality rule (results/mismatch_cpu/VERDICT_mismatch_cpu_r1: compare only pairs with identical batch composition, logprob bit-equality is the readout).
+Harness check instead of an audit: tests/test_pg_gate.py (synthetic data; mutations must flip labels: logprob change -> FAIL, state corruption -> FAIL, composition mismatch -> discarded/INCONCLUSIVE,
+leak -> not PASS, injected resume cost recovered).
+
+1. QUESTIONS THIS JOB ANSWERS (no question was dropped for budget)
+  Q0  Does the patched build with every runtime switch OFF give bit-identical outputs to the default build (same composition)?              -> G0
+  Q1  Does Pb ON without any competing request (no park possible) leave outputs unchanged and park 0?                                  -> G1
+  Q2  Is a long request L parked at a chunk boundary and resumed in a LATER iteration equal to L run alone (KV + conv + temporal state)?     -> G2
+  Q3  Same while 4 other requests decode (their Mamba slots in use)?                                                                  -> G3
+  Q4  Does the yield path (urgent S fits in the remaining chunk budget) run without exception and with the registered events?          -> G4 (tokens descriptive)
+  Q5  Is K=1 enforced (second park attempt refused, never 2 parked)?                                                                  -> K1
+  Q6  Abort while parked: completes, no leak, no deadlock?                                                                            -> ABORT
+  Q7  KV reservation / D2 forced resume when S is blocked by L's own KV (small pool): no deadlock, no OOM, no leak?                    -> G5a
+  Q8  N6 gate: no new prefill admitted while the gate is on?                                                                          -> G6
+  Q9  Measured pause / resume (dwell>0) / yield cost, decode side effects, Mamba slot-seconds, KV reserved-seconds, with the single number for the simulator -> COST
+  Not answered here: any serving benefit (needs the sealed serving PREREG), overlap / extra_buffer / TP>1 (rejected by the engine), Mooncake-load behaviour.
+
+2. SUBSTRATE (fixed)  A100 SXM 80GB x1 (spec resourcespec-a100x1), image ghcr.io/asuan99/sglang-py312-runtime@sha256:4414b5f9..., Nano-9B-v2-Base rev dc0661c8, bf16, flashinfer,
+  radix ON, --disable-overlap-schedule (mamba no_buffer), decode cudagraph ON (--disable-piecewise-cuda-graph, as every preempt Job), --chunked-prefill-size 8192, --max-prefill-tokens 16384,
+  fcfs, greedy, ignore_eos, --random-seed 1, --decode-log-interval 1, SGLANG_LOG_MS=1 SGLANG_LOG_FORWARD_ITERS=1 TZ=UTC, SGLang defaults otherwise (same as preempt Job 3 except the explicit chunk / prefill pins and metrics).
+  Two engine trees in one Job: PATCHED (PDMUX_PREEMPT_ENGINE=1, ENGINE_DIGEST 8a1443fc0fd70f5f201fc9f92f5d1175b7582b5ca70918fc956fdb0c11993e06, preflight rc 20 if different) and
+  DEFAULT (rebuilt from the preserved pristine copy without the flag, ENGINE_DIGEST 8d8f67201199bd181f64aae043b6a8ec5c6772799dbf964081584684e9e9c858, preflight rc 20 if different).
+  Clock / power are not pinnable on VESSL: nvidia-smi clocks.sm / power / throttle reasons are recorded at boot start and end and at every trial start (trial JSON "smi").
+  Boots (order fixed): B1 default | B2 patched, runtime OFF | B3 Pb ON (A) | B4 Pb ON + --max-total-tokens 36864 | B5 gate (PDMUX_PREEMPT_GATE=1, THETA_G 2.0) | B6 Pb ON (B).
+  Pb env (B3, B4, B6): PDMUX_PREEMPT_PB=1, PDMUX_PREEMPT_CONFIG=preempt_config_nano_main_2026-12-14.json (theta_p 4.0, tau 0, theta_g 0.1, K=1).  PDMUX_PREEMPT_LOG per boot.
+  Registered deviation: B5 uses THETA_G 2.0 instead of the config 0.1 (the gate window [0, theta_g) must be reachable at ~0.9 s iteration boundaries); mechanism check only.
+
+3. VOCABULARY / BIT-EQUAL / DISCARD RULE
+  trial = flush_cache -> (decoders started and confirmed "#running-req >= n" in the server log) -> t0 -> requests at their delays -> join -> settle (running = queue = 0).
+  Same prompt tokens for the same tag in every boot (pg_spec.prompt_ids), flush_cache before every trial (radix ON -> no prefix reuse across trials).
+  bit-equal(a, b) := identical output token id list AND identical output_token_logprobs floats at ALL positions (all 64 output positions of L / X; the single position of S) -- exact == on the parsed floats.
+  composition signature of a trial := list of (#new-seq, #new-token) of its Prefill batch lines inside the trial window (t0 .. end), plus, after the last Prefill line, the #running-req of the first 60
+  Decode lines.  Window start t0 is taken after the decoders are confirmed running, so the decoders' own prefill is outside.
+  REGISTERED DISCARD RULE: a trial whose realized signature differs from the registered one for its cell (below), or with a request error / server death / leak string (LEAK_RX in pg_spec: leak,
+  Traceback, "Scheduler hit an exception", out of memory, "KV cache pool is full", "Retract requests", NotImplementedError, AssertionError) in its log slice, is DISCARDED and listed; it never enters a label.
+  A label needs >= 2 valid trials per compared group; fewer -> INCONCLUSIVE.  Baseline stability: the reference group must be bit-equal across its repeats, else INCONCLUSIVE(BASELINE_UNSTABLE) -- never FAIL.
+  Labels: PASS / FAIL / INCONCLUSIVE(<why>).  "A count of mismatches comparable to the baseline" is never a pass reason.
+  The Prefill line is written at batch formation, the Decode line after its step; forward_ct ([N]) of consecutive iterations differs by 1 (checked; a gap -> the duration is not used).
+
+4. CORRECTNESS CELLS (positions: all output positions; chunk 8192)
+  G0  B1 default vs B2 patched/OFF, X = single serial request, n in {1024, 8192, 32768, 65536}, out 64, logprob, 3 passes each.  Signature: [(1, chunk)...] of n, decode running {1}.
+      PASS_n: default passes bit-equal among themselves and every valid B2 pass bit-equal to default pass 1.  G0 = PASS iff PASS for all four n; FAIL if any n FAIL; else INCONCLUSIVE.
+  G1  B3 (Pb ON) same requests/passes vs default pass 1; additionally ZERO park events in the trial.  Same labelling.
+  G2  B3: L = 32768 in / 64 out, logprob.  REF = L alone (3 repeats; signature [(1,8192)]*4, running {1}).  TEST = L + S (S = 8192 tokens, out 1, logprob, sent 0.4 s after L, deadline override
+      = P_hat(S) + c0 + 2.0 s so its slack at the first boundary is ~ +1.5 s, 0 <= slack < theta_p 4.0), 3 repeats.  Valid TEST signature [(1,8192)]*5 (L1, S, L2, L3, L4), running {1} after
+      the last prefill, events: exactly 1 park (reason urgent) and 1 resume kind=parked forced=false.  SREF = S alone (3 repeats).
+      PASS iff: REF stable (bit-equal across valid repeats) AND >= 2 valid TEST AND every valid TEST's L bit-equal to REF AND S bit-equal to SREF AND zero leak/exception strings.
+      FAIL if a valid TEST differs while REF is stable.  < 2 valid TEST -> INCONCLUSIVE(NOT_REALIZED).
+  G3  B3: as G2 with 4 decoders (512-token prompts, out 600, same prompts in REF and TEST) running before t0; L decode steps must all have #running-req = 5 (first 60 Decode lines after the last
+      prefill).  REF = L + decoders; TEST = L + S + decoders (valid signature [(1,8192)]*5).  Same PASS/FAIL/INCONCLUSIVE rule.  Mamba slots of the 4 decoders stay in use while L is parked.
+  G4  B3: yield: S = 2048 tokens (out 1).  Valid: signature [(1,8192),(2,8192),(1,8192),(1,8192),(1,2048)], 1 park, 1 resume kind=yield position 1.  PASS iff >= 2 valid and no exception;
+      token comparison to the G2 REF is DESCRIPTIVE only (composition differs).
+  K1  B3: L + S1 (32768, delay 0.4) + S2 (8192, delay 1.5).  PASS iff in >= 2 of 3 trials: exactly 1 park, at least one refuse(why=max_parked) event, c.max_parked never > 1, all requests complete.
+      No refuse event in any trial -> INCONCLUSIVE(NOT_REALIZED).
+  ABORT  B3: L + S (32768) with /abort_request of L at t0 + 2.0 s (L parked, S running).  PASS iff >= 1 trial has exactly 1 abort_parked event and in every such trial S completes, the server
+      settles to running = queue = 0, no leak string, server alive.  (Abort-while-parked finishes after the remaining chunks, "method 3"; /get_server_info is saved, not judged.)
+  G5a  B4 (--max-total-tokens 36864; boot log max_total_num_tokens must be <= 36864 + 64 else INCONCLUSIVE(KV_NOT_SMALL)).  L + S (8192): S is blocked by L's reserved remainder.
+      PASS iff in >= 2 of 3 trials: park >= 1, a resume with forced=true, all requests complete, duration < 120 s, no leak string.  A trial that does not finish in 120 s or a leak -> FAIL.
+  G6  B5 (gate only, THETA_G 2.0): 4 decoders (out 300) + 12 flood requests (1024 tokens, out 1) at +0.3 s, 3 repeats.  Gate-on interval = [gate on event, gate off event] (or trial end).
+      FAIL iff a Prefill line lies strictly inside a gate-on interval (+- 5 ms) or any trial run is not ok.  PASS iff >= 1 gate-on interval and no violation.  No gate-on interval -> INCONCLUSIVE(NOT_ENGAGED).
+  Memory accounting evidence: SGLang's strict idle memory check (SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_IDLE default True) raises on a req_to_token / token_to_kv_pool / Mamba leak -> a leak shows
+      as a server death or leak string (counted per trial and per boot log).  /metrics (num_running / queue / used tokens / mamba_usage) before and after each trial is stored, descriptive.
+      /flush_cache resets the pools and cannot reveal a leak by itself; it is used only to isolate trials.
+
+5. COST MEASUREMENT (registered quantities, all GPU-time from the server ms log; closed batch)
+  Iteration time d_k of Prefill iteration k := stamp(next log line, forward_ct = k+1) - stamp(Prefill line k).  The LAST prefill iteration of a request includes its first decode step; controls use the
+  identical definition, so every cost below is a difference of identically defined quantities.
+  Cells: L in {16384, 32768, 65536} x dwell in {yield (S 2048, same iteration), one (S 8192, ~1 iteration), long (S 32768 = 4 aligned chunks, ~4 iterations)} x D in {0, 16 running decoders
+  (512-token prompts, out 400)} = 18 park cells, plus 6 control cells (L alone, same D), in boot B3 (A): 10 rounds, every round runs each of the 24 cells once in a seeded random order (so a time
+  truncation drops the same number of reps from every cell).  Boot B6 (B) repeats the L = 32768 cells (6 park + 2 control) x 10 rounds to expose boot-to-boot spread.  B2 (flag OFF) runs the 6 control
+  cells x 5 rounds (controller overhead on non-park iterations).  L is sent at t0, S 0.4 s later (unique prompt per trial), L deadline override 600 s (never urgent), S override as in G2.
+  Registered signature per cell (else discarded): ctrl [(1,8192)]*ceil(L/8192); one = ctrl with one extra (1,8192) after chunk 1, events 1 park + 1 resume kind=parked, resume iteration = park + 1;
+  long = four extra (1,8192), resume iteration = park + 4; yield = [(1,8192),(2,8192)] + chunks of L - 8192 - 6144, 1 park + 1 resume kind=yield position 1.  Event wall times must fall inside the
+  matching log iterations (+- 5 ms), else discarded.  Controls are taken from the SAME boot and the same (L, D); a trial without >= 1 valid same-boot control is discarded.
+  pause cost  := d(S iteration of the park trial: its first prefill iteration after the park) - median d(chunk 1 of the controls).  (Both are a fresh 8192-token chunk at offset 0.)  Plus the host time of
+                 the controller hooks (mean host_s per iteration from the event snapshots, per Pb boot).
+  resume cost (dwell > 0, kind parked) := d(resume iteration of L) - median d(chunk 2 of the controls)  (same offset 8192, same size, same composition).  Secondary reference: the fitted
+                 chunk time F(16384) - F(8192) from the Job 2 coefficients in the config (b1 x + b2 x^2); both are reported (resume_vs_fit and the fit's own bias against the controls).
+  yield cost (same iteration) := d(iteration with new-seq 2) - median d(chunk 2 of the controls)  (same token count 8192).  Separate from the resume cost; the simulator charges 0 for it.
+  net overhead excluding S := (first prefill line -> first decode line, trial) - median same (controls) - sum of d over the S iterations (one / long); yield: net total delta minus the fitted S chunk time.
+  decode side effect := median gap of the first 20 consecutive Decode lines after the last prefill iteration, trial minus median of the controls.
+  Mamba slot-seconds := dwell_s x 1 (one slot held while parked); KV reserved-seconds := (unprefilled prompt + min(max_new, 4096)) x dwell_s (the D4 reservation).
+  Report per cell: n valid, median, IQR (q25-q75), min, max of pause, resume, yield, net overhead, decode delta.  Pooled single number for the simulator := median of the per-trial resume costs of
+  all valid parked cells (one + long, all L, D, both Pb boots) with a 95 % percentile bootstrap CI (2000 resamples of trials, seed 20261214) and the verdict "CI upper < 0.2 s" (budget).
+  Also the worst-cell median, the per-boot difference at L = 32768, and a least-squares fit resume = a + b (L/32768) + c dwell_s + d (D/16) + e (boot B) with bootstrap CIs ("structure" = a coefficient b, c, d whose CI excludes 0).
+  Time guard: no new round starts after 140 min of Job runtime; unrun rounds are written as skipped (never filled).  Hard cap 170 min (timeout).
+  Runtime estimate (proposal, unmeasured): setup 6-10 min, 6 boots x ~2.5 min, G0 3 boots x ~1.3 min, G2-G6 ~15 min, cost A 10 rounds x ~4.5 min, cost B ~15 min, OFF controls ~6 min => ~125-135 min.
+  Power / resolution (cost): control iteration-time spread is expected to be a few ms (proposal, unmeasured; the controls of this Job measure it).  With n = 10 per cell and >= 120 pooled parked trials
+  a pooled median shift of 10 ms is resolvable if the control sd <= ~10 ms; the CI width is reported, and a cell median whose IQR exceeds the 0.02 s expectation band is labelled "noisy".
+
+6. EXPECTED VALUES AT SUBMISSION (what a deviation means)
+  G0 PASS, G1 PASS (design: patched OFF = pre-patch scheduler byte path; CPU test C0).  FAIL => the hooks change execution even when disabled (or a non-composition difference between the two trees).
+  G2 PASS, G3 PASS.  G2 PASS + G3 FAIL => Mamba slot / state confusion when other requests hold slots.  G2 FAIL => KV / conv / temporal state of the parked request is not preserved (or the radix lock handling is wrong).
+  INCONCLUSIVE(BASELINE_UNSTABLE) on any cell => the substrate is not bit-reproducible for identical compositions; the gate cannot discriminate and the cell must be redesigned, not waived.
+  G4 PASS (events yield).  K1 PASS (refuse max_parked present).  ABORT PASS.  G5a PASS (forced resume, no deadlock).  G6 PASS (no prefill line inside a gate-on interval).
+  Pause cost: |median| < 0.02 s (a host-only decision).  Resume cost (parked): |median| < 0.02 s (same chunk, state kept in place, no copy, no recompute).  Yield cost: < 0.05 s (a 2-sequence batch of the same token count).
+  Decode step delta: |median| < 1 ms.  Resume cost >= 0.05 s would mean hidden work in the resume path (re-planned attention / cold cache / recompute) and the budget 0.2 s must then be read against it;
+  a large NEGATIVE resume cost means the control chunk 2 is not comparable (control invalid), not a gain.  Resume cost growing with L or dwell (fit structure) would mean the simulator's constant cost is wrong.
