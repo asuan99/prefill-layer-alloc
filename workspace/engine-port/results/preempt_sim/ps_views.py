@@ -30,3 +30,15 @@ class OracleView(RequestView):
 
 VIEW_FIELDS = tuple(RequestView.__dataclass_fields__)
 assert "output_len" not in VIEW_FIELDS
+
+
+# ---- factories (engine-facing; the policy module never sees the engine Req)
+def make_view_factory(max_tokens: int, c0: float, oracle: bool = False):
+    """Return fn(req, now) -> RequestView (or OracleView when oracle=True).  Only here is the engine Req read."""
+    def fn(r, now):
+        kw = dict(request_id=r.request_id, arrival_s=r.send_s, input_len=r.input_len, prefilled=r.prefilled, generated=r.out, max_tokens=max_tokens,
+                  state=r.state, ttft_deadline_s=r.deadline_s, first_token_s=(None if r.first_gpu_s is None else r.first_gpu_s + c0))
+        if oracle:
+            return OracleView(output_len=r.output_len, **kw)
+        return RequestView(**kw)
+    return fn
