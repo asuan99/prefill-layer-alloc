@@ -79,7 +79,19 @@ def tally(boots: dict) -> dict:
 
 def s1():
     boots = {p.name.split(".")[0]: disagg_s_rows(p) for p in sorted(XLOAD.glob("XLOAD_b*_nano_*.attempt0"))}
-    return {"tag": "[측정] 출력 / [유도] prefill 묶음; 분리 모드 decode 경로는 재구성 불가(로그 간격 40)", "boots": sorted(boots), **tally(boots)}
+    t = tally(boots)
+    t["mismatch_rate_same_class"] = t["same_class"]["mismatch"] / t["same_class"]["n"]
+    t["mismatch_rate_diff_class"] = t["diff_class"]["mismatch"] / t["diff_class"]["n"]
+    return {"tag": "[측정] 출력 / [유도] prefill 묶음; 분리 모드 decode 경로는 재구성 불가(로그 간격 40); 판정에 쓰지 않음", "boots": sorted(boots), **t}
+
+
+TGZ = [Path("/home/wonho/Experiments/KISTI/prefill-layer-alloc/workspace/engine-port/results/xfer_load/probe_2026-11-23/raw/probe3_raw.tgz"),
+       Path("/home/wonho/Experiments/KISTI/prefill-layer-alloc/workspace/engine-port/results/xfer_load/probe_2026-11-23/raw/n2.tgz")]
+
+
+def _sha(p: Path):
+    import hashlib
+    return hashlib.sha256(p.read_bytes()).hexdigest() if p.exists() else None
 
 
 def s2():
@@ -87,7 +99,10 @@ def s2():
     for p in P3:
         if (p / "events.jsonl").exists():
             boots[p.parent.name] = disagg_s_rows(p)
-    return {"tag": "[측정] 출력 / [유도] prefill 묶음; /tmp/claude-1000 에 푼 사본, 읽기만", "boots": sorted(boots), **tally(boots)}
+    prov = {"source_tgz_sha256": {str(t): _sha(t) for t in TGZ},
+            "extract_sha256": {str(p / f): _sha(p / f) for p in P3 for f in ("events.jsonl", "prefill.log")},
+            "note": "추출본은 /tmp/claude-1000 아래(git 밖)라 사라질 수 있다 — 재현은 위 tgz 를 빈 디렉터리에 다시 풀어(probe3_raw.tgz -> probe3_extract/, n2.tgz -> probe3_n2/) 같은 sha256 을 확인한 뒤에만. 판정에 쓰지 않음."}
+    return {"tag": "[측정] 출력 / [유도] prefill 묶음; /tmp/claude-1000 에 푼 사본, 읽기만", "boots": sorted(boots), "provenance": prov, **tally(boots)}
 
 
 _PB = re.compile(r"Prefill batch \[\d+\], #new-seq: (\d+), #new-token: (\d+)")
@@ -126,7 +141,7 @@ def s4():
 
 
 def main():
-    res = {"label": "CPU 재분석·미감사·인용 불가", "S1_xfer_load_S4kx16": s1(), "S2_xfer_load_probe3": s2(), "S3_preempt_job1_control": s3(), "S4_preempt_probe_C0": s4()}
+    res = {"label": "CPU 재분석·미감사·인용 불가", "use": "S1–S4 는 판정에 쓰지 않는다(감사 r1)", "S1_xfer_load_S4kx16": s1(), "S2_xfer_load_probe3": s2(), "S3_preempt_job1_control": s3(), "S4_preempt_probe_C0": s4()}
     OUT.write_text(json.dumps(res, indent=1, ensure_ascii=False, default=str) + "\n")
     print(json.dumps(res, ensure_ascii=False, default=str)[:3000])
 

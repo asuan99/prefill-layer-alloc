@@ -327,8 +327,8 @@ def position_margin(R, mm):
 
 
 def alignment_check(boots):
-    """[유도] decode 창 정렬 점검: 창을 한 걸음 앞/뒤로 밀면 '같은 prefill 등급·같은 decode 경로인데 logprob 다름'(위반)이 생기는가 (분리 모드 rep3)."""
-    out = {"tag": "[유도] 창 정렬 민감도 — 위반 0 인 정렬만 쓴다"}
+    """[유도] (보조, 순환 위험: 규칙 자체로 정렬을 고름 — 감사 r1 MAJOR 3) decode 창 정렬 점검: 창을 한 걸음 앞/뒤로 밀면 '같은 prefill 등급·같은 decode 경로인데 logprob 다름'(위반)이 생기는가 (분리 모드 rep3)."""
+    out = {"tag": "[유도] 보조 점검 — 규칙 위반 수(정렬 근거로 쓰지 않음; 근거는 A3c)"}
     for s in (-1, 0, 1):
         R = M.build_requests(boots, shift=s)
         c = collections.Counter()
@@ -349,7 +349,7 @@ def alignment_check(boots):
 
 ENGINE_SOURCE = {
     "tag": "[측정: 소스 읽기] /home/wonho/Experiments/KISTI/sglang_engine_dev/python/sglang (읽기 전용, 2026-12-14)",
-    "deterministic_flag": "srt/server_args.py:666 enable_deterministic_inference; :3432-3529 _handle_deterministic_inference — 모델 종류(하이브리드 Mamba) 검사·assert 없음. "
+    "deterministic_flag": "srt/server_args.py enable_deterministic_inference; _handle_deterministic_inference (줄 번호: Job 이 돌린 pristine v0.5.10 기준 3421 — 감사 r1 확인값, 이 작업에는 pristine 사본 없음; dev 작업본 기준 3432-3529, 아래 줄 번호도 dev 작업본 기준) — 모델 종류(하이브리드 Mamba) 검사·assert 없음. "
                           "DeepSeek 계열만 별도 제약. attention backend 는 flashinfer/fa3/triton 허용(:159); flashinfer 면 radix cache 꺼짐(:3505-3511); sampling backend pytorch 로 바뀜(:3452).",
     "what_it_changes": "srt/model_executor/model_runner.py:615-618 enable_batch_invariant_mode(): aten::mm/addmm/_log_softmax/mean.dim/bmm 을 배치 불변 커널로 교체 "
                        "(srt/batch_invariant_ops/batch_invariant_ops.py:941-962); srt/layers/layernorm.py:187-193 RMSNorm 배치 불변판; "
@@ -360,8 +360,113 @@ ENGINE_SOURCE = {
     "cuda_graph_bs": "srt/server_args.py:611 cuda_graph_bs: List[int] (명령행 --cuda-graph-bs 로 목록 지정); srt/model_executor/cuda_graph_runner.py:454-488 목록 그대로 잡음 "
                      "(max-running-requests 보다 큰 값만 걸러짐); :683-687 padding 켜짐(기본)이면 bs <= 최댓값인 묶음은 가장 가까운 큰 graph 로 채워 실행. "
                      "=> --cuda-graph-bs 16 이면 1..16 묶음이 모두 크기 16 graph 하나로 실행된다(한 크기 고정 가능). --disable-cuda-graph 로 graph 자체를 끌 수도 있다.",
-    "version_note": "엔진 트리 = 이 프로젝트의 dev 트리(SGLang v0.5.10 기반 + 패치). Job 이미지의 트리와 같은지는 engine_tree_*.json 해시로만 대조 가능(여기서는 미대조).",
+    "scheduler_truncation": "srt/managers/scheduler.py:1212-1227 init_deterministic_inference_config — 결정적 모드에서 flashinfer 면 SGLANG_FLASHINFER_PREFILL_SPLIT_TILE_SIZE(기본 4096)를 truncation_align_size 로 써서 prefill 을 그 단위로 맞춰 자른다(:2475 에서 전달). 즉 결정적 모드는 prefill 묶음 구성 자체도 바꾼다.",
+    "version_note": "읽은 소스 = 이 프로젝트 dev 작업본(sglang_engine_dev). Job 은 pristine SGLang v0.5.10 트리로 돌았다(boot 의 engine_tree_*.json: engine_tree='pristine', manifest sha256 1bd84d88… — A7b 에 boot 별 기록). 감사 r1: dev 작업본과 pristine 은 server_args.py 에서 +11 줄 차이(줄 번호 차의 원인), 위 내용 진술은 두 트리에서 같음.",
 }
+
+
+def alignment_running_check(boots):
+    """[유도] 창 정렬의 독립 점검(감사 r1 MAJOR 3, 감사자 chk8 과 같은 규칙).  분리 모드 decode.log 에서 요청 창의 첫 걸음 묶음 수가 바로 앞 걸음보다 크면 '들어옴',
+    창 마지막 걸음 다음 걸음의 묶음 수가 마지막 걸음보다 작으면 '나감'.  정합 = 둘 다, 모순 = 한쪽만, 판단 불가 = 둘 다 아님(다른 요청 증감과 겹침).
+    logprob·출력은 쓰지 않는다(규칙 위반 수 34/654 와 독립)."""
+    import bisect
+    out = {"tag": "[유도] running 증감 정합 — 출력·logprob 을 쓰지 않는 창 정렬 점검", "boots": {}}
+    for bid, b in sorted(boots.items()):
+        if b["meta"]["mode"] != "disagg":
+            continue
+        reqs = A.mm_requests(b["events"])
+        rooms = {r.get("room"): k for k, r in reqs.items()}
+        seq = M.parse_seq((b["dir"] / "decode.log").read_text(errors="replace"))
+        dpos = [i for i, r in enumerate(seq) if r[0] == "D"]
+        o = {}
+        for shift in (-1, 0, 1):
+            c = collections.Counter()
+            for j, r in enumerate(seq):
+                if r[0] != "F" or r[1] not in rooms or rooms[r[1]][0] == "serial":
+                    continue
+                k = bisect.bisect_left(dpos, j)
+                npre, npost = 14 - shift, 1 + shift
+                if k - npre - 1 < 0 or k + npost >= len(dpos):
+                    c["창 밖"] += 1
+                    continue
+                first, prev, last, nxt = dpos[k - npre], dpos[k - npre - 1], dpos[k + npost - 1], dpos[k + npost]
+                joined, left = seq[first][2] > seq[prev][2], seq[nxt][2] < seq[last][2]
+                c["정합" if joined and left else ("모순" if joined != left else "판단 불가")] += 1
+            o[f"shift{shift:+d}"] = dict(c)
+        out["boots"][bid] = o
+    return out
+
+
+def order_confound(R):
+    """[유도] burst 안 prefill 묶음 순번(첫·마지막 대 가운데)과 묶음 크기 4 의 교락(감사 r1 MAJOR 5).
+    어긋난 경우(4건인데 첫/마지막, 또는 1–3건인데 가운데)의 반복 3 위치 0 logprob 이 크기 쪽 값과 같은지 순번 쪽 값과 같은지."""
+    edge = lambda r: "가운데" if 0 < r["pf_batch_ordinal"] < r["pf_n_batches"] - 1 else "첫·마지막"  # noqa: E731
+    out = {"tag": "[유도] 묶음 순번 교락"}
+    for mode in ("unified", "disagg"):
+        ids = mode_ids(R, mode)
+        t = collections.Counter()
+        disc = []
+        for b in ids:
+            for k, r in R[b]["rows"].items():
+                if k[0] == "serial":
+                    continue
+                t[(r["pf_n"] == 4, edge(r))] += 1
+                if (r["pf_n"] == 4) != (edge(r) == "가운데"):
+                    disc.append((b, k))
+        rows = []
+        for b, k in disc:
+            if k[0] != 3:
+                continue
+            r = R[b]["rows"][k]
+            v = r["lp_tok"][0][0]
+            others = [R[o]["rows"][k] for o in sorted(R) if o != b]          # 위치 0 은 prefill 만의 값이라 두 모드 6 boot 모두를 참조(A4 통합×분리 비교 근거)
+            same_size = [x["lp_tok"][0][0] for x in others if (x["pf_n"] == 4) == (r["pf_n"] == 4)]
+            opp_size = [x["lp_tok"][0][0] for x in others if (x["pf_n"] == 4) != (r["pf_n"] == 4)]
+            opp_size_same_order = [x["lp_tok"][0][0] for x in others if (x["pf_n"] == 4) != (r["pf_n"] == 4) and edge(x) == edge(r)]
+            # 크기 쪽과 일치 = 같은 크기 등급 값과 모두 같고 반대 등급 값과 모두 다름; 순번 쪽과 일치 = 반대 등급이지만 같은 순번인 값과 같음
+            rows.append({"boot": b, "key": list(k), "n": r["pf_n"], "order": edge(r),
+                         "matches_size_side": all(v == u for u in same_size) and all(v != u for u in opp_size) and bool(same_size or opp_size),
+                         "matches_order_side": any(v == u for u in opp_size_same_order), "n_same_size_refs": len(same_size), "n_opp_size_refs": len(opp_size)})
+        out[mode] = {"n4_in_middle": t[(True, "가운데")], "n4_total": t[(True, "가운데")] + t[(True, "첫·마지막")],
+                     "n13_in_middle": t[(False, "가운데")], "n13_total": t[(False, "가운데")] + t[(False, "첫·마지막")],
+                     "discordant_requests_all_reps": len(disc), "discordant_bursts": sorted({(b, k[0], k[1]) for b, k in disc}),
+                     "discordant_rep3_rows": rows,
+                     "rep3_matches_size_side": sum(1 for x in rows if x["matches_size_side"]), "rep3_matches_order_side": sum(1 for x in rows if x["matches_order_side"])}
+    return out
+
+
+def effective_n(R):
+    """[유도] 유효 표본(감사 r1 MINOR 3): 불일치가 있는 (프롬프트, 반복) 단위·프롬프트 수, 같은 경로 쌍의 프롬프트 수, 처음 갈린 decode 걸음 위치."""
+    out = {"tag": "[유도] 유효 표본 크기"}
+    for mode in ("unified", "disagg"):
+        ids = mode_ids(R, mode)
+        units, prompts = set(), set()
+        for rep in (1, 2, 3):
+            for k in [k for k in R[ids[0]]["rows"] if k[0] == rep]:
+                if any(A.first_diff(R[x]["rows"][k]["out_ids"], R[y]["rows"][k]["out_ids"]) is not None for x, y in itertools.combinations(ids, 2)):
+                    units.add(k)
+                    prompts.add(k[1:])
+        out[mode] = {"mismatch_units_prompt_rep": len(units), "mismatch_prompts": len(prompts)}
+    ids = mode_ids(R, "disagg")
+    sp, fd, fdk = set(), collections.Counter(), set()
+    for x, y in itertools.combinations(ids, 2):
+        for k, a in R[x]["rows"].items():
+            if k[0] != 3:
+                continue
+            b = R[y]["rows"][k]
+            if pf_class(a["pf_n"]) == pf_class(b["pf_n"]) and a["dec_running"] == b["dec_running"]:
+                sp.add(k)
+            if a["pf_n"] == b["pf_n"] and a["lp_tok"][0][0] == b["lp_tok"][0][0]:
+                for q in range(15):
+                    if a["dec_running"][q] != b["dec_running"][q]:
+                        if a["out_ids"][:q + 2] == b["out_ids"][:q + 2]:
+                            fd[q + 1] += 1
+                            fdk.add(k)
+                        break
+    out["disagg_same_class_same_full_path_prompts_rep3"] = len(sp)
+    out["disagg_first_divergent_step_position_hist"] = dict(sorted(fd.items()))
+    out["disagg_first_divergent_step_prompts"] = len(fdk)
+    return out
 
 
 def main():
@@ -378,9 +483,18 @@ def main():
     res["A2_composition"] = composition(R)
     res["A3_decode_paths"] = decode_paths(R)
     res["A3b_alignment_check"] = alignment_check(boots)
+    res["A3c_alignment_running_check"] = alignment_running_check(boots)
+    res["A3d_order_confound"] = order_confound(R)
+    res["A3e_effective_n"] = effective_n(R)
     res["A4_logprob_identity"] = logprob_identity(R)
     res["A5_position_margin"] = position_margin(R, mm)
     res["A7_engine_source"] = ENGINE_SOURCE
+    jt = {}
+    for bid, b in sorted(boots.items()):
+        for f in sorted(b["dir"].glob("engine_tree_*.json")):
+            j = json.loads(f.read_text())
+            jt[f"{bid}/{f.name}"] = {"engine_tree": j.get("engine_tree"), "tree_manifest_sha256": (j.get("tree") or {}).get("tree_manifest_sha256") or j.get("engine_tree_ref_sha256")}
+    res["A7b_job_engine_tree"] = {"tag": "[측정] boot 별 engine_tree_*.json", **jt}
     sec = HERE / "SECONDARY_2026-12-14.json"
     if sec.exists():
         res["A6_secondary"] = json.loads(sec.read_text())

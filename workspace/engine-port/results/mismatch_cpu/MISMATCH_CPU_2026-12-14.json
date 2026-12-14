@@ -3595,7 +3595,7 @@
   }
  },
  "A3b_alignment_check": {
-  "tag": "[유도] 창 정렬 민감도 — 위반 0 인 정렬만 쓴다",
+  "tag": "[유도] 보조 점검 — 규칙 위반 수(정렬 근거로 쓰지 않음; 근거는 A3c)",
   "shift-1": {
    "same_path_differ(위반)": 34,
    "same_path_same": 601,
@@ -3614,6 +3614,225 @@
    "diff_path_differ": 892,
    "diff_path_same": 12
   }
+ },
+ "A3c_alignment_running_check": {
+  "tag": "[유도] running 증감 정합 — 출력·logprob 을 쓰지 않는 창 정렬 점검",
+  "boots": {
+   "XGRID_d0": {
+    "shift-1": {
+     "판단 불가": 135,
+     "정합": 102,
+     "모순": 3
+    },
+    "shift+0": {
+     "판단 불가": 75,
+     "정합": 163,
+     "모순": 2
+    },
+    "shift+1": {
+     "정합": 120,
+     "판단 불가": 31,
+     "모순": 89
+    }
+   },
+   "XGRID_d1": {
+    "shift-1": {
+     "판단 불가": 136,
+     "정합": 98,
+     "모순": 6
+    },
+    "shift+0": {
+     "판단 불가": 76,
+     "정합": 160,
+     "모순": 4
+    },
+    "shift+1": {
+     "판단 불가": 35,
+     "정합": 121,
+     "모순": 84
+    }
+   },
+   "XGRID_d2": {
+    "shift-1": {
+     "판단 불가": 136,
+     "정합": 98,
+     "모순": 6
+    },
+    "shift+0": {
+     "판단 불가": 76,
+     "정합": 159,
+     "모순": 5
+    },
+    "shift+1": {
+     "판단 불가": 30,
+     "정합": 115,
+     "모순": 95
+    }
+   }
+  }
+ },
+ "A3d_order_confound": {
+  "tag": "[유도] 묶음 순번 교락",
+  "unified": {
+   "n4_in_middle": 536,
+   "n4_total": 544,
+   "n13_in_middle": 0,
+   "n13_total": 176,
+   "discordant_requests_all_reps": 8,
+   "discordant_bursts": [
+    [
+     "XGRID_u1",
+     2,
+     3
+    ]
+   ],
+   "discordant_rep3_rows": [],
+   "rep3_matches_size_side": 0,
+   "rep3_matches_order_side": 0
+  },
+  "disagg": {
+   "n4_in_middle": 536,
+   "n4_total": 540,
+   "n13_in_middle": 5,
+   "n13_total": 180,
+   "discordant_requests_all_reps": 9,
+   "discordant_bursts": [
+    [
+     "XGRID_d0",
+     3,
+     2
+    ],
+    [
+     "XGRID_d1",
+     1,
+     3
+    ],
+    [
+     "XGRID_d2",
+     1,
+     2
+    ]
+   ],
+   "discordant_rep3_rows": [
+    {
+     "boot": "XGRID_d0",
+     "key": [
+      3,
+      2,
+      0
+     ],
+     "n": 3,
+     "order": "가운데",
+     "matches_size_side": true,
+     "matches_order_side": false,
+     "n_same_size_refs": 1,
+     "n_opp_size_refs": 4
+    },
+    {
+     "boot": "XGRID_d0",
+     "key": [
+      3,
+      2,
+      3
+     ],
+     "n": 3,
+     "order": "가운데",
+     "matches_size_side": true,
+     "matches_order_side": false,
+     "n_same_size_refs": 0,
+     "n_opp_size_refs": 5
+    },
+    {
+     "boot": "XGRID_d0",
+     "key": [
+      3,
+      2,
+      4
+     ],
+     "n": 4,
+     "order": "첫·마지막",
+     "matches_size_side": true,
+     "matches_order_side": false,
+     "n_same_size_refs": 4,
+     "n_opp_size_refs": 1
+    },
+    {
+     "boot": "XGRID_d0",
+     "key": [
+      3,
+      2,
+      5
+     ],
+     "n": 4,
+     "order": "첫·마지막",
+     "matches_size_side": true,
+     "matches_order_side": false,
+     "n_same_size_refs": 5,
+     "n_opp_size_refs": 0
+    },
+    {
+     "boot": "XGRID_d0",
+     "key": [
+      3,
+      2,
+      10
+     ],
+     "n": 4,
+     "order": "첫·마지막",
+     "matches_size_side": true,
+     "matches_order_side": false,
+     "n_same_size_refs": 3,
+     "n_opp_size_refs": 2
+    },
+    {
+     "boot": "XGRID_d0",
+     "key": [
+      3,
+      2,
+      13
+     ],
+     "n": 3,
+     "order": "가운데",
+     "matches_size_side": true,
+     "matches_order_side": false,
+     "n_same_size_refs": 1,
+     "n_opp_size_refs": 4
+    },
+    {
+     "boot": "XGRID_d0",
+     "key": [
+      3,
+      2,
+      15
+     ],
+     "n": 4,
+     "order": "첫·마지막",
+     "matches_size_side": true,
+     "matches_order_side": false,
+     "n_same_size_refs": 3,
+     "n_opp_size_refs": 2
+    }
+   ],
+   "rep3_matches_size_side": 7,
+   "rep3_matches_order_side": 0
+  }
+ },
+ "A3e_effective_n": {
+  "tag": "[유도] 유효 표본 크기",
+  "unified": {
+   "mismatch_units_prompt_rep": 21,
+   "mismatch_prompts": 12
+  },
+  "disagg": {
+   "mismatch_units_prompt_rep": 56,
+   "mismatch_prompts": 32
+  },
+  "disagg_same_class_same_full_path_prompts_rep3": 36,
+  "disagg_first_divergent_step_position_hist": {
+   "1": 107,
+   "2": 1
+  },
+  "disagg_first_divergent_step_prompts": 62
  },
  "A4_logprob_identity": {
   "tag": "[측정] rep3 logprob(float32→JSON) 비교; 분류는 [유도]",
@@ -4406,17 +4625,58 @@
  },
  "A7_engine_source": {
   "tag": "[측정: 소스 읽기] /home/wonho/Experiments/KISTI/sglang_engine_dev/python/sglang (읽기 전용, 2026-12-14)",
-  "deterministic_flag": "srt/server_args.py:666 enable_deterministic_inference; :3432-3529 _handle_deterministic_inference — 모델 종류(하이브리드 Mamba) 검사·assert 없음. DeepSeek 계열만 별도 제약. attention backend 는 flashinfer/fa3/triton 허용(:159); flashinfer 면 radix cache 꺼짐(:3505-3511); sampling backend pytorch 로 바뀜(:3452).",
+  "deterministic_flag": "srt/server_args.py enable_deterministic_inference; _handle_deterministic_inference (줄 번호: Job 이 돌린 pristine v0.5.10 기준 3421 — 감사 r1 확인값, 이 작업에는 pristine 사본 없음; dev 작업본 기준 3432-3529, 아래 줄 번호도 dev 작업본 기준) — 모델 종류(하이브리드 Mamba) 검사·assert 없음. DeepSeek 계열만 별도 제약. attention backend 는 flashinfer/fa3/triton 허용(:159); flashinfer 면 radix cache 꺼짐(:3505-3511); sampling backend pytorch 로 바뀜(:3452).",
   "what_it_changes": "srt/model_executor/model_runner.py:615-618 enable_batch_invariant_mode(): aten::mm/addmm/_log_softmax/mean.dim/bmm 을 배치 불변 커널로 교체 (srt/batch_invariant_ops/batch_invariant_ops.py:941-962); srt/layers/layernorm.py:187-193 RMSNorm 배치 불변판; srt/layers/attention/flashinfer_backend.py:182-200 decode tensor core 사용·prefill/decode split tile 고정(4096/2048)·cuda graph kv split 끔, :489 ragged prefill 끔.",
   "mamba_path": "srt/layers/attention/mamba/*.py, mamba/ops/*.py, hybrid_linear_attn_backend.py 에 deterministic / batch_invariant 분기 0건(grep). 즉 플래그를 켜도 Mamba 커널(ssd chunk scan, causal conv1d, selective state update, gated RMSNorm)은 그대로 — 이 커널들이 원래 배치 불변인지는 소스만으로 미확인.",
   "disagg_compat": "server_args 의 deterministic 처리에 분리 모드(disaggregation_mode) 검사 없음 — 켜지는지·분리 모드에서 동작하는지는 미실측.",
   "cuda_graph_bs": "srt/server_args.py:611 cuda_graph_bs: List[int] (명령행 --cuda-graph-bs 로 목록 지정); srt/model_executor/cuda_graph_runner.py:454-488 목록 그대로 잡음 (max-running-requests 보다 큰 값만 걸러짐); :683-687 padding 켜짐(기본)이면 bs <= 최댓값인 묶음은 가장 가까운 큰 graph 로 채워 실행. => --cuda-graph-bs 16 이면 1..16 묶음이 모두 크기 16 graph 하나로 실행된다(한 크기 고정 가능). --disable-cuda-graph 로 graph 자체를 끌 수도 있다.",
-  "version_note": "엔진 트리 = 이 프로젝트의 dev 트리(SGLang v0.5.10 기반 + 패치). Job 이미지의 트리와 같은지는 engine_tree_*.json 해시로만 대조 가능(여기서는 미대조)."
+  "scheduler_truncation": "srt/managers/scheduler.py:1212-1227 init_deterministic_inference_config — 결정적 모드에서 flashinfer 면 SGLANG_FLASHINFER_PREFILL_SPLIT_TILE_SIZE(기본 4096)를 truncation_align_size 로 써서 prefill 을 그 단위로 맞춰 자른다(:2475 에서 전달). 즉 결정적 모드는 prefill 묶음 구성 자체도 바꾼다.",
+  "version_note": "읽은 소스 = 이 프로젝트 dev 작업본(sglang_engine_dev). Job 은 pristine SGLang v0.5.10 트리로 돌았다(boot 의 engine_tree_*.json: engine_tree='pristine', manifest sha256 1bd84d88… — A7b 에 boot 별 기록). 감사 r1: dev 작업본과 pristine 은 server_args.py 에서 +11 줄 차이(줄 번호 차의 원인), 위 내용 진술은 두 트리에서 같음."
+ },
+ "A7b_job_engine_tree": {
+  "tag": "[측정] boot 별 engine_tree_*.json",
+  "XGRID_d0/engine_tree_decode.json": {
+   "engine_tree": "pristine",
+   "tree_manifest_sha256": "1bd84d884e53468ccfd65f38806ea02cd855cc08d6ac18d31f88bac48a1c3dd3"
+  },
+  "XGRID_d0/engine_tree_prefill.json": {
+   "engine_tree": "pristine",
+   "tree_manifest_sha256": "1bd84d884e53468ccfd65f38806ea02cd855cc08d6ac18d31f88bac48a1c3dd3"
+  },
+  "XGRID_d1/engine_tree_decode.json": {
+   "engine_tree": "pristine",
+   "tree_manifest_sha256": "1bd84d884e53468ccfd65f38806ea02cd855cc08d6ac18d31f88bac48a1c3dd3"
+  },
+  "XGRID_d1/engine_tree_prefill.json": {
+   "engine_tree": "pristine",
+   "tree_manifest_sha256": "1bd84d884e53468ccfd65f38806ea02cd855cc08d6ac18d31f88bac48a1c3dd3"
+  },
+  "XGRID_d2/engine_tree_decode.json": {
+   "engine_tree": "pristine",
+   "tree_manifest_sha256": "1bd84d884e53468ccfd65f38806ea02cd855cc08d6ac18d31f88bac48a1c3dd3"
+  },
+  "XGRID_d2/engine_tree_prefill.json": {
+   "engine_tree": "pristine",
+   "tree_manifest_sha256": "1bd84d884e53468ccfd65f38806ea02cd855cc08d6ac18d31f88bac48a1c3dd3"
+  },
+  "XGRID_u0/engine_tree_unified.json": {
+   "engine_tree": "pristine",
+   "tree_manifest_sha256": "1bd84d884e53468ccfd65f38806ea02cd855cc08d6ac18d31f88bac48a1c3dd3"
+  },
+  "XGRID_u1/engine_tree_unified.json": {
+   "engine_tree": "pristine",
+   "tree_manifest_sha256": "1bd84d884e53468ccfd65f38806ea02cd855cc08d6ac18d31f88bac48a1c3dd3"
+  },
+  "XGRID_u2/engine_tree_unified.json": {
+   "engine_tree": "pristine",
+   "tree_manifest_sha256": "1bd84d884e53468ccfd65f38806ea02cd855cc08d6ac18d31f88bac48a1c3dd3"
+  }
  },
  "A6_secondary": {
   "label": "CPU 재분석·미감사·인용 불가",
+  "use": "S1–S4 는 판정에 쓰지 않는다(감사 r1)",
   "S1_xfer_load_S4kx16": {
-   "tag": "[측정] 출력 / [유도] prefill 묶음; 분리 모드 decode 경로는 재구성 불가(로그 간격 40)",
+   "tag": "[측정] 출력 / [유도] prefill 묶음; 분리 모드 decode 경로는 재구성 불가(로그 간격 40); 판정에 쓰지 않음",
    "boots": [
     "XLOAD_b0_nano_nvlink",
     "XLOAD_b0_nano_tcp",
@@ -4471,7 +4731,9 @@
      "3": 15,
      "1": 5
     }
-   }
+   },
+   "mismatch_rate_same_class": 0.2138157894736842,
+   "mismatch_rate_diff_class": 0.2215909090909091
   },
   "S2_xfer_load_probe3": {
    "tag": "[측정] 출력 / [유도] prefill 묶음; /tmp/claude-1000 에 푼 사본, 읽기만",
@@ -4480,6 +4742,21 @@
     "out_nvlink2",
     "out_tcp"
    ],
+   "provenance": {
+    "source_tgz_sha256": {
+     "/home/wonho/Experiments/KISTI/prefill-layer-alloc/workspace/engine-port/results/xfer_load/probe_2026-11-23/raw/probe3_raw.tgz": "5fd3a27df7cc70bbdbe251c94e1995f673c3f0b978a190d73f009691892a30b2",
+     "/home/wonho/Experiments/KISTI/prefill-layer-alloc/workspace/engine-port/results/xfer_load/probe_2026-11-23/raw/n2.tgz": "f724d2bb2138d102a4b867dfd81cffc19e4c7f3a4883f3f5c3fc63f5705447c1"
+    },
+    "extract_sha256": {
+     "/tmp/claude-1000/probe3_extract/out_nvlink/boot/events.jsonl": "db825b6c262bfea0675af20183e89ef46912e217eb9355f19d7cf99c9bf4a6a0",
+     "/tmp/claude-1000/probe3_extract/out_nvlink/boot/prefill.log": "6731031f528f4952765f9a09e89e8c1f63287b4c18116f240e011eb9fdafea04",
+     "/tmp/claude-1000/probe3_extract/out_tcp/boot/events.jsonl": "204d8ff2b8ef1f2f63af690b4d4368cddd005904dd45c9fe0f7912554bbe2788",
+     "/tmp/claude-1000/probe3_extract/out_tcp/boot/prefill.log": "077cdfe435d10f507e14700437f896fb9117500dde79d030d097cd398637b115",
+     "/tmp/claude-1000/probe3_n2/out_nvlink2/boot/events.jsonl": "a9d8b42f0783c2522837fe1ed55d3a46c270df3efb71406a423ba284d4c5aefe",
+     "/tmp/claude-1000/probe3_n2/out_nvlink2/boot/prefill.log": "0d329261a2a2c5c027dc93d110155b8a625a68cb9430455d2fe1d9ad410cc564"
+    },
+    "note": "추출본은 /tmp/claude-1000 아래(git 밖)라 사라질 수 있다 — 재현은 위 tgz 를 빈 디렉터리에 다시 풀어(probe3_raw.tgz -> probe3_extract/, n2.tgz -> probe3_n2/) 같은 sha256 을 확인한 뒤에만. 판정에 쓰지 않음."
+   },
    "same_class": {
     "mismatch": 6,
     "n": 60

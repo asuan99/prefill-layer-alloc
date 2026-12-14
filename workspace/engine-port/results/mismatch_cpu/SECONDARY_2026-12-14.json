@@ -1,7 +1,8 @@
 {
  "label": "CPU 재분석·미감사·인용 불가",
+ "use": "S1–S4 는 판정에 쓰지 않는다(감사 r1)",
  "S1_xfer_load_S4kx16": {
-  "tag": "[측정] 출력 / [유도] prefill 묶음; 분리 모드 decode 경로는 재구성 불가(로그 간격 40)",
+  "tag": "[측정] 출력 / [유도] prefill 묶음; 분리 모드 decode 경로는 재구성 불가(로그 간격 40); 판정에 쓰지 않음",
   "boots": [
    "XLOAD_b0_nano_nvlink",
    "XLOAD_b0_nano_tcp",
@@ -56,7 +57,9 @@
     "3": 15,
     "1": 5
    }
-  }
+  },
+  "mismatch_rate_same_class": 0.2138157894736842,
+  "mismatch_rate_diff_class": 0.2215909090909091
  },
  "S2_xfer_load_probe3": {
   "tag": "[측정] 출력 / [유도] prefill 묶음; /tmp/claude-1000 에 푼 사본, 읽기만",
@@ -65,6 +68,21 @@
    "out_nvlink2",
    "out_tcp"
   ],
+  "provenance": {
+   "source_tgz_sha256": {
+    "/home/wonho/Experiments/KISTI/prefill-layer-alloc/workspace/engine-port/results/xfer_load/probe_2026-11-23/raw/probe3_raw.tgz": "5fd3a27df7cc70bbdbe251c94e1995f673c3f0b978a190d73f009691892a30b2",
+    "/home/wonho/Experiments/KISTI/prefill-layer-alloc/workspace/engine-port/results/xfer_load/probe_2026-11-23/raw/n2.tgz": "f724d2bb2138d102a4b867dfd81cffc19e4c7f3a4883f3f5c3fc63f5705447c1"
+   },
+   "extract_sha256": {
+    "/tmp/claude-1000/probe3_extract/out_nvlink/boot/events.jsonl": "db825b6c262bfea0675af20183e89ef46912e217eb9355f19d7cf99c9bf4a6a0",
+    "/tmp/claude-1000/probe3_extract/out_nvlink/boot/prefill.log": "6731031f528f4952765f9a09e89e8c1f63287b4c18116f240e011eb9fdafea04",
+    "/tmp/claude-1000/probe3_extract/out_tcp/boot/events.jsonl": "204d8ff2b8ef1f2f63af690b4d4368cddd005904dd45c9fe0f7912554bbe2788",
+    "/tmp/claude-1000/probe3_extract/out_tcp/boot/prefill.log": "077cdfe435d10f507e14700437f896fb9117500dde79d030d097cd398637b115",
+    "/tmp/claude-1000/probe3_n2/out_nvlink2/boot/events.jsonl": "a9d8b42f0783c2522837fe1ed55d3a46c270df3efb71406a423ba284d4c5aefe",
+    "/tmp/claude-1000/probe3_n2/out_nvlink2/boot/prefill.log": "0d329261a2a2c5c027dc93d110155b8a625a68cb9430455d2fe1d9ad410cc564"
+   },
+   "note": "추출본은 /tmp/claude-1000 아래(git 밖)라 사라질 수 있다 — 재현은 위 tgz 를 빈 디렉터리에 다시 풀어(probe3_raw.tgz -> probe3_extract/, n2.tgz -> probe3_n2/) 같은 sha256 을 확인한 뒤에만. 판정에 쓰지 않음."
+  },
   "same_class": {
    "mismatch": 6,
    "n": 60

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>불일치 CPU 재분석 감사 r1</title>
+<style>body{font-family:system-ui,sans-serif;max-width:920px;margin:2em auto;padding:0 16px;line-height:1.55}code{font-size:.92em}table{border-collapse:collapse;margin:.5em 0}td,th{border:1px solid #bbb;padding:.2em .6em;vertical-align:top}</style>
+</head><body>
+<h1>동시 요청 출력 불일치 CPU 재분석 — 결과 감사 r1 (2026-12-14)</h1>
+<p>감사자: claims-auditor(읽기 전용), 대상당 2회 중 <b>1회째</b>. 대상: <code>mismatch_cpu/</code>(커밋 <code>10ed3052</code>). 판정서 파일은 감사자 답변을 메인 세션이 옮겨 적은 것이다.</p>
+<p><b>종합:</b> BLOCKER 0 · MAJOR 6 · MINOR 4. 숫자는 전부 재현(감사자 재실행 출력이 커밋본과 바이트 동일, 원자료 두 위치 <code>diff -rq</code> 동일). 해석 문장 네 곳(H3 판정, decode 경로의 시간 선후, 위치 13–15의 "때문", 창 정렬 근거)이 자료 범위를 넘음. 인용 금지 문장이 5개를 넘어 caveat 누적 상한 — <b>정본(CONSENSUS·COSTMODEL)에 올리지 않고 트랙 수준 사후 기록으로 둔다.</b> 정본 경로는 GPU 확인 Job.</p>
+<p>감사자 점검 스크립트(세션 scratchpad, git 밖): <code>chk2.py</code>(2 ms 묶기 = 로그 <code>#new-seq</code> 순서 6 boot 모두 연속 일치), <code>chk5.py</code>(순번 대 묶음 크기), <code>chk6.py</code>(통합 decode 16 고정), <code>chk8.py</code>(창 정렬 독립 점검), <code>chk10–13.py</code>(프롬프트·단위 재계산).</p>
+
+<h2>claim별 판정</h2>
+<table>
+<tr><th>claim</th><th>판정</th><th>핵심 근거·confound</th></tr>
+<tr><td>C1 재현 18/240·40/240·serial 0, 모드 간 serial 0/720</td><td>CONFIRMED</td><td>봉인 함수 재계산 일치</td></tr>
+<tr><td>C2 통합 불일치는 prefill 등급(4건 = 16384 토큰 대 1–3건)이 다를 때만; 위치 0 등급 안 비트 같음</td><td>CONFIRMED(기술값·사후·이 Job 한정) / 인과·경계 NOT-YET-SUPPORTED</td><td>경계는 사후 선택이나 위치 0 분할이 80/80 프롬프트에서 예외 없음. 미공시 교락: burst 안 묶음 순번(4건 묶음은 가운데 순번 536/544). 어긋난 유일 자료(d0 반복3 bundle2, 7/7이 크기 쪽 값과 일치)는 n=7·burst 1. 요청 수 4 대 토큰 16384는 가를 수 없음. 프롬프트 정체성과는 교락 아님.</td></tr>
+<tr><td>C3 통합 decode 묶음은 720건 모든 위치에서 16</td><td>CONFIRMED</td><td>배제되는 것은 묶음 크기 변화뿐(행 순서·슬롯 위치는 아님)</td></tr>
+<tr><td>C4 분리: 같은 등급이면 경로가 p 이전에 다를 때만 불일치(32/198 대 0/106); 0/695, 108/108; 창 정렬 ±1 → 34/654</td><td>숫자 CONFIRMED / "decode 묶음 수가 원인 변수" NOT-YET-SUPPORTED</td><td>(1) 처음 갈린 걸음 108건 중 107건이 위치 1(전달 직후 첫 decode) — 묶음 수와 전달 도착 시점·동시 전달 수가 완전 교락. (2) 창 정렬 근거가 순환("위반 0인 정렬만"); 독립 점검(running 증감 정합: shift 0 정합 163/240·모순 ≤4, +1 모순 89, −1 정합 102)은 shift 0을 지지. (3) "graph 같고 실제 수만 다름 30/30"은 요청 쌍 2개 — 인용 금지.</td></tr>
+<tr><td>C5 위치 13–15 몰림은 출력 내용의 성질, decode 걸음 순번이 아님</td><td>앞 절반 PLAUSIBLE / 뒤 절반 NOT-YET-SUPPORTED</td><td>통합에서 위치 p = decode 걸음 p라 원리상 가를 수 없음. <code>FORK_PREV=2254</code>는 사후 정의. "…때문이다"는 승계 금지문에 근접.</td></tr>
+<tr><td>C6-H3 분리 state 전달 결함 "맞지 않음"</td><td>NOT-YET-SUPPORTED</td><td>시점 교락(C4-1), 결정적 결함은 logprob로 미시험, 승계 금지문 "state 전달이 정확하다"에 근접</td></tr>
+<tr><td>C6-H4 boot 수준 비결정성 "맞지 않음"</td><td>CONFIRMED(이 Job 범위)</td><td>serial 0/480, 같은 등급·경로 비트 같음</td></tr>
+<tr><td>C7 엔진 소스 진술</td><td>CONFIRMED(내용), MINOR 2</td><td>Job 트리 = pristine v0.5.10(manifest <code>1bd84d88…</code>); 줄 번호 3421(보고서 3432는 dev 작업본 기준); <code>scheduler.py</code> truncation_align_size 누락</td></tr>
+<tr><td>C8 GPU 확인 설계</td><td>PLAUSIBLE(조건부), 현 형태 제출 불가</td><td>D1이 노브 2개 동시 변경, D0/D1로 묶음 수 대 전달 시점 못 가름, U3(a) 구성 고정 수단 없음(실현 구성 확인·폐기 규칙 필요), U2는 처방 효과 시험, 사전등록 필수 항목 없음</td></tr>
+</table>
+
+<h2>수정 요구</h2>
+<p><b>MAJOR</b></p>
+<ol>
+<li>H3 문구 → "이 자료의 불일치를 설명하는 데 전달 결함이 필요하지 않았다. 단 분리 모드에서 경로가 처음 갈린 걸음 108건 중 107건이 위치 1이라 전달 도착 시점과 decode 묶음 수를 가르지 못하고, 결정적 전달 결함은 logprob로 시험되지 않았다. 전달 정확성 주장 아님."</li>
+<li>C4 시간 선후 표현 강등: "107/108이 위치 1" 병기, "decode 걸음별 실제 묶음 수" → "decode 진입 시점·묶음 수(전달 도착 시점과 교락)".</li>
+<li>창 정렬 근거를 독립 근거(running 증감 정합)로 교체, 규칙 위반 수는 보조.</li>
+<li>위치 13–15: "때문이다" → "함께 움직였다", "decode 몇 번째 걸음이 아니라" 삭제, 원인 문장 아님 단서.</li>
+<li>묶음 순번 교락 공시(4건 ↔ 가운데 순번 536/544, d0 반복3 bundle2 7/7 = n 7·burst 1).</li>
+<li>GPU 설계 보완: D1을 둘로(상한만 / graph 한 크기만), 전달 시점 대 decode 수를 가르는 D-k arm(동시 전달 1 고정, 먼저 전달된 긴 출력 배경 k ∈ {0,1,3,7,15}, 실현 k 로그 확인 — 하네스 구현 필요, 실현 가능성은 engine-porter·experiment-runner 확인), U3(a)에 실현 구성 확인·폐기 규칙, 주 판정량 = logprob 비트 같음(토큰 불일치 수 아님), PREREG 형식(질문 목록·검출력).</li>
+</ol>
+<p><b>MINOR</b>: (1) 엔진 줄 번호 pristine 기준 3421, "Job 트리 미대조" → "Job은 pristine v0.5.10, dev 작업본과 <code>server_args.py</code> +11줄 차이", truncation_align_size 추가 · (2) 보조 S2의 <code>/tmp</code> 추출본 출처·sha256 기록 또는 "재현 불가 가능" 단서, S1–S3 판정 혼합 금지 유지, S1 분리 모드 토큰 불일치가 등급과 거의 무관(21 % 대 22 %) 병기 · (3) 유효 표본 병기(통합 불일치 21 단위·프롬프트 12, 분리 프롬프트 32, 같은 경로 쌍 프롬프트 36) · (4) "cost model 기여 (b)"는 promote 대상 아님 명시.</p>
+
+<h2>인용 가능한 문장 (모두 "사후·CPU 재분석·기술값", 이 Job 한정)</h2>
+<ol>
+<li>"그리드 Job pdmux-xfer-grid-e6ccbb4-20261201104622(Nano 4k 프롬프트 16건 동시, 앞 16토큰)의 불일치 건수(통합 18/240, 분리 40/240, 한 건씩 부팅 쌍마다 0/80, 통합×분리 한 건씩 0/720)는 봉인 분석 함수로 CPU에서 다시 세어 재현됐다."</li>
+<li>"(사후·기술값) 같은 Job에서 첫 토큰의 logprob은 자기 prefill 묶음이 4건(16384 토큰)인가 1–3건인가에 따라 80개 프롬프트 모두에서 두 값으로 갈렸다. 같은 쪽이면 부팅·GPU(0/1)·모드가 달라도 비트 단위로 같았고(432/432), 다른 쪽이면 모두 달랐다(288/288). 이 구분은 데이터를 보고 정했으며 요청 수와 토큰 수가 함께 움직여 둘을 가르지 못한다."</li>
+<li>"(사후·기술값) 통합 서버에서 앞 16토큰 불일치는 prefill 묶음 크기 등급이 다른 부팅 쌍에서만 나왔다(반복 1: 같음 0/154, 다름 18/86). 불일치가 있었던 21개 (프롬프트, 반복) 단위(프롬프트 12개)는 모두 등급 2:1 분할과 일치했다."</li>
+<li>"(사후·기술값) 통합 서버의 동시 요청 720건은 위치 1–15를 모두 묶음 16인 decode 걸음에서 만들었다(서버 로그). 통합 모드 불일치는 decode 묶음 크기 변화로 설명되지 않는다."</li>
+<li>"(사후·기술값) 분리 모드에서 prefill 등급이 같은 쌍의 불일치는 decode 진입 묶음 경로가 다른 쌍에서만 나왔다(32/198 대 0/106). 경로가 처음 갈린 자리는 108건 중 107건이 위치 1이어서, 이 자료는 decode 묶음 수와 전달 도착 시점을 가르지 못한다."</li>
+<li>"(사후·기술값) 첫 차이 다수(통합 30/42, 분리 82/114)는 출력에 반복되는 한 갈림 자리(토큰 2254 다음 1317/1455)에서 났다. 이 자리는 80개 프롬프트 중 62개에서 앞 16토큰 안, 주로 위치 13–15에 있다. 원인 문장이 아니다."</li>
+<li>"Job이 돌린 SGLang v0.5.10 트리에서 --enable-deterministic-inference는 하이브리드 모델 검사가 없고, Mamba 계층 코드에는 deterministic/batch-invariant 분기가 없다(소스 읽기). 이 플래그가 Nano의 불일치를 없애는지는 미실측이다."</li>
+</ol>
+
+<h2>인용 금지 문장</h2>
+<ul>
+<li>"불일치의 원인은 prefill 묶음 크기(4건/16384 토큰)다" · "16384 토큰 prefill이 수치를 바꾼다" · "경계는 요청 수 4다(또는 토큰 12288 초과다)"</li>
+<li>"분리 모드 불일치는 decode 묶음 크기 때문이다" · "cuda graph 패딩 크기가 원인이다" · "graph 크기가 아니라 실제 요청 수가 영향을 준다"</li>
+<li>"state 전달은 정확하다" · "전달 결함은 배제됐다" · "H3은 반증됐다"</li>
+<li>"Nano 불일치는 접전 토큰(수치 차)이다"(승계) · "위치 13–15 몰림은 갈림 자리 때문이다" · "decode 걸음 순번과 무관하다"</li>
+<li>"분리 모드가 불일치를 두 배로 만든다" · "전달이 불일치를 늘린다"(승계)</li>
+<li>"결정적 모드를 켜면 불일치가 사라진다" · "GPU 0/1·전력 상태는 출력에 영향이 없다"(이 Job 같은 경로 범위 밖 일반화)</li>
+<li>"갈린 쌍은 전부 묶음 구성이 다른 쌍이었다"를 근거로 쓰는 문장(승계) · Fisher p를 유의성 근거로 쓰는 문장 · 보조 자료(S1–S4)를 지지 근거로 쓰는 문장</li>
+</ul>
+
+<h2>확정 실험(최소, 제안)</h2>
+<p>같은 노드 2×A100 Job 1개, 반복 3회 전부 logprob top-2, 주 판정량 = 부팅 쌍 logprob 비트 같음. U0(재현)·U1(<code>--max-prefill-tokens 12288</code>) 각 boot 3, 같은 GPU 고정 — H1이 맞으면 U1 위치 0 비트 같음 100 %, 아니면 등급 규칙 폐기. U3(a) 3건/16384 대 4건/12288(실현 구성 확인·폐기 규칙). D-k arm. D1 분할. 결과는 이 Job 수치와 섞지 않는다(새 노드 = 다른 기판).</p>
+<p>2회째 감사는 위 수정의 diff만 본다.</p>
+</body></html>
