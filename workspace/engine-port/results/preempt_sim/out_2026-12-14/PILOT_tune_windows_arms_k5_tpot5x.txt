@@ -1,4 +1,5 @@
 PILOT pre-seal, tune windows only (odd k of 32), 0.6 lambda_sat, k=5, TPOT 5x, recompute=on. Not a result. CPU 재분석·미감사·인용 불가.
+NOTE (audit r1 MINOR 8): the per-class values in this file are the JOINT metric (TTFT ∧ cumulative), not TTFT.
 {"arm": "F0"}                                                          prim 0.383 ttft 0.685 {'S': 0.483, 'M': 0.426, 'L': 0.193, 'XL': 0.081}
 {"arm": "N1"}                                                          prim 0.387 ttft 0.774 {'S': 0.485, 'M': 0.426, 'L': 0.208, 'XL': 0.091}
 {"arm": "N2"}                                                          prim 0.386 ttft 0.736 {'S': 0.483, 'M': 0.427, 'L': 0.202, 'XL': 0.091}

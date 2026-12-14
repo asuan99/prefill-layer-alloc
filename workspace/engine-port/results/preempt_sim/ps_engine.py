@@ -82,6 +82,7 @@ class Req:
     paused_s: float = 0.0
     _pause_t0: float | None = None
     recompute_s: float = 0.0
+    rc_target: int = 0                  # tokens to recompute after an eviction (input + generated at eviction)
 
 
 class Engine:
@@ -132,12 +133,16 @@ class Engine:
         return list(self.paused_p) + list(self.paused_d)
 
     # ---- admission (radix ON reservation path)
-    def _extend(self, r):
-        if r.recompute:
-            return (r.input_len + r.out) if self.recompute_mode == "off" else RC_NEW_TOKENS
-        return r.input_len - r.prefilled
+    def _target(self, r):
+        """Prompt length this prefill must reach: input, or input + generated for an 'off'-mode recompute (audit r1 M5)."""
+        return r.rc_target if (r.recompute and self.recompute_mode == "off") else r.input_len
 
-    def _form_prefill(self, waiting, running, chunked, ratio, now, blocked_in=False):
+    def _extend(self, r):
+        if r.recompute and self.recompute_mode != "off":
+            return RC_NEW_TOKENS
+        return self._target(r) - r.prefilled
+
+    def _form_prefill(self, waiting, running, chunked, ratio, now, blocked_in=False, hold_new=False):
         batch = []                                 # list of (req, offset, n_tokens, completes)
         rem_chunk, rem_input = CHUNK, MAX_PREFILL
         held = self._held() if self.policy is not None else []
@@ -148,8 +153,9 @@ class Engine:
             rem_input -= len(running)
         new_chunked = None
         if chunked is not None:
-            c = min(rem_chunk, chunked.input_len - chunked.prefilled) if self.mixed else min(CHUNK, chunked.input_len - chunked.prefilled)
-            last = chunked.prefilled + c >= chunked.input_len
+            tgt = self._target(chunked)
+            c = min(rem_chunk, tgt - chunked.prefilled) if self.mixed else min(CHUNK, tgt - chunked.prefilled)
+            last = chunked.prefilled + c >= tgt
             batch.append((chunked, chunked.prefilled, c, last))
             rem_chunk -= c
             rem_input -= c
@@ -160,6 +166,8 @@ class Engine:
         blocked = False
         if blocked_in:
             return batch, new_chunked, True
+        if hold_new:                                      # N6/Pd decode gate while a chunk continues: no new admission (audit r1 MINOR 1)
+            return batch, new_chunked, False
         if self.policy is not None:
             cands = waiting + list(self.paused_p)
             queue = self.policy.order([self.view_fn(r, now) for r in cands], now)
@@ -183,8 +191,10 @@ class Engine:
                 break
             if batch and extend >= rem_input and extend <= rem_chunk:
                 break
+            if r.recompute and self.recompute_mode != "off" and extend > rem_chunk:
+                break
             if extend <= rem_chunk:
-                batch.append((r, r.prefilled if not r.recompute else 0, extend, True))
+                batch.append((r, r.prefilled if not (r.recompute and self.recompute_mode != "off") else 0, extend, True))
                 rem_chunk -= extend
                 rem_input -= extend
                 rem_total -= extend + min(r.max_new, CLIP) + 1
@@ -228,6 +238,7 @@ class Engine:
                 r.state, r.recompute, r.holds_slot = "waiting", True, False
                 r.n_evict += 1
                 r.prefilled = 0
+                r.rc_target = r.input_len + r.out
                 waiting.append(r)
                 self.stats["evict"] += 1
             else:
@@ -267,6 +278,7 @@ class Engine:
                 fut[fi].state = "waiting"
                 waiting.append(fut[fi])
                 fi += 1
+            gate_hold = False
             if pol is not None:
                 self.chunked = chunked
                 running = self._resume(running, waiting, t)
@@ -282,6 +294,7 @@ class Engine:
                         self._pause_prefill(chunked, t)               # Pd: decode-urgent pause at the chunk boundary
                         chunked = None
                         self.stats["pause_p_for_decode"] = self.stats.get("pause_p_for_decode", 0) + 1
+                gate_hold = gate and chunked is not None
                 if gate and chunked is None:
                     self.stats["gated_iters"] = self.stats.get("gated_iters", 0) + 1
                     ctx = sum(r.input_len + r.out for r in running)
@@ -303,32 +316,34 @@ class Engine:
             batch = []
             have_cand = waiting or (pol is not None and self.paused_p)
             if chunked is not None or (have_cand and not blocked):
-                batch, new_chunked, blk = self._form_prefill(waiting, running, chunked, ratio, t, blocked)
+                batch, new_chunked, blk = self._form_prefill(waiting, running, chunked, ratio, t, blocked, hold_new=(pol is not None and gate_hold))
                 if blk and not batch:
                     blocked = True
             if batch:
-                dt = 0.0
+                dt, rc_dt = 0.0, 0.0
                 for r, o, c, last in batch:
-                    if r.recompute and self.recompute_mode != "off":
-                        dt += self.recompute_cost(r.input_len + r.out)
-                    else:
-                        dt += self.chunk_cost(o, c)
-                rc_dt = sum(self.recompute_cost(r.input_len + r.out) if self.recompute_mode != "off" else self.chunk_cost(o, c)
-                            for r, o, c, last in batch if r.recompute)
+                    cost = self.recompute_cost(r.rc_target) if (r.recompute and self.recompute_mode != "off") else self.chunk_cost(o, c)
+                    dt += cost
+                    if r.recompute:
+                        rc_dt += cost
+                        r.recompute_s += cost                     # what is actually charged (audit r1 M5)
                 mixed_run = self.mixed and running
                 if mixed_run:
                     dt += self.a1 * len(running) + self.a2 * sum(r.input_len + r.out for r in running)
                     self.stats["mixed_iters"] += 1
-                for r, o, c, last in batch:
+                for bi, (r, o, c, last) in enumerate(batch):
                     if r.entry_s is None:
                         r.entry_s = t
                     if r in waiting:
                         waiting.remove(r)
                     if r.state == "paused_p":
                         self.paused_p.remove(r)
-                        r.paused_s += t - r._pause_t0
+                        dwell = t - r._pause_t0
+                        r.paused_s += dwell
                         r.holds_slot = False
-                    r.prefilled = (o + c) if not r.recompute else r.input_len
+                        kind = "pause_parked" if dwell > 0 else ("pause_trivial" if bi == 0 else "pause_yield")   # audit r1 M2
+                        self.stats[kind] = self.stats.get(kind, 0) + 1
+                    r.prefilled = (o + c) if not (r.recompute and self.recompute_mode != "off") else r.input_len
                     r.n_chunks += 1
                     r.state = "prefilling"
                 if rc_dt:
@@ -351,8 +366,8 @@ class Engine:
                 for r, o, c, last in batch:
                     if last:
                         if r.recompute:
-                            r.recompute_s += self.recompute_cost(r.input_len + r.out) if self.recompute_mode != "off" else self.F(r.input_len + r.out)
                             r.recompute = False
+                            r.prefilled = r.input_len
                         if r.first_gpu_s is None:
                             r.first_gpu_s = t
                         r.tok_gpu.append(t)
@@ -389,6 +404,15 @@ class Engine:
                 running = keep
                 continue
             # nothing runnable this iteration
+            if pol is not None and self.paused_d and not running:
+                # paused decodes keep their slots: with nothing running they must resume, waiting or not (audit r1 M4)
+                for r in self.paused_d:
+                    r.state = "running"
+                    r.paused_s += t - r._pause_t0
+                    running.append(r)
+                self.paused_d = []
+                self.stats["forced_resume"] = self.stats.get("forced_resume", 0) + 1
+                continue
             if pol is not None and (self.paused_d or self.paused_p) and not waiting:
                 # only paused work left: resume everything (a policy may not starve paused requests forever)
                 for r in self.paused_d:

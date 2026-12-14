@@ -51,6 +51,13 @@ def split_of(k: int) -> str:
 
 
 def make_policy(spec: dict, tpot: float):
+    pol = _make_policy(spec, tpot)
+    pol.c0 = COEFFS["prefill"]["c0_s"]                 # audit r1 MINOR 2
+    pol.qkey = spec.get("order", "sjf" if spec["arm"] == "N1t" else "slack")
+    return pol
+
+
+def _make_policy(spec: dict, tpot: float):
     p = COEFFS["prefill"]
     arm = spec["arm"]
     mixed = spec.get("mixed", P.MIXED_DEFAULT.get(arm, False))
@@ -60,7 +67,7 @@ def make_policy(spec: dict, tpot: float):
         return P.SJF(p["b1_s_per_tok"], p["b2_s_per_tok2"], tpot, mixed)
     if arm == "N2":
         return P.EDF(p["b1_s_per_tok"], p["b2_s_per_tok2"], tpot, mixed)
-    if arm in ("N3", "N5"):
+    if arm in ("N3", "N5", "N1t"):
         return P.SlackSort(p["b1_s_per_tok"], p["b2_s_per_tok2"], tpot, mixed, spec.get("tau", math.inf))
     if arm == "Pb":
         return P.PausePrefill(p["b1_s_per_tok"], p["b2_s_per_tok2"], tpot, mixed, spec.get("tau", math.inf), spec["theta_p"])
@@ -107,7 +114,8 @@ def simulate(spec: dict, cond: dict, win: int, instances: int = 1, router_edge: 
            "ok_dec": sum(dec_ok), "class_ok_dec": {c: sum(o for o, q in zip(dec_ok, outs) if M.length_class(q["input_len"]) == c) for c in M.CLASS_NAMES},
            "class_n": cn, "attain": prim["all"], "attain_ttft": tt["all"],
            "attain_itl": M.attainment(outs, k, fl, tmin, tpot, "itl")["all"], "ttft": M.pctl([M.ttft(q) for q in outs]),
-           "disp": {key: sum(s.get(key, 0) for s in stats) for key in ("pause_p", "pause_p_for_decode", "pause_d", "evict", "recompute_iter_s", "stalled_by_recompute_s", "mixed_iters", "gated_iters")},
+           "disp": {key: sum(s.get(key, 0) for s in stats) for key in ("pause_p", "pause_p_for_decode", "pause_yield", "pause_parked", "pause_trivial", "pause_d", "evict",
+                                                         "forced_resume", "recompute_iter_s", "stalled_by_recompute_s", "mixed_iters", "gated_iters")},
            "paused_s": sum(q["paused_s"] for q in outs), "recompute_s": sum(q["recompute_s"] for q in outs),
            "pause_dwell": M.pctl([q["paused_s"] for q in outs if q["n_pause_p"] or q["n_pause_d"]])}
     return res

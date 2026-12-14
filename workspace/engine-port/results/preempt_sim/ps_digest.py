@@ -32,12 +32,20 @@ def covered():
 def plan():
     import ps_gate as G
     return {"conds": G.CONDS, "taus": [str(x) for x in G.TAUS], "theta_p": G.THETA_P, "theta_g": G.THETA_G, "theta_d": G.THETA_D, "disp": G.DISP, "mixed": G.MIXED,
-            "thresh": G.THRESH, "min_class_n": G.MIN_CLASS_N, "n_boot": G.N_BOOT, "boot_seed": G.BOOT_SEED, "degen": G.DEGEN}
+            "thresh": G.THRESH, "min_class_n": G.MIN_CLASS_N, "n_boot": G.N_BOOT, "boot_seed": G.BOOT_SEED, "degen": G.DEGEN,
+            "arm_rank": G.ARM_RANK, "nonpre": [json.dumps(x, sort_keys=True, default=str) for x in G.nonpre_specs()],
+            "pre": [json.dumps(x, sort_keys=True, default=str) for x in G.pre_specs_stage1()]}
+
+
+def raw_inputs():
+    """git-ignored raw files that set results: Job 3 idle.json of both boots (SLO floor, TPOT) -- audit r1 M6."""
+    import ps_load as LD
+    return {f"{LD.JOB3}/{b}/idle.json": LD.boot_dir(LD.JOB3, b) / "idle.json" for b in LD.JOB3_BOOTS}
 
 
 def make():
     import ps_load as LD
-    d = {"files": {str(p.relative_to(ENG)): sha(p) for p in covered()},
+    d = {"files": {str(p.relative_to(ENG)): sha(p) for p in covered()}, "raw": {k: sha(v) for k, v in raw_inputs().items()},
          "plan_sha": hashlib.sha256(json.dumps(plan(), sort_keys=True).encode()).hexdigest(), "trace_sha256": sha(LD.TRACE_PATH)}
     d["digest"] = hashlib.sha256(json.dumps(d, sort_keys=True).encode()).hexdigest()
     return d
@@ -50,7 +58,7 @@ def check(path):
         return 13
     want, got = json.loads(p.read_text()), make()
     bad = [k for k in sorted(set(want["files"]) | set(got["files"])) if want["files"].get(k) != got["files"].get(k)]
-    bad += [k for k in ("plan_sha", "trace_sha256") if want.get(k) != got[k]]
+    bad += [k for k in ("plan_sha", "trace_sha256", "raw") if want.get(k) != got[k]]
     for b in bad:
         print(f"DIFF {b}", file=sys.stderr)
     return 13 if bad else 0
