@@ -1,0 +1,15 @@
+{
+ "_label": "CPU 재분석·미감사·인용 불가 — preempt replay simulator config (values are parameters, not results)",
+ "slo": {
+  "_ttft": "T_i = max(t_min_s, k * floor(L_i)); floor = Job 3 idle.json per-length idle TTFT median, piecewise linear (user choice 2026-12-14)",
+  "k": [3, 5, 10],
+  "t_min_s": 0.5,
+  "_t_min_note": "PROPOSED value, to be fixed in the PREREG",
+  "fixed_abs_ttft_s": [2.0, 5.0, 10.0],
+  "_fixed_note": "PROPOSED fixed absolute TTFT SLO control column",
+  "tpot_mult": [3, 5],
+  "_tpot": "TPOT = mult x median idle decode step (Job 3 idle.json step_s)"
+ },
+ "policy_view": {"max_tokens_const": 2000, "_note": "user choice 2026-12-14: policies see this constant, never the trace output length"},
+ "classes": {"edges": [4096, 16384, 32768], "names": ["S", "M", "L", "XL"]}
+}

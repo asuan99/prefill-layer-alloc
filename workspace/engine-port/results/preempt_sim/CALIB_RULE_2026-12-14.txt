@@ -1,0 +1,48 @@
+CALIB_RULE — preempt replay simulator, FCFS calibration gate (written and committed BEFORE the Job 3 replay is run)
+CPU 재분석·미감사·인용 불가.  Date 2026-12-14.  Branch preempt-sim.
+
+1. Fit set vs gate set (plan A-1)
+   - Chosen: primary option. Service-time coefficients are fitted on preempt Job 2 (pdmux-preempt-7c22f77-20261203052452, boot PF_ladder) ONLY;
+     the gate is evaluated on preempt Job 3 (pdmux-preempt-e23051b-20261203084911) only.
+   - Reason: Job 2 covers the batch range Job 3 uses. Decode log lines: Job 2 #running 1-58 (ladder_r03/r04 p50 35/57, max 58), KV usage max 0.65;
+     Job 3 0.6/0.9 cells #running max 38-58, KV usage max 0.34-0.61. The decode fit uses 924 line pairs with b in [1, 58] (out_2026-12-14/coeffs_job2.json).
+   - Same server configuration in both Jobs (boot.json: cap 58, max_total_num_tokens 1,702,371, chunk 8192, max_prefill 16384, radix ON).
+   - Known difference, NOT corrected: Job 2 idle decode step 13.1-14.3 ms vs Job 3 13.6-14.8 ms (about 3-4 % slower in Job 3; power-cap/clock state differs
+     between Jobs). No rescaling with Job 3 numbers is applied.
+   - Coefficients (ps_fit.py, fitted [유도] from [측정]):
+       prefill: idle TTFT(L) = c0 + b1 L + b2 L^2, relative-error weighted LS on Job 2 idle.json (1k-127k, 14 points): c0 10.5 ms, b1 0.1098 ms/tok,
+                b2 2.65e-10 s/tok^2, max |rel resid| 1.0 %.  Chunk [o, o+c) costs F(o+c) - F(o).
+       decode : step = a0 + a1 b + a2 ctx: a0 12.79 ms, a1 0.321 ms/req, a2 1.14e-8 s/tok; median |rel resid| 0.65 %, p90 2.9 %.
+   - Substrate structure (ps_engine.py) follows the engine-porter read-only code trace of sglang_engine_dev (2026-12-14); prefix-cache hits are not modelled
+     (Job 2 measured cached share 0.3-3.1 % of input tokens).
+   - Fit-set check already run (Job 2 FCFS replay, out_2026-12-14/calib_job2.json; this is the fit set, so it is descriptive only):
+       cell p95 sim/obs 0.976-1.065, per-request rel |d| median 0.027-0.037, Spearman 0.992-1.000.
+   - The substrate and coefficients are frozen by the commit that contains this file. The Job 3 replay is run ONCE. If the gate fails, nothing is re-fitted
+     or restructured against Job 3: the components that disagree are diagnosed and reported, and policy comparison does not start.
+
+2. Noise level (measured, Job 3, same arrivals, boot b0 vs b1; out_2026-12-14/noise_b0_b1.json — this is NOT the gate target)
+     cell        n    |d| med  |d| p90  rel|d| med  Spearman  p95 ratio  class p95 ratio range
+     f0.6_s1   217    0.010    0.050     0.005      0.9999    0.998      0.998-1.001
+     f0.6_s2   296    0.014    0.175     0.009      0.9998    1.007      1.004-1.020
+     f0.9_s1   333    0.993    1.776     0.029      0.9990    0.972      0.972-0.975
+     f0.9_s2   422    0.210    1.218     0.019      0.9994    0.981      0.980-0.990
+   Largest boot-to-boot deviations: p95 2.8 %, per-request relative median 2.9 %, class p95 2.8 %, Spearman 0.999.
+
+3. Gate cells: Job 3 f0.6_s1, f0.6_s2, f0.9_s1, f0.9_s2. Observed = per-request mean of the two boots (first token and send instants averaged).
+   TTFT = first_s - send_s (pf_analyze.client_wait definition; no request is censored in these cells). Simulator input = boot b0's actual send instants
+   and lengths (b0/b1 send instants differ by ms).
+   The 1.2 cells and the Job 2 cells are reported, not judged.
+
+4. Criteria — ALL must hold in EACH of the 4 gate cells:
+   (i)   cell TTFT p95: |sim/obs - 1| <= 0.15          (about 5x the largest boot-to-boot deviation 2.8 %)
+   (ii)  per-request relative |sim - obs| / obs, median <= 0.15   (about 5x the largest boot-to-boot value 2.9 %); the absolute median is reported
+   (iii) per-request Spearman rank correlation sim vs obs >= 0.90   (boot-to-boot 0.999)
+   (iv)  per length class with n >= 30 in that cell: class TTFT p95 |sim/obs - 1| <= 0.20; classes with n < 30 are reported only
+         (classes S <4k, M 4k-16k, L 16k-32k, XL >=32k)
+   (v)   completed requests equal (sim vs obs) and the fraction of decode iterations at the cap 58 differs by <= 0.10
+         (obs = fraction of "Decode batch" log lines with #running-req 58, sampled every 40 decode iterations; sim = fraction of decode iterations)
+   Gate = PASS iff (i)-(v) hold in all 4 cells. Otherwise FAIL -> stop, report which criterion/cell/class fails.
+
+5. Also reported with the gate (not criteria): degeneracy of the decode-side SLO columns in the FCFS replay and in the measured data
+   (cumulative deadline token i <= first + i*TPOT, request ITL p95 <= TPOT; TPOT = 3x and 5x median idle decode step of Job 3 idle.json = 41.4 / 69.0 ms);
+   TTFT SLO attainment for k in {3, 5, 10} with floor = Job 3 idle.json piecewise-linear and T_min 0.5 s (T_min is a proposal, fixed later in the PREREG).
