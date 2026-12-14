@@ -54,6 +54,11 @@ rc 2, 끈 채로 이미 패치된 트리는 rc 5. GPU 게이트 2026-12-03(`resu
 G1–G3 충족(분리 모드 decode, 회수 요청 셀당 1개), G4(통합 경로) 판정 불가 — 통합 경로 불변은 CPU 시험 근거뿐.
 적용 범위 = 분리 모드 decode 서버, `=1` 결과는 패치 엔진임을 공시. CPU 검사:
 `tests/run_pd_retract_tests_with_stub.sh`(=1로 설치).
+(2026-12-14) Pb형 chunk 경계 선점 + N6 decode 보호 `src/multiplex/preempt_pb.py` + `src/patches/preempt_pb_scheduler.patch`는
+**`PDMUX_PREEMPT_ENGINE=1`일 때만** sync가 설치·적용한다(`env/dev_tree_edits.md` 42번). 미설정/`0` = ENGINE_DIGEST `8d8f6720…` 그대로,
+`=1` = `8a1443fc…`(라벨 `<manifest>.preempt_engine`). 패치 트리에서도 런타임 `PDMUX_PREEMPT_PB=1`/`PDMUX_PREEMPT_GATE=1` +
+`PDMUX_PREEMPT_CONFIG`가 없으면 동작 불변. GPU correctness gate 미실행 — 설계·위험·게이트 계획
+`results/preempt_engine/DESIGN_preempt_pb_engine_2026-12-14.html`. CPU 검사: `tests/test_preempt_pb.py`.
 
 ★**새 환경에서 재구성할 때(2026-09-17, 머신 이양 준비)**: `sync_engine_tree.sh`는
 5개 파일(`configs/__init__.py`·`layers/attention/triton_backend.py`·

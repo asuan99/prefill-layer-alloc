@@ -1,0 +1,50 @@
+{
+ "_label": "PARAMETERS, not results. Runtime config for PDMUX_PREEMPT_CONFIG (Pb / N6 engine). Values copied from the sealed replay simulator main cell (fits on preempt Job 2 / Job 3 records, CPU). The GPU comparison PREREG decides whether to keep or re-measure them; both arms of one comparison must load the same file.",
+ "_source": {
+  "service_model": "results/preempt_sim/out_2026-12-14/coeffs_job2.json prefill.{b1,b2,c0}",
+  "floor_points": "ps_run.floor_fn() = Job 3 idle.json per-length idle TTFT median, both boots pooled",
+  "tpot_s": "tpot_mult 5 x median idle decode step (ps_run.idle_step(), Job 3)",
+  "k, t_min_s": "main cell k=5, ps_config.json slo.t_min_s",
+  "theta_p_s, tau_s": "TUNED_main.json components.Pb (theta_p 4.0, tau 0.0)",
+  "theta_g_s": "TUNED_main.json N_star N6 (theta_g 0.1, tau 0.0)"
+ },
+ "service_model": {
+  "b1_s_per_tok": 0.00010977364660000498,
+  "b2_s_per_tok2": 2.648550236685485e-10,
+  "c0_s": 0.010524542766635584
+ },
+ "slo": {
+  "k": 5,
+  "t_min_s": 0.5,
+  "tpot_s": 0.06902750000000152,
+  "floor_points": [
+   [
+    1024,
+    0.125862812
+   ],
+   [
+    4096,
+    0.46168249
+   ],
+   [
+    16384,
+    1.880862572
+   ],
+   [
+    32768,
+    3.917420125
+   ],
+   [
+    65536,
+    8.3489024205
+   ],
+   [
+    126976,
+    17.918052476
+   ]
+  ]
+ },
+ "theta_p_s": 4.0,
+ "tau_s": 0.0,
+ "theta_g_s": 0.1
+}

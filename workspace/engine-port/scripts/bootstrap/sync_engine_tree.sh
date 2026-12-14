@@ -227,6 +227,39 @@ case "${pd_retract_fix}" in
     ;;
 esac
 
+# Pb-type chunk-boundary prefill preemption + N6 decode gate (2026-12-14; dev_tree_edits.md item 42; user decision
+# results/preempt_sim/DECISION_2026-12-14_engine_start.md item 2).  OPT-IN like the retraction fix above: applied ONLY
+# when PDMUX_PREEMPT_ENGINE=1, which installs multiplex/preempt_pb.py and applies preempt_pb_scheduler.patch.
+# Unset/0 = the pre-existing tree (ENGINE_DIGEST unchanged); a tree that already carries either piece while the
+# variable is off is REFUSED (rc 5).  Any other value exits 2.  The manifest keeps its 30 entries (engine_digest.py
+# fixes K = 30): scheduler.py (entry 10) moves ENGINE_DIGEST, and the sidecar label below hashes preempt_pb.py.
+# Runtime is a SECOND opt-in: on a patched tree nothing changes unless PDMUX_PREEMPT_PB / PDMUX_PREEMPT_GATE is set.
+# MUST run after every other scheduler.py patch (offsets only, no shared context).
+preempt_engine="${PDMUX_PREEMPT_ENGINE:-0}"
+preempt_patch="${track_root}/src/patches/preempt_pb_scheduler.patch"
+preempt_module="${runtime_python}/sglang/srt/multiplex/preempt_pb.py"
+case "${preempt_engine}" in
+  1)
+    install -D -m 0644 "${track_root}/src/multiplex/preempt_pb.py" "${preempt_module}"
+    if ! grep -q "maybe_create_preempt_controller" \
+      "${runtime_python}/sglang/srt/managers/scheduler.py"; then
+      patch --forward --batch -p1 -d "${runtime_python}" < "${preempt_patch}"
+    fi
+    ;;
+  0)
+    if [[ -e "${preempt_module}" ]] || grep -q "maybe_create_preempt_controller" \
+      "${runtime_python}/sglang/srt/managers/scheduler.py"; then
+      echo "ERROR: PDMUX_PREEMPT_ENGINE is off but ${runtime_python} already carries" \
+        "preempt_pb (module or scheduler hook); rebuild from a pristine tree or set it to 1" >&2
+      exit 5
+    fi
+    ;;
+  *)
+    echo "ERROR: PDMUX_PREEMPT_ENGINE must be 0, 1 or unset (got '${preempt_engine}')" >&2
+    exit 2
+    ;;
+esac
+
 mkdir -p "$(dirname "${manifest_path}")"
 # MANIFEST (2026-09-13: 17 -> 24 -> 25 entries; 2026-10-12: -> 27; 2026-10-20: -> 29 -> 30).  Two kinds of line:
 #   (a) installed from tracked source  -- multiplex/*, configs/{mamba2,zamba2},
@@ -325,6 +358,19 @@ if [[ "${pd_retract_fix}" == 1 ]]; then
   } > "${pd_retract_label}"
 else
   rm -f "${pd_retract_label}"
+fi
+
+# Label of the opt-in preemption engine (2026-12-14), same convention as the retraction-fix label: written ONLY when
+# PDMUX_PREEMPT_ENGINE=1, removed otherwise.  Covers preempt_pb.py, which no manifest entry hashes.
+preempt_label="${manifest_path}.preempt_engine"
+if [[ "${preempt_engine}" == 1 ]]; then
+  {
+    echo "preempt_engine=1"
+    echo "patch_sha256=$(sha256sum "${preempt_patch}" | cut -d' ' -f1)"
+    echo "preempt_pb_sha256=$(sha256sum "${preempt_module}" | cut -d' ' -f1)"
+  } > "${preempt_label}"
+else
+  rm -f "${preempt_label}"
 fi
 
 echo "Synced PD-mux runtime: ${runtime_python}"

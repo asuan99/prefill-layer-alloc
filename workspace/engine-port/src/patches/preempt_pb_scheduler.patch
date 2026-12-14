@@ -1,0 +1,125 @@
+Pb-type chunk-boundary prefill preemption + N6 decode gate: scheduler hooks (2026-12-14, engine-porter, CPU only).
+
+OPT-IN BUILD: applied by scripts/bootstrap/sync_engine_tree.sh ONLY when PDMUX_PREEMPT_ENGINE=1 (which also installs
+sglang/srt/multiplex/preempt_pb.py).  Unset/0 = the pre-existing tree, ENGINE_DIGEST 8d8f6720... unchanged.
+OPT-IN RUNTIME on a patched tree: PDMUX_PREEMPT_PB=1 (Pb) and/or PDMUX_PREEMPT_GATE=1 (N6); both = Pd.  With neither
+set, maybe_create_preempt_controller returns None and each hook below is a single `is None` test, so the admission
+code runs the pristine statements in the pristine order (the loop iterates self.waiting_queue itself; the cap
+expression subtracts 0).
+Not a performance or correctness claim: the GPU correctness gate (results/preempt_engine/DESIGN_*.html sec 6) has
+NOT been run.
+
+Hunks (scheduler.py only; Scheduler methods):
+  init_chunked_prefill         construct the controller (after mixed-chunk / dynamic-chunking flags exist)
+  _get_new_batch_prefill_raw   (1) before the early return: gate / park / forced hand-back of the parked request
+                               (2) after calc_priority: slack order over waiting + parked
+                               (3) before the loop: reserve the parked request's remaining KV need in the adder
+                               (4) admission loop: iterate that list; the parked request goes through
+                                   PrefillAdder.add_chunked_req (its seat, KV, Mamba slot and radix lock are kept)
+                               (5) cap: a parked request outside can_run_list holds one seat
+                               (6) after the loop: forced resume if nothing was admitted (no deadlock on own KV)
+  is_fully_idle                a parked request means not idle
+  abort_request                a parked request is aborted like an in-flight chunked one (to_finish)
+Lines inserted mid-file: every scheduler.py line citation after line 922 moves on a PATCHED tree only.
+Must apply after holb/chunk/admission/decode-probe hooks and after pd_decode_retract_hybrid_state.patch (no shared
+context; offsets only).  Idempotent: grep guard "maybe_create_preempt_controller".
+
+--- a/sglang/srt/managers/scheduler.py
++++ b/sglang/srt/managers/scheduler.py
+@@ -922,6 +922,12 @@
+                 )
+                 self.enable_dynamic_chunking = False
+ 
++        # PDMUX Pb/N6 preemption (opt-in build PDMUX_PREEMPT_ENGINE=1; runtime PDMUX_PREEMPT_PB / _GATE).
++        # None unless a runtime flag is set; every hook below is then a single `is None` test.
++        from sglang.srt.multiplex.preempt_pb import maybe_create_preempt_controller
++
++        self._pdmux_pb = maybe_create_preempt_controller(self)
++
+     def init_schedule_policy(self):
+         # Init schedule policy and new token estimation
+         self.policy = SchedulePolicy(
+@@ -2362,6 +2368,12 @@
+             # Reset batch_is_full to try preemption with a prefill adder.
+             self.running_batch.batch_is_full = False
+ 
++        # PDMUX preempt: N6 gate / Pb park at this chunk boundary; a parked request that nothing can
++        # overtake is handed back as self.chunked_req here (forced continuation).
++        _pdmux_pb = getattr(self, "_pdmux_pb", None)
++        if _pdmux_pb is not None and _pdmux_pb.before_admission(self):
++            return None
++
+         if (
+             self.running_batch.batch_is_full or len(self.waiting_queue) == 0
+         ) and self.chunked_req is None:
+@@ -2384,6 +2396,12 @@
+ 
+         # Get priority queue
+         self.policy.calc_priority(self.waiting_queue, self.running_batch)
++        # PDMUX preempt: slack order (tau give-up) over waiting + the parked request
++        _pdmux_cands = (
++            self.waiting_queue
++            if _pdmux_pb is None
++            else _pdmux_pb.admission_candidates(self)
++        )
+ 
+         if TEST_RETRACT and running_bs > TEST_RETRACT_NO_PREFILL_BS:
+             # If we are testing retraction and the running batch size exceeds
+@@ -2424,8 +2442,16 @@
+         if self.enable_lora:
+             running_loras = {req.lora_id for req in self.running_batch.reqs}
+ 
++        if _pdmux_pb is not None:
++            _pdmux_pb.reserve(adder)  # a parked request's remaining KV need
++
+         # Get requests from the waiting queue to a new prefill batch
+-        for req in self.waiting_queue:
++        for req in _pdmux_cands:
++            if _pdmux_pb is not None and req is _pdmux_pb.parked:
++                # parked request: continues through add_chunked_req, keeps its seat
++                if _pdmux_pb.admit_parked(adder, self):
++                    continue
++                break
+             if self.enable_lora and req.lora_id not in running_loras:
+                 if self.enable_lora_overlap_loading:
+                     # For overlapping loading of LoRA weights with computation, we will load each adapter one at a time,
+@@ -2443,7 +2469,9 @@
+                         continue
+ 
+             running_bs = len(self.running_batch.reqs)
+-            if len(adder.can_run_list) >= self.get_num_allocatable_reqs(running_bs):
++            if len(adder.can_run_list) >= self.get_num_allocatable_reqs(running_bs) - (
++                0 if _pdmux_pb is None else _pdmux_pb.held_slots(adder)
++            ):
+                 self.running_batch.batch_is_full = True
+             if self.disaggregation_mode == DisaggregationMode.PREFILL:
+                 # In prefill mode, prealloc queue and transfer queue can also take memory,
+@@ -2496,6 +2524,9 @@
+                     req.mamba_pool_idx = None
+                 break
+ 
++        if _pdmux_pb is not None:
++            _pdmux_pb.after_loop(adder, self)
++
+         # Update waiting queue
+         can_run_list: List[Req] = adder.can_run_list
+         if len(can_run_list) == 0:
+@@ -2953,6 +2984,7 @@
+         idle = (
+             self.running_batch.is_empty()
+             and self.chunked_req is None
++            and getattr(getattr(self, "_pdmux_pb", None), "parked", None) is None
+             and not self.dllm_manager.any_staging_reqs()
+             and (self.last_batch is None or self.last_batch.is_empty())
+             and (self.cur_batch is None or self.cur_batch.is_empty())
+@@ -3236,6 +3268,10 @@
+                 release_kv_cache(req, self.tree_cache, is_insert=False)
+             logger.debug(f"Abort queued request. {req.rid=}")
+ 
++        # PDMUX preempt: a parked partial prefill is aborted like an in-flight chunked one (method 3 below)
++        if getattr(self, "_pdmux_pb", None) is not None:
++            self._pdmux_pb.on_abort(recv_req)
++
+         # Delete the requests in the grammar queue
+         # Abort method 2: call `set_finish_with_abort`
+         # The request will still run one prefill forward pass.
