@@ -1,0 +1,147 @@
+{
+ "boots": [
+  {
+   "id": "B1_default",
+   "n_trials": 16,
+   "notes": [],
+   "status": "OK"
+  },
+  {
+   "id": "B2_patched_off",
+   "n_trials": 46,
+   "notes": [],
+   "off_ctrl": [
+    {
+     "ran": 6,
+     "round": 1
+    },
+    {
+     "ran": 6,
+     "round": 2
+    },
+    {
+     "ran": 6,
+     "round": 3
+    },
+    {
+     "ran": 6,
+     "round": 4
+    },
+    {
+     "ran": 6,
+     "round": 5
+    }
+   ],
+   "status": "OK"
+  },
+  {
+   "cost_A": [
+    {
+     "ran": 24,
+     "round": 1
+    },
+    {
+     "ran": 24,
+     "round": 2
+    },
+    {
+     "ran": 24,
+     "round": 3
+    },
+    {
+     "ran": 24,
+     "round": 4
+    },
+    {
+     "ran": 24,
+     "round": 5
+    },
+    {
+     "ran": 24,
+     "round": 6
+    },
+    {
+     "ran": 24,
+     "round": 7
+    },
+    {
+     "ran": 24,
+     "round": 8
+    },
+    {
+     "ran": 24,
+     "round": 9
+    },
+    {
+     "ran": 24,
+     "round": 10
+    }
+   ],
+   "id": "B3_pb_A",
+   "n_trials": 282,
+   "notes": [],
+   "status": "OK"
+  },
+  {
+   "id": "B4_pb_smallkv",
+   "n_trials": 8,
+   "notes": [],
+   "status": "OK"
+  },
+  {
+   "id": "B5_gate",
+   "n_trials": 7,
+   "notes": [],
+   "status": "OK"
+  },
+  {
+   "cost_B": [
+    {
+     "ran": 8,
+     "round": 1
+    },
+    {
+     "ran": 8,
+     "round": 2
+    },
+    {
+     "ran": 8,
+     "round": 3
+    },
+    {
+     "ran": 8,
+     "round": 4
+    },
+    {
+     "ran": 8,
+     "round": 5
+    },
+    {
+     "ran": 8,
+     "round": 6
+    },
+    {
+     "ran": 8,
+     "round": 7
+    },
+    {
+     "ran": 8,
+     "round": 8
+    },
+    {
+     "ran": 8,
+     "round": 9
+    },
+    {
+     "ran": 8,
+     "round": 10
+    }
+   ],
+   "id": "B6_pb_B",
+   "n_trials": 87,
+   "notes": [],
+   "status": "OK"
+  }
+ ],
+ "elapsed_min": 65.91463353633881
+}

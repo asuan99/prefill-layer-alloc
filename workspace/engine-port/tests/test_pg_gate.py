@@ -53,10 +53,10 @@ class Gen:
         t = self.t
         for seq, tok, dur in prefill:
             self.fwd += 1
+            t += dur                                   # the Prefill line is written AFTER its forward (end of the iteration)
             out.append(f"[{stamp(t)}] Prefill batch [{self.fwd}], #new-seq: {seq}, #new-token: {tok}, #cached-token: 0, #running-req: 0, #queue-req: 0, ")
-            t += dur
-        for _ in range(decode_n):
-            self.fwd += 1
+        for k in range(decode_n):
+            self.fwd += 0 if k == 0 else 1             # the first Decode line carries the forward_ct of the last Prefill line (observed)
             t += d_dec
             out.append(f"[{stamp(t)}] Decode batch [{self.fwd}], #running-req: {decode_running}, #token: 1, ")
         self.t = t + 5.0
@@ -136,6 +136,23 @@ def build(raw, mutate=None, resume_cost=0.03):
                 g.trial("B3_pb_A", f"cost_A-L16384-one-D0-r{rep}", cell, pf, ids, None, decode_n=30,
                         events=[{"ev": "park", "at": 0.92 + 0.0, "reason": "urgent", "input_len": 16384, "prefilled": 8192},
                                 {"ev": "resume", "at": 0.92 + 0.95, "kind": "parked", "forced": False, "position": 0, "dwell_s": 0.95, "dwell_iters": 1}])
+    for rep in range(1, 5):   # long controls give the fresh-chunk extrapolation: duration 0.92 + 0.004 j at offset j
+        pf = [(1, 8192, 0.92)] + [(1, 8192, 0.92 + 0.004 * j) for j in range(1, 8)]
+        g.trial("B3_pb_A", f"cost_A-L65536-ctrl-D0-r{rep}", {"phase": "cost_A", "L": 65536, "dwell": "ctrl", "D": 0, "rep": rep}, pf, ids, None, decode_n=30)
+    for rep in range(1, 7):   # D = 16 controls: a Decode row precedes the first Prefill line, so the fresh-chunk gap is observable (0.89 s)
+        text = f"[{stamp(g.t)}] Decode batch [{g.fwd}], #running-req: 16, #token: 1, \n"
+        g.t += 0.89
+        g.fwd += 1
+        for j, (seq, tok, dur) in enumerate([(1, 8192, 0.89), (1, 8192, 0.95)]):
+            text += f"[{stamp(g.t + 0.0)}] Prefill batch [{g.fwd + j}], #new-seq: {seq}, #new-token: {tok}, #running-req: 16, \n"
+            g.t += dur
+        g.fwd += 2
+        d = g.raw / "boots" / "B3_pb_A" / "trials"
+        tr = {"tid": f"cost_A-L16384-ctrl-D16-r{rep}", "boot": "B3_pb_A", "cell": {"phase": "cost_A", "L": 16384, "dwell": "ctrl", "D": 16, "rep": rep}, "valid_run": True, "problems": [],
+              "alive_after": True, "leak_hits": 0, "t0": g.t, "t1": g.t + 1, "t_reqs_done": g.t + 1, "reqs": [{"name": "L", "status": 200, "error": None, "ids": ids, "lp": None}], "events": [], "settle": {"ok": True}}
+        (d / f"{tr['tid']}.json").write_text(json.dumps(tr))
+        with gzip.open(d / f"{tr['tid']}.log.gz", "wt") as fh:
+            fh.write(text)
     return g
 
 
@@ -187,9 +204,9 @@ class TestParse(unittest.TestCase):
         rows = A.parse_lines(text)
         self.assertEqual(len(rows), 5)
         it = A.iter_durations(rows)
-        self.assertAlmostEqual(it[0]["d"], 0.9, 3)
-        self.assertAlmostEqual(it[1]["d"], 0.95 + 0.015, 3)   # last prefill iteration includes the first decode step
-        self.assertAlmostEqual(A.total_prefill_s(rows), 0.9 + 0.95 + 0.015, 3)
+        self.assertIsNone(it[0]["d"])                        # the first iteration of a window is not observable
+        self.assertAlmostEqual(it[1]["d"], 0.95, 3)
+        self.assertAlmostEqual(A.total_prefill_s(rows), 0.95, 3)
         self.assertEqual(A.pattern(rows), [(1, 8192), (1, 8192)])
 
     def test_gap_in_forward_ct_gives_none(self):
@@ -250,6 +267,13 @@ class TestLabels(unittest.TestCase):
         a = A.analyze(Path(d))
         self.assertNotEqual(a["G2"]["label"], "PASS")
 
+    def test_main_writes_json_with_mixed_keys(self):
+        d = tempfile.mkdtemp()
+        build(d)
+        out = Path(d) / "a.json"
+        self.assertEqual(A.main([d, "--out", str(out)]), 0)
+        self.assertIn("G0", json.loads(out.read_text()))
+
     def test_cost_recovers_injected_resume_cost(self):
         a = self.run_an(resume_cost=0.03)
         c = a["cost"]["pooled"]["resume_cost_parked"]
@@ -257,7 +281,7 @@ class TestLabels(unittest.TestCase):
         self.assertTrue(c["below_budget_0p2s"])
         a2 = self.run_an(resume_cost=0.30)
         self.assertFalse(a2["cost"]["pooled"]["resume_cost_parked"]["below_budget_0p2s"])
-        self.assertAlmostEqual(a2["cost"]["pooled"]["pause_cost"]["median_s"], 0.95 - 0.92, delta=0.004)
+        self.assertAlmostEqual(a2["cost"]["pooled"]["pause_cost"]["median_s"], 0.95 - 0.89, delta=0.004)
 
     def test_cost_discards_trial_with_wrong_events(self):
         d = tempfile.mkdtemp()

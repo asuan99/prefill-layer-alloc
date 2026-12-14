@@ -1,0 +1,21 @@
+Traceback (most recent call last):
+  File "/opt/pdmux/prefill-layer-alloc/workspace/engine-port/results/preempt_engine/pg_analyze.py", line 587, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/opt/pdmux/prefill-layer-alloc/workspace/engine-port/results/preempt_engine/pg_analyze.py", line 579, in main
+    txt = json.dumps(res, indent=1, sort_keys=True, default=str)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/vllm-python/python/lib/python3.12/json/__init__.py", line 238, in dumps
+    **kw).encode(obj)
+          ^^^^^^^^^^^
+  File "/opt/vllm-python/python/lib/python3.12/json/encoder.py", line 202, in encode
+    chunks = list(chunks)
+             ^^^^^^^^^^^^
+  File "/opt/vllm-python/python/lib/python3.12/json/encoder.py", line 432, in _iterencode
+    yield from _iterencode_dict(o, _current_indent_level)
+  File "/opt/vllm-python/python/lib/python3.12/json/encoder.py", line 406, in _iterencode_dict
+    yield from chunks
+  File "/opt/vllm-python/python/lib/python3.12/json/encoder.py", line 354, in _iterencode_dict
+    items = sorted(dct.items())
+            ^^^^^^^^^^^^^^^^^^^
+TypeError: '<' not supported between instances of 'str' and 'int'

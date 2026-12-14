@@ -4,9 +4,9 @@
   pg_analyze.py RAW [--out ANALYSIS.json]
 
 Labels are PASS / FAIL / INCONCLUSIVE(<why>) only; no performance claim.  Costs are descriptive [측정] of A100x1, Nano, this config, closed batch.
-Iteration time of a prefill iteration k = ms stamp of the next log line (Prefill or Decode batch, forward_ct consecutive) minus the ms stamp of the Prefill line k
-(the Prefill line is written at batch formation, a Decode line after its step); the LAST prefill iteration therefore includes the first decode step of the same
-request -- identically in control and trial, so the control difference is unaffected.
+Iteration time of prefill iteration k = ms stamp of Prefill line k minus the stamp of Prefill line k-1 (forward_ct consecutive).  The Prefill line is written AFTER its forward
+(observed in the raw logs: the first Decode line follows the last Prefill line by one decode step), so the first iteration of a window is not observable.  The fresh-chunk
+reference of the pause cost is therefore extrapolated from the controls (see cost_trials) -- ADDENDUM_2026-12-14 documents this post-run correction.
 """
 from __future__ import annotations
 
@@ -52,16 +52,18 @@ def prefill_lines(rows):
 
 
 def iter_durations(rows) -> list:
-    """For every Prefill line: (row, d) with d = next row t - this t when the next row is the next forward iteration, else None."""
+    """For every Prefill line k: duration of iteration k = stamp(line k) - stamp(line k-1) when line k-1 is the Prefill line of the previous forward (fwd - 1), else None.
+    The Prefill line is written AFTER its forward (observed: the first Decode line follows the last Prefill line by one decode step, ~14 ms), so the first iteration of a window has
+    no observable duration (d[0] = None) and the duration of iteration k is the gap BEFORE line k.  (The first draft of this function read the gap AFTER line k -- corrected, see ADDENDUM.)"""
     out = []
     for i, r in enumerate(rows):
         if r["kind"] != "prefill":
             continue
-        nx = rows[i + 1] if i + 1 < len(rows) else None
+        pv = rows[i - 1] if i > 0 else None
         d = None
-        if nx is not None and r["fwd"] is not None and nx["fwd"] == r["fwd"] + 1:
-            d = nx["t"] - r["t"]
-        out.append({"row": i, "t": r["t"], "seq": r["new_seq"], "tok": r["new_token"], "d": d, "next_kind": nx["kind"] if nx else None})
+        if pv is not None and pv["kind"] == "prefill" and r["fwd"] is not None and pv["fwd"] == r["fwd"] - 1:
+            d = r["t"] - pv["t"]
+        out.append({"row": i, "t": r["t"], "seq": r["new_seq"], "tok": r["new_token"], "d": d})
     return out
 
 
@@ -81,15 +83,11 @@ def dec_step_median(rows, n=S.DECODE_STEPS_FOR_DELTA):
 
 
 def total_prefill_s(rows):
-    """First Prefill line -> first Decode line after the last Prefill line (consecutive forward_ct)."""
-    P = prefill_lines(rows)
-    if not P:
+    """Stamp of the last Prefill line - stamp of the first Prefill line (= sum of iterations 1..n-1), None when an iteration has no consecutive predecessor."""
+    it = iter_durations(rows)
+    if len(it) < 2 or any(x["d"] is None for x in it[1:]):
         return None
-    i, r = P[-1]
-    nx = rows[i + 1] if i + 1 < len(rows) else None
-    if nx is None or nx["kind"] != "decode" or nx["fwd"] != r["fwd"] + 1:
-        return None
-    return nx["t"] - P[0][1]["t"]
+    return it[-1]["t"] - it[0]["t"]
 
 
 # ------------------------------------------------------------------ stats ------------------------------------------------------------
@@ -225,7 +223,7 @@ def g0_g1(boots) -> dict:
 
 
 # ------------------------------------------------------------------ G2 / G3 / G4 / K1 / abort / G5a / G6 ------------------------------
-def g2_g3(boots) -> dict:
+def g2_g3(boots, allow_forced=False) -> dict:
     out = {}
     B3 = boots.get("B3_pb_A", {}).get("trials", [])
     for key, ph, running in (("G2", "g2", 1), ("G3", "g3", 1 + S.G3_DECODERS)):
@@ -242,7 +240,7 @@ def g2_g3(boots) -> dict:
             if t["cell"]["kind"] != "test" or not run_ok(t) or pattern(t["rows"]) != pat_test or not dec_ok(t):
                 continue
             pk, rs = evs(t, "park"), evs(t, "resume")
-            if len(pk) == 1 and pk[0].get("reason") == "urgent" and len(rs) == 1 and rs[0].get("kind") == "parked" and not rs[0].get("forced"):
+            if len(pk) == 1 and pk[0].get("reason") == "urgent" and len(rs) == 1 and rs[0].get("kind") == "parked" and (allow_forced or not rs[0].get("forced")):
                 tests.append(t)
         row = {"refs_valid": len(refs), "tests_valid": len(tests), "tests_total": sum(1 for t in T if t["cell"]["kind"] == "test"),
                "discarded": [t["tid"] for t in T if t["cell"]["kind"] in ("ref", "test") and t not in refs and t not in tests]}
@@ -399,6 +397,9 @@ def cost_trials(boots, cfg) -> dict:
             if pattern(rows) != expected_pattern(L, dw):
                 r["why"].append("composition differs from the registered pattern")
             r["d"] = [x["d"] for x in it]
+            i0 = it[0]["row"] if it else None
+            # D > 0 only: the row before the first Prefill line is a Decode line, so the first iteration (a fresh chunk at offset 0) IS observable as the gap since that decode step ended
+            r["dur0_prev"] = (rows[i0]["t"] - rows[i0 - 1]["t"]) if (i0 is not None and i0 > 0 and rows[i0 - 1]["kind"] == "decode") else None
             r["T"] = total_prefill_s(rows)
             r["dec_step"] = dec_step_median(rows)
             if dw != "ctrl":
@@ -432,35 +433,62 @@ def cost_trials(boots, cfg) -> dict:
     def cmed(key, j=None):
         out = {}
         for k, rs in ctrl.items():
-            xs = [(x["d"][j] if j is not None else x[key]) for x in rs]
+            xs = [(x["d"][j] if (j is not None and len(x["d"]) > j) else (x[key] if j is None else None)) for x in rs]
             xs = [x for x in xs if x is not None]
             out[k] = statistics.median(xs) if xs else None
         return out
-    c0, c1, cT, cDec = cmed(None, 0), cmed(None, 1), cmed("T"), cmed("dec_step")
+    c1, cT, cDec = cmed(None, 1), cmed("T"), cmed("dec_step")
+    # fresh-chunk reference for the pause cost: iteration time of a NON-last 8192 chunk at offset j*8192 (j >= 1) from the controls of the same boot and D (all L pooled),
+    # least squares dur = a + b j; a = the extrapolated duration of a fresh chunk at offset 0 (chunk 1 itself is not observable in the log).
+    c0hat = {}
+    groups = {}
+    for (bid, L, D), rs in ctrl.items():
+        for x in rs:
+            n = len(x["d"])
+            for j in range(1, n - 1):
+                if x["d"][j] is not None:
+                    groups.setdefault((bid, D), []).append((j, x["d"][j]))
+    for g, pts in groups.items():
+        if len({j for j, _ in pts}) >= 3:
+            mx, my = statistics.fmean(j for j, _ in pts), statistics.fmean(y for _, y in pts)
+            sxx = sum((j - mx) ** 2 for j, _ in pts)
+            bb = sum((j - mx) * (y - my) for j, y in pts) / sxx
+            c0hat[g] = {"a": my - bb * mx, "b_per_chunk": bb, "n_points": len(pts)}
+    # fresh 8192-token chunk reference (what the S iteration of a park trial is): first-iteration gap of the D=16 controls of the same boot, all L pooled.  Used for D=0 as well
+    # (the decode rows are not part of a prefill iteration); the D=0 vs D=16 equality of the chunk-2 control is reported as a check.
+    c0ref = {}
+    for (bid, L, D), rs in ctrl.items():
+        if D == 16:
+            xs = [x["dur0_prev"] for x in rs if x.get("dur0_prev") is not None]
+            c0ref.setdefault(bid, []).extend(xs)
+    c0ref = {b: {"median": statistics.median(v), "n": len(v), "q25": quant(v, 0.25), "q75": quant(v, 0.75)} for b, v in c0ref.items() if len(v) >= 5}
     for r in recs:
         if r["dwell"] == "ctrl" or not r["valid"]:
             continue
         key = (r["boot"], r["L"], r["D"])
-        if key not in c0:
+        if key not in c1 or c1[key] is None:
             r["valid"] = False
             r["why"].append("no valid control in the same boot / cell")
             continue
         d = r["d"]
         r["cost"] = {}
         if r["dwell"] in ("one", "long"):
-            r["cost"]["pause"] = (d[r["i_park"]] - c0[key]) if d[r["i_park"]] is not None and c0[key] is not None else None
-            r["cost"]["resume"] = (d[r["i_res"]] - c1[key]) if d[r["i_res"]] is not None and c1[key] is not None else None
-            s_work = sum(x for x in d[r["i_park"]:r["i_res"]] if x is not None) if all(x is not None for x in d[r["i_park"]:r["i_res"]]) else None
+            h = c0ref.get(r["boot"])
+            r["cost"]["pause"] = (d[r["i_park"]] - h["median"]) if d[r["i_park"]] is not None and h else None
+            r["cost"]["pause_vs_ctrl_chunk2"] = (d[r["i_park"]] - c1[key]) if d[r["i_park"]] is not None else None
+            r["cost"]["resume"] = (d[r["i_res"]] - c1[key]) if d[r["i_res"]] is not None else None
+            s_work = sum(d[r["i_park"]:r["i_res"]]) if all(x is not None for x in d[r["i_park"]:r["i_res"]]) else None
             r["cost"]["net_overhead_excl_S"] = (r["T"] - cT[key] - s_work) if None not in (r["T"], cT.get(key), s_work) else None
             fit = fit_f(cfg, 16384) - fit_f(cfg, 8192)
             r["resume_vs_fit"] = (d[r["i_res"]] - fit) if d[r["i_res"]] is not None else None
         else:
-            r["cost"]["yield"] = (d[r["i_res"]] - c1[key]) if d[r["i_res"]] is not None and c1[key] is not None else None
+            r["cost"]["yield"] = (d[r["i_res"]] - c1[key]) if d[r["i_res"]] is not None else None
             fitS = fit_f(cfg, S.S_YIELD_LEN)
             r["cost"]["net_delta_total"] = (r["T"] - cT[key]) if None not in (r["T"], cT.get(key)) else None
             r["cost"]["net_overhead_excl_S_fit"] = (r["cost"]["net_delta_total"] - fitS) if r["cost"]["net_delta_total"] is not None else None
         r["cost"]["dec_step_delta"] = (r["dec_step"] - cDec[key]) if None not in (r["dec_step"], cDec.get(key)) else None
-    return {"recs": recs, "ctrl_medians": {f"{k[0]}|L{k[1]}|D{k[2]}": {"chunk1": c0[k], "chunk2": c1[k], "T": cT[k], "dec_step": cDec[k], "n": len(ctrl[k])} for k in ctrl}}
+    return {"recs": recs, "c0hat": {f"{k[0]}|D{k[1]}": v for k, v in c0hat.items()}, "c0ref": c0ref,
+            "ctrl_medians": {f"{k[0]}|L{k[1]}|D{k[2]}": {"chunk2": c1[k], "T": cT[k], "dec_step": cDec[k], "n": len(ctrl[k])} for k in ctrl}}
 
 
 def cost_summary(ct, cfg, boots) -> dict:
@@ -475,7 +503,7 @@ def cost_summary(ct, cfg, boots) -> dict:
             cells.setdefault((r["boot"], r["L"], r["dwell"], r["D"]), []).append(r)
     for k, rs in sorted(cells.items()):
         row = {"n": len(rs)}
-        for m in ("pause", "resume", "yield", "net_overhead_excl_S", "net_delta_total", "net_overhead_excl_S_fit", "dec_step_delta"):
+        for m in ("pause", "pause_vs_ctrl_chunk2", "resume", "yield", "net_overhead_excl_S", "net_delta_total", "net_overhead_excl_S_fit", "dec_step_delta"):
             row[m] = summ([x["cost"].get(m) for x in rs])
         row["resume_vs_fit"] = summ([x.get("resume_vs_fit") for x in rs])
         row["dwell_s"] = summ([x.get("dwell_s") for x in rs])
@@ -488,8 +516,8 @@ def cost_summary(ct, cfg, boots) -> dict:
         bid, L, D = key.split("|")
         if bid in ("B3_pb_A", "B6_pb_B"):
             off = cm.get(f"B2_patched_off|{L}|{D}")
-            if off and v["chunk1"] is not None and off["chunk1"] is not None:
-                out["controller_overhead_on_ctrl"][key] = {"chunk1_on_minus_off_s": v["chunk1"] - off["chunk1"], "chunk2_on_minus_off_s": (v["chunk2"] - off["chunk2"]) if v["chunk2"] is not None and off["chunk2"] is not None else None}
+            if off and v["chunk2"] is not None and off["chunk2"] is not None:
+                out["controller_overhead_on_ctrl"][key] = {"chunk2_on_minus_off_s": v["chunk2"] - off["chunk2"]}
     # boot-to-boot spread at L=32768 (cells run in both Pb boots)
     for dw in ("yield", "one", "long"):
         for D in S.COST_D:
@@ -556,6 +584,9 @@ def analyze(raw: Path) -> dict:
                                                   "n_trials": len(v["trials"]), "log_leak_hits": v["log_leak_hits"]} for k, v in boots.items()}}
     a.update(g0_g1(boots))
     a.update(g2_g3(boots))
+    # POST-HOC (not registered): the registered rule demanded forced=false on the resume; the engine resumes a parked request with forced=true whenever nothing can go ahead of it
+    # (waiting queue empty after S).  Same rule with the forced flag ignored; reported separately, never replaces the registered label.
+    a["posthoc_forced_allowed"] = g2_g3(boots, allow_forced=True)
     a["G4"] = g4(boots)
     a["K1"] = k1(boots)
     a["ABORT"] = abort_gate(boots)
@@ -564,6 +595,8 @@ def analyze(raw: Path) -> dict:
     ct = cost_trials(boots, cfg)
     a["cost"] = cost_summary(ct, cfg, boots)
     a["cost"]["ctrl_medians"] = ct["ctrl_medians"]
+    a["cost"]["c0ref_fresh_chunk_first_iteration_gap_D16_controls"] = ct["c0ref"]
+    a["cost"]["c0hat_linear_extrapolation_DIAGNOSTIC_NOT_USED"] = ct["c0hat"]
     a["cost"]["n_trials"] = len(ct["recs"])
     a["cost"]["n_valid"] = sum(1 for r in ct["recs"] if r["valid"])
     a["labels"] = {k: (a[k]["label"] if isinstance(a[k], dict) and "label" in a[k] else None) for k in ("G0", "G1", "G2", "G3", "G4", "K1", "ABORT", "G5a", "G6")}
@@ -576,7 +609,7 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default="")
     a = ap.parse_args(argv)
     res = analyze(Path(a.raw))
-    txt = json.dumps(res, indent=1, sort_keys=True, default=str)
+    txt = json.dumps(res, indent=1, default=str)   # no sort_keys: G0 / G1 rows mix int (length) and str keys (post-run fix 2026-12-14, serialization only)
     if a.out:
         Path(a.out).write_text(txt + "\n")
     print(json.dumps(res["labels"], indent=1))

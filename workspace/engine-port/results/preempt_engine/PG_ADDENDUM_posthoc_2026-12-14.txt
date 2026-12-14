@@ -1,0 +1,23 @@
+PG ADDENDUM -- corrections made AFTER the run to the analyzer / registered rules (2026-12-14).  The Job ran the sealed bytes (commit 02c0b51d, PG_HARNESS_SHA256); nothing below changes
+what was run or measured, only how the raw logs are read.  Every item says what was seen BEFORE the correction.
+
+A1  JSON output crash.  The in-Job pg_analyze.py died in json.dumps(sort_keys=True) (G0 / G1 rows mix int length keys and str keys); ANALYSIS.json was not written by the Job.  Fix: no sort_keys.
+    Labels were unaffected (computed before the dump).  Test added (test_main_writes_json_with_mixed_keys).
+A2  Registered rule error, G2 / G3 (changes a registered label!).  Rule section 4 required the resume event to have forced=false.  In the closed-batch scenario the waiting queue is empty after S,
+    so the engine resumes the parked request through the forced path (forced=true, kind=parked, dwell ~0.89 s = one S iteration).  Registered label as the analyzer computes it with the rule as written:
+    G2 and G3 = INCONCLUSIVE(NOT_REALIZED) (3 of 3 TEST trials discarded for forced=true).  The same rule with the forced flag ignored (post_hoc, written after seeing the events) = PASS for both
+    (see GATE_RESULT).  The registered label is NOT replaced; both are reported.  The unforced path (parked request admitted inside the admission loop behind another waiting request) was never
+    exercised in this Job (all 160 parked resumes of the cost cells were forced=true) -> open issue, follow-up arm proposed.
+A3  Log-semantics error in the cost definitions (rule section 5).  The rule read iteration k as stamp(next line) - stamp(Prefill line k), assuming the Prefill line is written at batch formation.
+    The raw logs show the Prefill line is written AFTER the forward (the first Decode line follows the last Prefill line by one decode step, ~14 ms; the gap between consecutive Prefill lines is the
+    ~0.97 s chunk time).  Correct: duration of iteration k = stamp(line k) - stamp(line k-1).  I first ran the shifted (wrong) estimator on the real data and saw values near 0 before noticing
+    (the Decode line 14 ms after a Prefill line is what exposed it, not the numbers).  Consequences: (i) resume / yield costs keep their registered comparators (control chunk 2 at the same
+    offset; yield: same token count) and are now computed on the correct iteration; (ii) the registered comparator of the PAUSE cost (control chunk 1) is not observable in the log.  A linear
+    extrapolation of the continuation chunks to offset 0 was tried and is INVALID (the controls' chunk 2 is 79 ms slower than a fresh chunk, but each further chunk only +29 ms: the first
+    continuation chunk pays a prefix-attention step); it is kept in ANALYSIS.json as a diagnostic and not used.  Substitute (used): in the D = 16 controls the row before the first Prefill line is a
+    Decode line, so the first iteration is observable as the gap since that decode step (median 0.891-0.894 s per boot); it is the fresh-chunk reference for the S iteration (D = 0 uses it too;
+    check: control chunk-2 medians of D = 0 and D = 16 differ by 1-3 ms).  (iii) "net overhead excluding S" and the decode step delta are unchanged in definition; T is now
+    stamp(last Prefill line) - stamp(first Prefill line).
+A4  Gate G6 reading: Prefill lines are iteration ends; the check "no Prefill line strictly inside a gate-on interval" stays valid because the on / off events are emitted at iteration starts and
+    iterations are sequential (a prefill iteration started inside an interval ends before the off event).
+Analyzer bytes after correction: see git (commit following 02c0b51d).  Tests: tests/test_pg_gate.py 22 OK.

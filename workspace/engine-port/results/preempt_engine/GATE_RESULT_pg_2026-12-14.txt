@@ -1,0 +1,84 @@
+GATE RESULT -- Pb-engine GPU correctness gate (G0-G6, K1, abort) + registered pause/resume cost.  2026-12-14.  NOT a performance or benefit claim.
+Job pdmux-preempt-engine-02c0b51-20261214082523 (job-xuoobfp5dehs), commit 02c0b51d4e1893bcd819c5bbd6516b4e67c45f91, resourcespec-a100x1, image ghcr.io/asuan99/sglang-py312-runtime@sha256:4414b5f9...,
+exit_code 0, DONE + SHA256SUMS verified (fetch.sh; raw SHA256SUMS inside pg_runs/<job>/raw also verified), container 1.11 h (estimate was 125-135 min: the run was ~2x faster than proposed; no cost round was skipped).
+Rules: PG_RULES_2026-12-14.txt (registered before the submission).  Post-run corrections: PG_ADDENDUM_posthoc_2026-12-14.txt (read it: it changes the G2 / G3 reading and the cost definitions).
+Engine trees (preflight, before any boot): patched 8a1443fc0fd70f5f201fc9f92f5d1175b7582b5ca70918fc956fdb0c11993e06 match=True; default 8d8f67201199bd181f64aae043b6a8ec5c6772799dbf964081584684e9e9c858 match=True
+(rebuilt from the preserved pristine copy without the flag; preempt_pb.py absent there).  Each boot's sglang import path was checked (B1 = tree_default, others = in-place patched tree).
+Substrate: one host (job-xuoobfp5dehs-rctjc), GPU GPU-df8f4768-cd27-dd9f-4a52-e1d6b6db4f0b A100-SXM4-80GB, driver 580.178.04, clocks not pinnable.  SW power cap (0x4) active at 172 of 446 trial starts,
+sm clock 1410 / 1395 / 1380 / 1365 MHz at trial starts (268 / 142 / 24 / 8); every cost is a same-boot difference with cells interleaved per round, so a drift enters the IQR, not a bias (not separately verified).
+Boots: B1 default | B2 patched/OFF | B3 Pb A | B4 Pb + --max-total-tokens 36864 (log: max_total_num_tokens=36864) | B5 gate (THETA_G 2.0) | B6 Pb B.  Boot log leak/exception strings: 0 in all 6 boots.
+
+LABELS (registered rules, analyzer as corrected only for A1/A3; A2 reported both ways)
+  G0     PASS
+  G1     PASS
+  G2     INCONCLUSIVE(NOT_REALIZED: < 2 trials with the registered park/resume composition)
+  G3     INCONCLUSIVE(NOT_REALIZED: < 2 trials with the registered park/resume composition)
+  G4     PASS
+  K1     PASS
+  ABORT  PASS
+  G5a    PASS
+  G6     PASS
+  post-hoc (forced flag ignored, NOT registered): G2 PASS, G3 PASS
+
+DETAILS
+  G0  4 lengths x 3 passes: default passes bit-equal among themselves (64 output positions: ids + logprobs) at every length; patched/OFF bit-equal to default at every length; all trials had the registered composition.
+  G1  Pb ON, no competitor: bit-equal to default at 4 lengths, 0 park events.
+  G2  registered: 3 of 3 TEST trials discarded (resume forced=true).  Post-hoc: 3 valid TEST, L bit-equal to the 3-repeat reference (REF stable, 64 positions), S bit-equal to S alone, dwell 0.888-0.889 s, leak 0.
+  G3  same, 4 decoders (running-req = 5 on all 60 checked decode steps): 3 valid TEST, L bit-equal, dwell 0.887-0.889 s.  (Mamba slots of the 4 decoders held while L parked; state of L unchanged.)
+  G4  yield: 3/3 valid (pattern L1 | S2048+L6144 (2 seqs) | 8192 | 8192 | 2048; 1 park, resume kind=yield position 1).  Descriptive: token ids identical to the G2 reference; logprobs differ at all 64 positions,
+      max |diff| 0.081 (different batch composition -> expected by the mismatch rule, not a pass criterion).
+  K1  3/3 trials: 1 park, refuse(max_parked) present, c.max_parked <= 1, all requests completed.
+  ABORT  2/2: abort_parked event once, L finish=abort, S completed, server settled, 0 leak strings, server alive.  /get_server_info saved, not judged.
+  G5a  pool 36864 tokens: 3/3 tests: 3 parks and 3 forced trivial resumes each (S blocked by L's reserved remainder at each boundary), all requests done in 5.7 s, 0 leak, no OOM; L bit-equal to its reference (descriptive).
+  G6  3 trials: 3 gate-on intervals each, 0 Prefill lines inside, gated_iters max 170, all requests ok.
+  Memory accounting: strict idle check on (default); no server death, 0 leak strings in 6 boot logs and 0 in every trial slice.  Not verified: pool counters returning to a baseline (flush resets pools; metrics stored, not judged).
+
+COST [측정]  scope: A100x1, Nano-9B-v2-Base, this config, closed batch (NOT the Mooncake load).  350 cost trials, 350 valid, 0 discarded (composition + event alignment checks).  ms; median [IQR].
+  Definitions (corrected, see ADDENDUM A3): iteration k = stamp(Prefill line k) - stamp(Prefill line k-1).  resume = resume iteration - control chunk 2 (same offset 8192, same size);
+  pause = S iteration - fresh-chunk reference (D=16 controls' first-iteration gap, 891-894 ms per boot); yield = yield iteration - control chunk 2 (same 8192 tokens).
+  POOLED (resume, parked cells one + long, all L, D, both Pb boots, n=160):  median 0.00 ms, 95% bootstrap CI [-0.25, 0.00] ms, mean 0.17 ms  -> far below the 0.2 s budget (CI upper bound is 800x smaller).
+    worst cell median 1.5 ms (B3_pb_A/65536/long/0).  Timestamps are 1 ms quantized.
+  pause (n=160): median 1.0 ms, CI [1.0, 2.0] ms.   yield (n=80): median -8.0 ms, CI [-8.5, -6.0] ms (the yield iteration was not slower than a normal 8192-token chunk).
+  net overhead of a yield on the whole L prefill, excluding the fitted S work (net_overhead_excl_S_fit): 28-40 ms per cell (one extra small L chunk iteration + the 2-seq batch; depends on the Job-2 fit for S's work).
+  decode side effect (step-time delta of the first 20 decode steps after the prefill): median 0.0 ms in every cell (max cell median 0.5 ms).
+  fit resume = a + b L/32768 + c dwell_s + d D/16 + e bootB: b +0.24 ms [-0.43,+0.88], c +0.15 ms/s [-0.10,+0.38], d -0.79 ms [-1.48,-0.09], e +0.65 ms [-0.12,+1.42]; no structure larger than 1 ms
+    (d is statistically detectable but < 1 ms).  The simulator's constant-cost assumption is not contradicted; the measured constant is ~0 ms, not 0.2 s.
+  boot-to-boot (A vs B, L=32768, 6 cells): difference of cell medians [1.0, 1.0, 1.5, 1.5, 2.5, 2.5] ms.   Controller on non-park iterations (Pb boots minus flag-OFF boot, control chunk 2): [-1.0, 1.0, 1.0, 2.0, 2.0, 2.5, 3.0, 3.0] ms (not separable from the boot spread).
+  host time of the hooks (cumulative host_s per iteration from event snapshots): ~1 us (idle-dominated average; the park iteration itself is inside the 1 ms pause median).
+
+  per cell (boot|L|dwell|D, n, ms median [q25,q75]; dwell column = held time in ms, KV = reserved token-seconds / 1000, Mamba slot-seconds = dwell_s x 1):
+  cell                        n pause              resume             yield              dwell_ms       KV_ktok_s
+  B3_pb_A|16384|long|0       10    0.0 [  0.0,  1.0]    0.0 [  0.0,  0.0]    -               3897           32.2
+  B3_pb_A|16384|long|16      10    1.5 [  1.0,  2.8]    0.0 [ -0.5,  0.5]    -               3898           32.2
+  B3_pb_A|16384|one|0        10    0.0 [  0.0,  1.8]    1.0 [ -0.0,  1.7]    -               893            7.4
+  B3_pb_A|16384|one|16       10    0.5 [  0.0,  3.5]   -0.5 [ -1.3,  1.5]    -               893            7.4
+  B3_pb_A|16384|yield|0      10    -                  -                -10.0 [-10.0, -9.0] 0              -
+  B3_pb_A|16384|yield|16     10    -                  -                -10.0 [-10.5, -8.8] 0              -
+  B3_pb_A|32768|long|0       10    0.5 [  0.0,  1.0]   -1.0 [ -1.7,  0.0]    -               3894           96.0
+  B3_pb_A|32768|long|16      10    1.5 [  0.3,  2.8]   -1.5 [ -3.7, -1.0]    -               3900           96.1
+  B3_pb_A|32768|one|0        10    0.0 [ -1.0,  0.8]   -1.0 [ -2.0, -0.2]    -               892            22.0
+  B3_pb_A|32768|one|16       10    1.0 [ -1.0,  3.5]   -1.5 [ -3.0,  0.7]    -               893            22.0
+  B3_pb_A|32768|yield|0      10    -                  -                 -7.0 [ -8.7, -6.2] 0              -
+  B3_pb_A|32768|yield|16     10    -                  -                 -8.0 [-10.0, -6.0] 0              -
+  B3_pb_A|65536|long|0       10    1.0 [ -0.7,  1.8]    1.5 [  1.0,  3.0]    -               3895           223.6
+  B3_pb_A|65536|long|16      10    2.0 [  1.0,  3.0]   -0.5 [ -1.7,  1.5]    -               3901           223.9
+  B3_pb_A|65536|one|0        10    0.0 [ -0.7,  1.8]    1.5 [ -0.0,  2.0]    -               892            51.2
+  B3_pb_A|65536|one|16       10    2.0 [  1.0,  2.0]   -1.0 [ -3.5,  0.5]    -               893            51.3
+  B3_pb_A|65536|yield|0      10    -                  -                 -6.0 [ -6.0, -4.2] 0              -
+  B3_pb_A|65536|yield|16     10    -                  -                 -8.5 [ -9.8, -6.0] 0              -
+  B6_pb_B|32768|long|0       10    3.0 [  2.0,  3.0]    0.5 [ -0.7,  1.7]    -               3891           95.9
+  B6_pb_B|32768|long|16      10    5.5 [  2.5,  6.0]    1.0 [ -0.7,  4.0]    -               3903           96.2
+  B6_pb_B|32768|one|0        10    2.0 [  1.2,  3.7]    0.0 [ -1.0,  1.0]    -               891            22.0
+  B6_pb_B|32768|one|16       10    3.0 [  2.0,  4.5]    0.0 [ -1.8,  1.5]    -               892            22.0
+  B6_pb_B|32768|yield|0      10    -                  -                 -6.0 [ -7.7, -5.0] 0              -
+  B6_pb_B|32768|yield|16     10    -                  -                 -5.5 [ -7.7, -4.2] 0              -
+
+CAVEATS
+  - Cost numbers are descriptive differences of ms-stamped log lines (1 ms quantization); the fresh-chunk reference of the pause cost is a D=16-control proxy (assumes the first-iteration gap equals the fresh chunk time;
+    the decode step in progress when L arrives can add up to one decode-step latency, ~14 ms; the pause median of +1 ms is inside that).
+  - Only the forced resume path of a parked request was exercised (all 160 parked resumes forced=true).  The unforced path (parked request admitted inside the admission loop behind another waiting request) is untested
+    on GPU: no bit-equality, no cost.  KV-reservation path D4/D2 exercised by G5a only in its forced-trivial form.
+  - One host / GPU, SW power cap active intermittently; closed batch, 10 reps per cell (5 for OFF controls); not the Mooncake mix; yield S was 2048 tokens only.
+  - G2/G3 registered labels are INCONCLUSIVE (rule error A2); PASS exists only under the post-hoc reading.
+Files: pg_runs/<job>/{ANALYSIS.json, ANALYSIS_LABELS.txt(crash trace of the in-Job analyzer, see ADDENDUM A1), RUN_DONE.json, engine_digest_*.txt, raw.tar.gz (raw/boots/<id>/{server.log, preempt_events.jsonl, boot.json, trials/*})}, vessl/<job>/ (substrate, clk, cost, DONE).
+
