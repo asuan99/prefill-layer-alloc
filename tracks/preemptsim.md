@@ -15,10 +15,11 @@
 - B 불일치 CPU 분석: 결과 감사 r1(1/2) 반영 완료(`mismatch_cpu/VERDICT_mismatch_cpu_r1_2026-12-14.html`), 정본 미반영·트랙 수준 사후 기록. GPU 확인 제안(미제출).
 - **결정(2026-12-14, 사용자 "1 권고대로 반영 및 2 진행", `workspace/engine-port/results/preempt_sim/DECISION_2026-12-14_engine_start.md`)**: (1) 관문 결과는 claim으로 올리지 않고 "엔진 작업 착수 근거" 결정만 기록 (2) Pb형 엔진 구현 착수(진행 chunk 1 + 주차 1, 양보 경로 포함, 재개 비용 예산 < 약 0.2 s), 서빙 실증은 Pb형 대 N6형 같은 Job·n≥4·cudagraph-ON.
 ## 다음 행동
+0. **결정(2026-12-14, 사용자)**: Pb 엔진 GPU correctness gate 승인(experiment-runner 진행) · 서빙 비교에 대기열 정렬만 켠 분해 arm N3 포함. 엔진 패치 `53bd8db3`(CPU 시험 33, GPU 미실행).
 1. engine-porter: Pb형 엔진 패치 설계·구현(환경변수 선택 적용, 기본 지문 불변)·CPU 시험 → GPU correctness gate 계획 → 서빙 비교 Job 하네스·사전등록 → dry-run → 승인.
 2. 선택: 결과 감사 r2(보고서 수정 diff만), B 감사 r2.
 ## 사용자 결정 대기
-- **엔진 작업의 GPU 단계** / 패치·CPU 시험 뒤 correctness gate·서빙 비교 Job 제출이 필요 / dry-run 결과를 보고 승인(제출 전 확인).
+- **서빙 비교 매개변수** / 사전등록 전 필요 / 시뮬레이터 주 칸 값 그대로 · 실측 재튜닝 · (권고) 엔진 제약(K=1, KV 예약, 실측 재개 비용)을 넣어 시뮬레이터에서 재튜닝한 값을 등록.
 ## 실행 중·미회수 Job
 - 없음(GPU 0)
 ## 금지 서술 (링크만)
