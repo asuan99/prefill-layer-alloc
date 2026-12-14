@@ -10,6 +10,11 @@ green-context SM 분할**로 서빙하며, prefill↔decode multiplexing(PD-mux)
 
 > 세션 시작 시 결론을 재도출하지 말 것. 아래 정본을 먼저 읽는다.
 
+> **현재 방향(2026-12-14, 저장소 밖 사용자 결정 — 원문 `reports/decisions/DECISIONS_external_2026-12-14.md`)**:
+> 12-05 다중 GPU 선점형 스케줄링 트랙이 HyMux 원고를 대체(A100 2대 기본, 4대까지) · 12-13 선점을 논문 중심으로
+> (12-04 "선점 트랙 닫기" 불채택). 진행 중 = `preemptsim` 트랙(worktree `../prefill-layer-alloc-preemptsim`):
+> CPU 재생 관문(투자 관문)과 동시 요청 출력 불일치 CPU 분석. 아래 "현재 결론"은 단일 GPU PD-mux 범위의 확정 결과다.
+
 ## 사용자가 읽는 곳 (2026-10-13 신설 — 정본 위계와 별개인 "읽는 순서")
 
 - **`prefill-layer-alloc/reports/anchor/axes_map.html`** (artifact "서빙 축 지도", 2026-10-15) — 서빙 축 11개(E/M/U/H/측정)·축 간
@@ -131,9 +136,12 @@ green-context SM 분할**로 서빙하며, prefill↔decode multiplexing(PD-mux)
 ## 방법론 게이트 (필수 — 어겨서 결론 2번 뒤집혔음)
 
 1. **정책 주장은 반드시 서빙 실증.** sim/micro-benchmark의 per-layer 이득을 실엔진 결론으로 쓰지 않는다.
+   실측 원자료 재생 시뮬레이터는 **투자 관문**(엔진 작업 착수 여부)으로만 쓰고 서빙 이득으로 인용하지 않는다
+   (2026-12-14, claims-auditor "재생 시뮬레이터 층"·N4 예외).
 2. **stationary ShareGPT r8 = 정책 비교 벤치 폐기**(static조차 ±1.3). 정책 비교는 **변화 trace**(rate 3↔12, 3라운드 평균).
 3. **베이스라인 분산 먼저 측정, n≥4 없이 정책 결론 금지.** 3% 미만 차이는 headline 아님.
 4. goodput = **request TTFT ≤ SLO AND request-내부 token-ITL p95 ≤ SLO**(mean-ITL은 secondary만).
+   선점 트랙은 PREREG 등록 지표가 주 지표이고 이 정의는 기술값으로 병기한다(2026-12-14, result-analyst).
 5. dynamic 결과엔 **`switch_count` + split 체류분포 + TTFT/ITL p50/p95/p99** 병기.
 6. goodput처럼 SLO 임계 지시함수는 **metric cliff**(TTFT≈SLO 경계)를 피해 측정. 용량 먼저 측정.
 7. 여러 라운드 합칠 때 duration은 **합산**(`max()`는 3× 부풀림 — 실제 하네스 버그였음).

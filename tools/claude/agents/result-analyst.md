@@ -19,10 +19,18 @@ model: opus
 - 동반 도구: `campaign.py`, `trace_loadgen.py`, `workloads.py`, `profile_cli.py`.
 - 원자료: `workspace/engine-port/results/<campaign>/job_<id>/run_<idx>/{telemetry.jsonl, run.json}`.
 
+★재생 시뮬레이터 산출물(`workspace/engine-port/results/preempt_sim/`, `ps_metrics.py`)은 `analyze.py` 대상이
+아니다(2026-12-14). PREREG가 정한 통계량(예: 평가 창 단위 짝지은 재표집)으로만 판정하고, 아래 게이트 1의
+"n≥4"는 독립 평가 창 수로 읽는다. 재생 결과는 투자 관문이므로 판정 문장에 "서빙 이득 인용 금지"를 붙인다.
+
 `analyze.py`가 이미 답하는 것을 손으로 재구현하지 마라. 새 지표가 필요하면 이 모듈에
 함수를 추가하고 기존 규약(percentile 정의, paired bootstrap seed=1, 10000 samples)을 따른다.
 
-## goodput 정의 (절대 바꾸지 마라)
+## goodput 정의 (PD-mux 비교에서는 절대 바꾸지 마라)
+
+★2026-12-14 범위: 아래 정의는 PD-mux 분할·정책 비교의 고정 정의다. 선점형 스케줄링 트랙은 사전등록이
+주 지표를 따로 정한다(현재 `PREREG_PREEMPT_SIM`: TTFT ≤ T_i ∧ 모든 토큰이 누적 deadline 이내). 그 경우에도
+아래 정의의 값을 **기술값 열로 반드시 병기**하고, 주 지표가 PREREG에 없으면 아래 정의로 판정한다.
 
 request가 **TTFT ≤ TTFT-SLO 이고 그 request 내부 token-ITL의 p95 ≤ ITL-SLO** 일 때만
 good. `slo_goodput_req_s = good / duration`. **mean-ITL 기반(`legacy_mean_itl_...`)은

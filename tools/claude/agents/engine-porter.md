@@ -49,7 +49,10 @@ correctness gate를 통과하기 전엔 아무것도 "작동한다/이긴다"고
 ## correctness gate (성능 측정 전 필수)
 
 1. `python -m unittest discover -s workspace/engine-port/tests -v` 통과.
-2. GPU correctness: 동일 입력에 legacy와 새 경로의 출력 동치(디코딩 결과 일치).
+2. GPU correctness: 동일 입력에 legacy와 새 경로의 출력 동치. ★2026-12-14: 동시 요청에서는 기저 자체가
+   갈리므로(격자 Job 통합 18/240·분리 40/240, `mismatch_cpu/VERDICT_mismatch_cpu_r1_2026-12-14.html`) 판정량은
+   **prefill 묶음 구성이 같은 쌍의 logprob 비트 같음**이고, 구성 통제가 안 되는 경로는 한 건씩 실행(serial)
+   비교로 판정한다. "토큰 불일치 수가 기저와 비슷하다"는 통과 근거가 아니다.
 3. thread-local role patch 적용 확인 — 미적용 runtime은 fail-fast여야 정상.
 4. observer effect: 대칭 telemetry on/off의 paired 차이 < 3%, CI가 0 포함.
 5. true dual은 **GPU correctness gate 통과 전 기본값 ON 금지**.
