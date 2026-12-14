@@ -1,0 +1,202 @@
+{
+ "label": "CPU 재분석·미감사·인용 불가",
+ "S1_xfer_load_S4kx16": {
+  "tag": "[측정] 출력 / [유도] prefill 묶음; 분리 모드 decode 경로는 재구성 불가(로그 간격 40)",
+  "boots": [
+   "XLOAD_b0_nano_nvlink",
+   "XLOAD_b0_nano_tcp",
+   "XLOAD_b1_nano_nvlink",
+   "XLOAD_b1_nano_tcp"
+  ],
+  "same_class": {
+   "mismatch": 65,
+   "n": 304
+  },
+  "diff_class": {
+   "mismatch": 39,
+   "n": 176
+  },
+  "first_diff_pos_same_class": {
+   "1": 7,
+   "2": 2,
+   "3": 2,
+   "12": 6,
+   "13": 30,
+   "14": 10,
+   "15": 8
+  },
+  "first_diff_pos_diff_class": {
+   "0": 3,
+   "1": 3,
+   "2": 2,
+   "3": 1,
+   "12": 1,
+   "13": 18,
+   "14": 7,
+   "15": 4
+  },
+  "n_hist": {
+   "XLOAD_b0_nano_nvlink": {
+    "4": 60,
+    "3": 15,
+    "1": 5
+   },
+   "XLOAD_b0_nano_tcp": {
+    "4": 60,
+    "3": 15,
+    "1": 5
+   },
+   "XLOAD_b1_nano_nvlink": {
+    "3": 15,
+    "4": 60,
+    "1": 5
+   },
+   "XLOAD_b1_nano_tcp": {
+    "4": 60,
+    "3": 15,
+    "1": 5
+   }
+  }
+ },
+ "S2_xfer_load_probe3": {
+  "tag": "[측정] 출력 / [유도] prefill 묶음; /tmp/claude-1000 에 푼 사본, 읽기만",
+  "boots": [
+   "out_nvlink",
+   "out_nvlink2",
+   "out_tcp"
+  ],
+  "same_class": {
+   "mismatch": 6,
+   "n": 60
+  },
+  "diff_class": {
+   "mismatch": 10,
+   "n": 36
+  },
+  "first_diff_pos_same_class": {
+   "1": 1,
+   "3": 1,
+   "13": 3,
+   "14": 1
+  },
+  "first_diff_pos_diff_class": {
+   "1": 1,
+   "3": 1,
+   "13": 7,
+   "14": 1
+  },
+  "n_hist": {
+   "out_nvlink": {
+    "4": 24,
+    "1": 2,
+    "3": 6
+   },
+   "out_tcp": {
+    "3": 6,
+    "4": 24,
+    "1": 2
+   },
+   "out_nvlink2": {
+    "3": 6,
+    "4": 24,
+    "1": 2
+   }
+  }
+ },
+ "S3_preempt_job1_control": {
+  "tag": "[측정] 같은 boot 안 meas0 vs meas1, 512 토큰 비교 / prefill 줄 최대 토큰 수",
+  "PF_rt_on_control0": {
+   "max_prefill_batch_tokens_in_log": 8192,
+   "L1024": {
+    "n": 8,
+    "n_diff": 8,
+    "first_diff": [
+     230,
+     187,
+     171,
+     37,
+     59,
+     230,
+     236,
+     215
+    ]
+   },
+   "L126976": {
+    "n": 8,
+    "n_diff": 0,
+    "first_diff": []
+   },
+   "L16384": {
+    "n": 8,
+    "n_diff": 0,
+    "first_diff": []
+   },
+   "L32768": {
+    "n": 8,
+    "n_diff": 0,
+    "first_diff": []
+   },
+   "L4096": {
+    "n": 8,
+    "n_diff": 0,
+    "first_diff": []
+   },
+   "L65536": {
+    "n": 8,
+    "n_diff": 0,
+    "first_diff": []
+   },
+   "chunked_prefill_size": 8192,
+   "disable_radix_cache": "False"
+  },
+  "PF_rt_off_control0": {
+   "max_prefill_batch_tokens_in_log": 8192,
+   "L1024": {
+    "n": 8,
+    "n_diff": 1,
+    "first_diff": [
+     59
+    ]
+   },
+   "L126976": {
+    "n": 8,
+    "n_diff": 1,
+    "first_diff": [
+     2
+    ]
+   },
+   "L16384": {
+    "n": 8,
+    "n_diff": 0,
+    "first_diff": []
+   },
+   "L32768": {
+    "n": 8,
+    "n_diff": 0,
+    "first_diff": []
+   },
+   "L4096": {
+    "n": 8,
+    "n_diff": 0,
+    "first_diff": []
+   },
+   "L65536": {
+    "n": 8,
+    "n_diff": 0,
+    "first_diff": []
+   },
+   "chunked_prefill_size": 8192,
+   "disable_radix_cache": "True"
+  }
+ },
+ "S4_preempt_probe_C0": {
+  "tag": "[측정] C0 서버 로그 prefill 줄 분포(요청 대응 없음); 출력 비교는 NOTE.txt/compare_outputs.txt 원문 인용: 1k 0/8, 8k 2/8 (C0 vs C0')",
+  "prefill_line_hist": {
+   "seq1_tok7": 1,
+   "seq1_tok1024": 2,
+   "seq7_tok7168": 2,
+   "seq1_tok8192": 4,
+   "seq2_tok16384": 6
+  }
+ }
+}
