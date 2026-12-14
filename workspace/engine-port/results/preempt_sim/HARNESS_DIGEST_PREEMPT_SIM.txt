@@ -1,0 +1,33 @@
+{
+ "digest": "853ae5bfa11b25b626a6aea2711f82359518194100e711512fd147f02e54a156",
+ "files": {
+  "results/preempt/pf_logparse.py": "5c40cab28ee811f216973523cc8d19d44231441007a901502d92dc3db3f1f163",
+  "results/preempt/pf_rules.py": "e92b5d30aae1a824d67250eb91f1c3c6e0c05e003290137105b6f59f80bd68ce",
+  "results/preempt/pf_spec.py": "ffcd6a315cc3e1e7ee4d661ef4f074b68f78c6d93dd06ac5d276162c0274d7e0",
+  "results/preempt/pf_trace.py": "b753572c740da458656e74022e27cc71bace842b094000e1933ae7a9fe5ac367",
+  "results/preempt_sim/CALIB_RULE_2026-12-14.txt": "ae6d1c762f315e392e7f178550a0f02ff9fb9916c79209eb99effe9510eaa794",
+  "results/preempt_sim/GATE_RESULT_2026-12-14.txt": "eaba7b2dd989b0e523624d0354d2f16b92e3148937607def091b8812fde95c69",
+  "results/preempt_sim/out_2026-12-14/calib_job3.json": "c82a34d2347c27060b3dc64240bdffd4d0ad6af16189dcdd949f796b31d63b5d",
+  "results/preempt_sim/out_2026-12-14/coeffs_job2.json": "a923cf11e39521bfbcf66bbf4fd6425eb480a6df62072d3c66033416549a764c",
+  "results/preempt_sim/ps_calib.py": "36d0c3c13af7d54e9f383370e2cb8b2649234cc139401da16c0c3de3e033b040",
+  "results/preempt_sim/ps_config.json": "4561a14942cfdb70c964ac90f0ecd2455afbcce7788894fe6493c8bda6d13d69",
+  "results/preempt_sim/ps_digest.py": "9773b4f3e6d1f6f7f5b62231792a366815a2e8a368dbc2e86c2bd622839ca6aa",
+  "results/preempt_sim/ps_engine.py": "6c977ecee2ede3c7c27d95ead28913df9fe1e451ebef3494ab2669f454dc048e",
+  "results/preempt_sim/ps_fit.py": "5af97539d4032a5922aeba453a3e21dd7d7043c582e6b24c77dc527d58e0268e",
+  "results/preempt_sim/ps_gate.py": "ad3e1c809238178e597034921e959470f08aa937c09c86c0b2d65ff05affadbb",
+  "results/preempt_sim/ps_load.py": "7607c9676c1659ce0098c419d7f26ee6eadb4318fc46b01db04ae61919c9367b",
+  "results/preempt_sim/ps_metrics.py": "a10f77cb701717ec9253392033806f9792e44f9afa2228d5491b013fbf194ef5",
+  "results/preempt_sim/ps_noise.py": "9b919e683e9a0818470501f3fb4a29b4b243702c4dcd3170f7ad08612fac6ef1",
+  "results/preempt_sim/ps_policy.py": "caddd191bab9b9e560599328f8bf5e8d167d3ab7128f99c4a95c8372c8bb54da",
+  "results/preempt_sim/ps_run.py": "24c3ff59d1b33ca71a5bd73c46c0aae3f4ae826b1cbfaba5adc28d93e2020d44",
+  "results/preempt_sim/ps_views.py": "ed6967da478bdde033a8823abd63940399aa0123d8b3132f247b1c4e85d67f68",
+  "results/preempt_sim/ps_windows.py": "7dc5229d1a19fc278199dcb933d7b96e31a8bab64896fd98e0563e9aeb9819be",
+  "scripts/costmodel/analytic_terms.py": "40fa7be1fe054ceccf8a4b73e9a5b6f93c4f806fb6a9ea129dce8b10050c462f"
+ },
+ "plan_sha": "42c0340d2b0e1755a6d4eb55153b43834da1d768d2ee8213970435ac82a6bd1f",
+ "raw": {
+  "pdmux-preempt-e23051b-20261203084911/PF_n_on_b0/idle.json": "16c8797e3d9e4b4de8f0bb5aa2db183152a720b22858d60f1c51bb30cd42d041",
+  "pdmux-preempt-e23051b-20261203084911/PF_n_on_b1/idle.json": "843b25403aa4adefced310c4a47fac7ea7af2f2fe704ca3a54893f3c4f776fd9"
+ },
+ "trace_sha256": "b8cbb061a85206d729d91cdc2981f43c9e0d99209dce588d3af5f7934408b9df"
+}
