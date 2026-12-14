@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>선점 재생 시뮬레이터 사전등록 rev1</title>
+<style>body{font-family:system-ui,sans-serif;max-width:920px;margin:2em auto;padding:0 16px;line-height:1.55}h2{margin-top:1.6em}code{font-size:.92em}table{border-collapse:collapse;margin:.5em 0}td,th{border:1px solid #bbb;padding:.2em .6em;vertical-align:top}.q{background:#f4f4f4;padding:.4em .8em}.w{background:#fff4e0;padding:.4em .8em}</style>
+</head><body>
+<h1>선점 재생 시뮬레이터 정책 비교 사전등록 rev1 (2026-12-14)</h1>
+<p>상태: <b>봉인</b>(감사 r2 GO-with-caveats, <code>AUDIT_harness_r2_2026-12-14.md</code>; <code>HARNESS_DIGEST_PREEMPT_SIM.txt</code>, <code>SEAL_NOTE_PREEMPT_SIM.txt</code>). CPU 재분석·미감사·인용 불가. rev0 초안(<code>PREREG_PREEMPT_SIM_rev0_DRAFT_2026-12-14.html</code>)은 이력.</p>
+<p>감사 r1(<code>AUDIT_harness_r1_2026-12-14.md</code>, GO-with-fixes, BLOCKER 1·MAJOR 9·MINOR 8) 반영 목록:</p>
+<ul>
+<li>B1: 동률이면 단순한 arm 우선(N1 &lt; N1t &lt; N2 &lt; N3 &lt; N4 &lt; N5 &lt; N6, Pb &lt; Pd &lt; Pc), arm 안에서는 격자 앞 설정. 튜닝에서 처분 발동 0인 Pc는 P* 후보에서 제외. TUNED에 P* 처분 발동 횟수 기록(<code>ps_gate.select_stars</code>).</li>
+<li>M1: 비선점 격자 확장 — N1t(SJF + τ 포기 규칙 × 끼워 넣기 8개), N6에 SJF 순서 변형 32개 추가. 비선점 83 설정 대 선점 192 + Pc 6.</li>
+<li>M2: Pb 정지를 같은 반복 안 예산 양보 / 실제 주차 / 무의미(맨 앞 재선택)로 나눠 집계(<code>pause_yield · pause_parked · pause_trivial</code>)해 보고.</li>
+<li>M3: 첫 토큰이 있는 요청(회수되어 대기 중인 요청 포함)은 decode 여유 식으로 판단. 회수·정지 판단의 "급한 후보"는 아직 첫 토큰이 없는 요청만(회수 핑퐁 방지). 회귀 시험 추가.</li>
+<li>M4: 실행 중 요청이 없고 정지된 decode가 있으면 무조건 재개. 시험 추가.</li>
+<li>M5: rc_off 재계산은 입력 + 생성 토큰 전체를 chunk로 나눠 청구, 청구한 값을 통계로 기록. 시험 추가.</li>
+<li>M6: digest에 Job 3 <code>idle.json</code> 두 개의 sha256 추가; tune·eval·two 모두 digest 검사; TUNED에 digest 기록, eval은 TUNED가 커밋·무수정이고 digest가 같을 때만; EVAL 파일이 있으면 재실행 거부.</li>
+<li>M7: §7 문언 정정(평가 창 F0는 봉인 전에 돌았다). M8: 실행 순서 등록·코드 강제. M9: 판정·선택 규칙 시험 추가(<code>test_preempt_sim_gate.py</code>).</li>
+<li>MINOR 1 N6 게이트 시 진행 chunk의 마지막 조각에서도 새 입장 보류 · 2 여유에서 c0(10.5 ms) 차감 · 3 Pb 조건을 slack_i &gt; P̂_j로 정정(초안은 P̂_i를 두 번 뺌) · 4 O는 상한 아님 · 5 창별 Δ t-구간을 기술값으로 병기 · 6 §6.3 대체 칸 규칙은 평가 창 F0 0.768이 이미 알려져 적용 불가 · 7 평가 창 k=8은 Job 2 사다리 창과 같은 구간, 여유 arm의 P̂가 기판 계수와 정확히 같음(실엔진 불가) 공시 · 8 시험 운전 파일 등급 값은 joint 지표.</li>
+</ul>
+<p class="q">한 줄 요약: GPU 한 장(Nano, Mooncake conversation, 접두 캐시 켬, 0.6 λsat)에서, deadline 여유 기반 선점(chunk 경계 정지 · decode 희생 · decode 때문에 prefill 정지)이 비선점 최선(길이순 · EDF · 여유 정렬 · 끼워 넣기 · decode 우선 입장 보류)보다 <b>TTFT 달성률</b>을 3 %p 이상 올리고, 그러면서 <b>decode 쪽 누적 deadline 달성률을 3 %p 넘게 잃지 않는가</b>.</p>
+
+<h2>rev0 → rev1 변경 (사용자 결정·시험 운전 공시)</h2>
+<ul>
+<li><b>주 지표 변경</b>(사용자 결정 2026-12-14): rev0의 "TTFT ∧ 누적 deadline"을 주 지표에서 내리고, 주 지표 = TTFT 달성률 + decode 가드레일(§6.2 (iv))로 바꿈.</li>
+<li class="w">변경 근거는 <b>튜닝 창 시험 운전</b>(정책 arm은 평가 창 미사용, <code>out_2026-12-14/PILOT_tune_windows_arms_k5_tpot5x.txt</code>, 스크립트 <code>ps_pilot_tune_probe.py</code>): "TTFT ∧ 누적"은 모든 arm이 0.383–0.404(출력 길이를 아는 oracle 0.387)로 정책에 거의 반응하지 않았다. prefill chunk 한 번(8192 토큰)이 약 0.9 s로 TPOT 69 ms의 13배라, decode 도중 chunk가 한 번만 끼어도 그 요청의 누적 deadline이 영구히 깨지기 때문이다. 같은 시험에서 TTFT 단독은 0.685(FCFS)–0.861로 반응했다. <b>이 결정은 튜닝 창 결과를 본 뒤 내려졌다</b>(갈래 경로 위험 공시). <b>정책 arm은 봉인 전 평가 창에서 한 번도 돌리지 않았다. F0(보정 경로)는 기판 분산 측정을 위해 32창 전부에서 돌렸고(<code>bc20aa11</code>), 평가 창 F0 TTFT 달성률(k=5) 0.768은 봉인 전에 알려져 있었다</b>(감사 r1 M7).</li>
+<li>arm 추가: N6(decode 우선 입장 보류, 비선점) · Pd(decode 때문에 진행 중 prefill을 chunk 경계에서 정지, 선점). 시험 운전에서 decode 쪽이 실패의 주 원인으로 보여 그 축의 비선점·선점 짝을 넣었다.</li>
+<li>2대 조건: 이전(GPU 간 상태 이전) 처분은 이번 패스에서 <b>구현하지 않음</b>(결합된 다중 인스턴스 시뮬레이터가 필요). 2대는 정적 길이 라우터 + 인스턴스별 같은 정책의 기술값만.</li>
+</ul>
+
+<h2>0. 결정 기록</h2>
+<table>
+<tr><th>날짜</th><th>내용</th><th>성격</th></tr>
+<tr><td>2026-12-05</td><td>다중 GPU 선점형 스케줄링 트랙이 HyMux 원고를 대체. 장비 A100 2대 기본, 4대까지.</td><td>사용자 결정(저장소 밖)</td></tr>
+<tr><td>2026-12-13</td><td>선점을 논문 중심으로. 12-04 제안 "선점 트랙 닫기" 불채택.</td><td>사용자 결정(저장소 밖)</td></tr>
+<tr><td>2026-12-14</td><td>GPU 전에 CPU로 가를 질문 둘(이 재생 관문, 동시 요청 출력 불일치).</td><td>실험 설계 검토의 <b>권고</b>(결정 아님)</td></tr>
+<tr><td>—</td><td>"기여 3을 multi-GPU 배치로 옮기기"(12-04 제안)</td><td><b>미결정</b></td></tr>
+<tr><td>—</td><td>"이 논문의 선점 = 스케줄러가 deadline 여유를 보고 일으키는 처분"</td><td><b>가설</b></td></tr>
+<tr><td>2026-12-14</td><td>이번 세션 사용자 선택: SLO 바닥 = Job 3 <code>idle.json</code> 실측 곡선 · 정책에 보이는 max_tokens = 상수 2000 · 봉인 = GPU Job 방식(digest + SEAL_NOTE + 감사 1회) · 관문 판정 1대만 · 주 칸 0.6 λsat, k = 5, TPOT 5× · 문턱 3 %p · 등급 최소 건수 200 · 격자 rev0 §3.3 · T_min 0.5 s · 끼워 넣기 baseline 포함 · <b>주 지표 = TTFT + decode 가드레일</b></td><td>사용자 선택</td></tr>
+</table>
+
+<h2>1. 질문</h2>
+<p><b>관문 질문:</b> 1대 · 0.6 λsat(0.4394 req/s) · k = 5 · TPOT 5×(69.0 ms) · 접두 캐시 켬 · 회수 비용 = 캐시 켬 실측에서, 판정 선점 arm P*의 TTFT 달성률이 비선점 최선 N*보다 높고, decode 쪽 누적 달성률을 3 %p 넘게 잃지 않는가?</p>
+<p>하위 질문(기술값): 등급별 이득 · 이득 성분 (a)–(d)(§3.4) · k 3·10, TPOT 3×, 부하 0.30·0.375·0.469·0.659 req/s · 회수 비용 민감도 · 2대 · "TTFT ∧ 누적"(rev0 주 지표) 값.</p>
+
+<h2>2. 기판과 보정 결과</h2>
+<ul>
+<li>기판 <code>ps_engine.py</code>: SGLang v0.5.10 통합 서버 비중첩 루프(엔진 코드 읽기 추적 2026-12-14). 정책이 없으면 보정된 FCFS 경로와 같다(회귀: 관문 실행 출력과 동일, 시험 <code>test_fcfs_policy_equals_legacy</code>).</li>
+<li>서비스 시간 계수는 Job 2 사다리에서만 적합(<code>coeffs_job2.json</code>).</li>
+<li>보정 관문 <b>PASS</b>(<code>GATE_RESULT_2026-12-14.txt</code>; 규칙은 실행 전 커밋 <code>f339e707</code>). <b>보정 범위는 FCFS 경로뿐</b>이다 — 정지·회수·끼워 넣기·입장 보류는 보정 밖 [유도].</li>
+</ul>
+
+<h2>3. 정책 명세</h2>
+<h3>3.1 출력 길이 비가시</h3>
+<p>정책 모듈(<code>ps_policy.py</code>)은 <code>RequestView</code>만 받는다(출력 길이 필드 없음, max_tokens = 2000 상수). 시험: 정책 모듈이 엔진·로더를 import하지 않음(AST), <code>output_len</code>·<code>max_new</code> 속성 사용은 Oracle 클래스 안에만(AST), 뷰 생성기가 출력 길이를 숨김.</p>
+<h3>3.2 여유 함수</h3>
+<p>대기·prefill 중: <code>D_i − t − P̂_i</code>(P̂ = 기판 prefill 식에 남은 prompt 토큰). decode 중(g개 생성): <code>first_i + g·TPOT − t</code>. decode 요청이 한 번이라도 여유 &lt; 0으로 관측되면 정책이 "잃은 요청"으로 기억(관측 이력, 출력 길이 아님) — N6·Pd의 보류 판단에서 뺀다.</p>
+<h3>3.3 arm과 격자</h3>
+<table>
+<tr><th>arm</th><th>종류</th><th>동작</th><th>격자</th></tr>
+<tr><td>F0</td><td>기준</td><td>FCFS(보정된 경로)</td><td>—</td></tr>
+<tr><td>N1 · N2</td><td>비선점</td><td>입력 길이순 · TTFT deadline순</td><td>—</td></tr>
+<tr><td>N1t</td><td>비선점</td><td>입력 길이순 + 여유 &lt; −τ는 맨 뒤</td><td>τ × 끼워 넣기</td></tr>
+<tr><td>N3</td><td>비선점, 성분 (a)</td><td>여유순, 여유 &lt; −τ는 맨 뒤</td><td>τ ∈ {∞, 0, 1, 5 s}</td></tr>
+<tr><td>N4 · N5</td><td>비선점</td><td>끼워 넣기(<code>enable_mixed_chunk</code> 동작) · N3 + 끼워 넣기</td><td>N5: τ</td></tr>
+<tr><td>N6</td><td>비선점</td><td>잃지 않은 decode 요청 중 0 ≤ 여유 &lt; θ_g가 있으면 새 prefill 입장을 보류하고 decode 한 걸음(진행 중 chunk는 계속)</td><td>τ × θ_g ∈ {0.05, 0.1, 0.2, 0.5 s} × 끼워 넣기 {끔, 켬} × 대기열 순서 {여유, SJF}</td></tr>
+<tr><td>Pb</td><td>선점, 성분 (b)</td><td>첫 토큰이 아직 없는 후보 중 가장 급한 j의 여유 &lt; θ_p이고 진행 중 chunk 요청 i의 여유(자기 남은 prefill을 이미 뺀 값) &gt; P̂_j면 i를 chunk 경계에서 정지(자리에 둔 채)</td><td>τ × θ_p ∈ {0.5, 1, 2, 4 s} × 끼워 넣기</td></tr>
+<tr><td>Pc</td><td>선점, 성분 (c)</td><td>Pb 최선 설정 + 상한 58에 막힌 급한(첫 토큰 없는) 대기 요청이 있으면 여유가 가장 큰 decode 요청(여유 ≥ θ_d)을 정지 또는 회수</td><td>(Pb 최선 고정) × θ_d ∈ {2, 5, 10 s} × {정지, 회수}</td></tr>
+<tr><td>Pd</td><td>선점, 성분 (d)</td><td>N6의 입장 보류 + 같은 조건에서 진행 중 chunk를 경계에서 정지 + Pb 규칙(θ_p, −∞면 끔)</td><td>τ × θ_p ∈ {−∞, 0.5, 1, 2, 4} × θ_g × 끼워 넣기</td></tr>
+<tr><td>O</td><td>참고 arm(판정 밖, 상한 아님)</td><td>출력 길이 포함 남은 일 최소 우선 + Pb식 정지</td><td>—</td></tr>
+</table>
+<h3>3.4 처분별로 푸는 것과 쓰는 것</h3>
+<table>
+<tr><th>처분</th><th>푸는 것</th><th>계속 쥐는 것</th><th>비용 모형</th><th>상태</th></tr>
+<tr><td>prefill 정지(chunk 경계)</td><td>GPU 반복</td><td>계산한 KV, Mamba 칸, 상한 자리</td><td>0</td><td>[유도], 엔진에 없음</td></tr>
+<tr><td>입장 보류(N6·Pd)</td><td>— (prefill을 미룸)</td><td>—</td><td>0</td><td>[유도]</td></tr>
+<tr><td>decode 정지</td><td>decode step의 요청당 몫(0.321 ms)</td><td>KV, 칸, 자리</td><td>0</td><td>[유도]</td></tr>
+<tr><td>회수 후 재계산</td><td>자리, 칸, KV</td><td>생성 토큰</td><td>캐시 켬 실측 67–114 ms(길이 보간, 새 계산 ≤64 토큰), 그동안 같은 인스턴스 전부 멈춤</td><td>[측정] Job 1 강제 회수 범위에서 차용</td></tr>
+<tr><td>끼워 넣기</td><td>decode가 prefill 반복에 동승</td><td>—</td><td>chunk 예산 − 동승 수, 반복 시간 + 0.321 ms·b + 1.14e-8 s·문맥</td><td>[유도], 측정 없음</td></tr>
+</table>
+<p>Job 3에서 KV는 병목이 아니었다(최고 0.34–0.67) — 이 관문에서 회수가 푸는 것은 사실상 상한 자리다.</p>
+<p>정지 집계는 셋으로 나눈다: 같은 반복 안 chunk 예산 양보(정지된 요청이 같은 반복에 뒤 순서로 이어짐) · 실제 주차(이후 반복에 재개) · 무의미(같은 반복 맨 앞에 재선택). 정지 횟수 통계에는 체류 0초가 섞여 있다(감사 r1 시점 코드, 튜닝 창에서 정지된 요청의 54 %).</p>
+<p><b>성분(기술값, TTFT 달성률 차):</b> (a) N3 − F0 · (b) Pb − N3 · (c) Pc − Pb · (d) Pd − N6. 각 arm은 자기 격자의 튜닝 최선.</p>
+<h3>3.5 튜닝 (봉인 뒤, 튜닝 창만)</h3>
+<ul>
+<li>N* = N1·N1t·N2–N6 전 설정(83개) 중 튜닝 창 합산 TTFT 달성률 최대.</li>
+<li>P* = Pb·Pd 전 설정과 튜닝에서 처분이 한 번 이상 발동한 Pc 설정 중, 튜닝 창 decode 쪽 누적 달성률 ≥ N*의 값 − 0.03인 것 가운데 TTFT 달성률 최대. 없으면 "불통과-가드레일".</li>
+<li>동률: 단순한 arm 우선(N1 &lt; N1t &lt; N2 &lt; N3 &lt; N4 &lt; N5 &lt; N6, Pb &lt; Pd &lt; Pc), 같은 arm 안에서는 격자 앞 설정.</li>
+<li>Pc는 Pb 최선을 고정한 뒤 θ_d·처분만 탐색(순차 튜닝).</li>
+<li>선택 결과는 <code>TUNED_&lt;cond&gt;.json</code>(digest 값·창 목록·P* 처분 발동 횟수 포함)으로 커밋한 뒤에만 평가 창을 돈다(코드 강제). SLO(k, TPOT)·부하·회수 비용 조건마다 다시 튜닝(게이트 8).</li>
+</ul>
+
+<h2>4. SLO</h2>
+<ul>
+<li>TTFT deadline <code>T_i = max(0.5 s, k · floor(L_i))</code>, floor = Job 3 두 부팅 <code>idle.json</code> 길이별 무부하 TTFT 중앙값의 구간 선형 보간(1k–127k 실측). 주 k = 5.</li>
+<li>decode 쪽 누적 deadline: 토큰 i는 <code>first + i·TPOT</code> 이전, 모든 토큰. TPOT = 배수 × idle decode step 중앙값 13.8 ms; 주 5× = 69.0 ms.</li>
+</ul>
+
+<h2>5. 지표</h2>
+<ul>
+<li><b>주 지표</b>: TTFT 달성률(TTFT ≤ T_i인 요청 비율, 평가 창 합산).</li>
+<li><b>가드레일 지표</b>: decode 쪽 누적 달성률(TTFT와 무관하게 모든 토큰이 누적 deadline 이내인 요청 비율).</li>
+<li>기술값: "TTFT ∧ 누적"(rev0 주 지표), TTFT ∧ ITL p95 ≤ TPOT(게이트 4), TTFT p50/p95/p99, 등급별 값과 건수, 처분 횟수·정지 시간·재계산 시간·재계산 동안 멈춘 시간, 정지 체류 분포(게이트 5), 끼워 넣기·입장 보류 반복 수.</li>
+</ul>
+
+<h2>6. 판정 규칙</h2>
+<h3>6.1 주 판정 칸 (하나)</h3>
+<p><code>ps_gate.CONDS["main"]</code>: 1대 · 0.4394 req/s · k = 5 · TPOT 5× · 회수 비용 캐시 켬 · 평가 창 16개.</p>
+<h3>6.2 통과 조건 (평가 창 16개 합산, P* 대 N*)</h3>
+<ol>
+<li>Δ_TTFT의 95 % 구간 하한 &gt; 0 (창 단위 짝지은 재표집 10,000회, seed 20261214, 백분위)</li>
+<li>Δ_TTFT ≥ 3 %p</li>
+<li>판정 자격 등급(평가 창 합산 건수 ≥ 200)마다 등급 Δ_TTFT ≥ −3 %p(점추정)</li>
+<li><b>decode 가드레일</b>: 전체와 자격 등급마다 Δ_decode ≥ −3 %p(점추정)</li>
+</ol>
+<p>창별 Δ_TTFT의 t-구간(자유도 15)을 기술값으로 병기한다(16개 창 백분위 재표집 구간이 좁게 나올 수 있음).</p>
+<p>라벨: <b>통과</b>(1–4 모두) / <b>불통과-이득 없음</b>(1 또는 2 실패) / <b>불통과-등급 손실</b>(3 실패) / <b>불통과-가드레일</b>(4 실패 또는 P* 없음).</p>
+<h3>6.3 퇴화 칸 규칙</h3>
+<p>F0의 평가 창 TTFT 달성률이 10 % 미만 또는 95 % 초과면 판정하지 않는다. 평가 창 F0 TTFT 달성률(k = 5)은 봉인 전에 이미 0.768로 알려져 있으므로(§7) 이 규칙은 main 칸에 <b>적용되지 않는다</b>(대체 칸 규칙은 코드에 두지 않음).</p>
+<h3>6.4 기술값 조건</h3>
+<p><code>CONDS</code>의 k3·k10·tpot3·rc_mid·rc_off·r0.300·r0.375·r0.469(Job 2 사다리 부하 — 계수 적합 자료임을 공시)·r0.659(0.9 λsat, 창 16개). 각 조건은 따로 튜닝·평가하고 같은 표로 내지만 판정하지 않는다.</p>
+<h3>6.5 회수 비용 민감도</h3>
+<p>rc_mid(캐시 켬·끔 길이별 기하 평균, 새 계산 ≤64 토큰) · rc_off(입력 + 생성 토큰 전부 다시 prefill). 각각 다시 튜닝. 판정은 main(캐시 켬)으로만. P*가 회수를 쓰지 않으면 민감도는 사실상 0임을 그대로 적는다.</p>
+<h3>6.6 2대 (판정 밖)</h3>
+<p><b>실행 순서(등록, 코드 강제):</b> main 튜닝 → main 평가 → 그다음에만 다른 조건의 튜닝·평가와 2대. r0.659(창 16개)와 2대의 창은 main 평가 창과 같은 trace 구간이라 main 판정 전에 돌리지 않는다(감사 r1 M8).</p>
+<p>같은 trace를 2배 도착률(0.8788 req/s, 창 16개)로, 입력 ≥16k는 인스턴스 1·미만은 인스턴스 2(정적 라우터), 각 인스턴스는 main의 F0·N*·P*. "보정 없는 [유도]". 이전 처분 없음.</p>
+
+<h2>7. 평가 창·검출력</h2>
+<ul>
+<li>창: trace 시작 비율 k/32(k = 0..31), 600 s, <code>pf_trace</code> 규칙. 0.6 λsat에서 창 폭 약 78 s·간격 약 110 s, 겹침 없음. 튜닝 = 홀수 k, 평가 = 짝수 k. k = 0·16 = Job 3 seed 1·2 창(행·도착·길이 일치 확인) — 평가 창 중 실측 보정된 것은 이 둘뿐.</li>
+<li>기판 분산(F0, <code>windows_fcfs_0.4394_n32.json</code>, 봉인 전 32창 전부 실행): 평가 창 "TTFT ∧ 누적" 평균 0.436, 창 간 SD 0.086, 평가 창 합산 TTFT 달성률 0.768(튜닝 창 0.685); 등급 건수 S 1426 · M 1881 · L 671 · XL 271 → 네 등급 모두 판정 자격.</li>
+<li>평가 창 k = 8(시작 비율 0.25)은 Job 2 사다리 창과 같은 trace 구간이다(decode 계수를 적합한 로그가 이 구간에서 나옴, arm에 대칭).</li>
+<li>짝지은 차 분산(튜닝 창, 시험 운전 설정 Pb[θ_p 4, τ 5] 대 N1): Δ_TTFT 창별 SD 0.052 → 평균의 표준오차 0.013, 80 % 검출력 최소 검출 차 ≈ 3.7 %p. Δ_decode 창별 SD 0.0064. 문턱 3 %p는 검출력 80 %에 약간 못 미친다(공시).</li>
+</ul>
+
+<h2>8. 해석 범위·금지 문장</h2>
+<ul>
+<li>범위: Nano-9B-v2 · A100 80GB(Job 2/3 기판) · Mooncake conversation · 접두 캐시 켬 · ignore_eos · SGLang v0.5.10 비중첩 루프, chunk 8192 · 1대 0.6 λsat.</li>
+<li>허용 문장 틀: "FCFS만 보정된 재생 시뮬레이터에서, 1대·0.6 λsat·k=5 조건의 deadline 여유 기반 선점 P*는 비선점 최선 N* 대비 TTFT 달성률 Δ = __ %p [구간], decode 쪽 누적 달성률 Δ = __ %p였다(처분 비용은 [유도])."</li>
+<li>감사 r1이 정한 금지 문장(원문):
+<ol>
+<li>"이 관문의 '통과'는 선점 이득의 증거가 아니다. FCFS만 보정된 재생 시뮬레이터에서 엔진 구현을 시도할 근거일 뿐이며, 서빙 실증 전 CONSENSUS §6 등급 변경은 0이다."</li>
+<li>"정지·재개 비용 0은 [유도] 가정이다. 튜닝 창(감사 r2 시점 코드)에서 Pb[τ5,θp4]의 decode 쪽 누적 달성률은 재개 비용 0에서 0.401, 재개당 0.1 s에서 0.384, 0.2 s에서 0.363이다. N1(0.407) 대비 0.2 s에서 −4.4 %p, N6-SJF(0.4245) 대비 0.1 s에서 −4.0 %p로 가드레일을 깬다. '선점이 decode를 해치지 않는다'는 문장은 쓰지 않는다."</li>
+<li>"Pb 정지의 약 61 %(튜닝 창 1218건 중 749건)는 같은 반복 안의 chunk 예산 양보이고 주차가 아니다(주차 439, 무의미 30). 주차/양보 분해 없이 '주차형 정지가 이득의 원천'이라고 쓰지 않는다."</li>
+<li>"주 지표는 TTFT 달성률 단독이다. 이를 goodput(게이트 4: TTFT ∧ ITL p95)으로 부르지 않는다. oracle arm(O)은 상한이 아니다(튜닝 창 O 0.813 &lt; Pb 0.863)."</li>
+<li>"평가 창 F0(보정 경로)는 기판 분산 측정을 위해 봉인 전에 돌렸다(평가 창 F0 TTFT 달성률 k5 = 0.768). 정책 arm은 봉인 전 평가 창에서 한 번도 돌리지 않았다."</li>
+</ol></li>
+<li>금지: 시뮬레이터·[유도] 표기 없는 이득 수치 · 0.9 λsat 이상에 대한 판정 문장 · 이전 처분 이득 · 2대 결과를 관문 판정과 합친 문장 · "hybrid라서 선점이 유리하다" · 정지 비용 0을 측정처럼 쓰는 문장 · "TTFT ∧ 누적"으로 선점이 무익하다는 문장(지표 둔감) · Job 3 판정서 금지 문장.</li>
+</ul>
+
+<h2>9. 한계</h2>
+<ul>
+<li>엔진은 chunk 경계 정지·상주 정지·입장 보류 정책·이전을 지원하지 않는다. 그 효과는 모형이다. 보정 관문은 FCFS만 다뤘다.</li>
+<li>여유 arm(N3·N5·N6·N1t·Pb·Pc·Pd)의 prefill 시간 추정 P̂는 기판 계수와 정확히 같다 — 실엔진에서는 불가능한 오차 0 예측이다(N1·N2는 쓰지 않음).</li>
+<li>회수 비용은 강제 회수(동시 8, 메모리 여유)에서 차용. 끼워 넣기 반복 시간은 측정 없음.</li>
+<li>접두 캐시 적중 미모형(입력의 0.3–3.1 %). 기판 계수는 Job 2(전력 제한 표본 약 64 %), 보정 칸은 Job 3(약 71 %) — 재생이 실측보다 0.4–5.3 % 느림.</li>
+<li>주 지표 변경은 튜닝 창 결과를 본 뒤였다.</li>
+</ul>
+
+<h2>10. 절차</h2>
+<ol>
+<li>claims-auditor 하네스 감사 r1(GO-with-fixes) → 수리 → 감사 r2(수리 diff만, 마지막) = GO-with-caveats. 승계 caveat: (1) 확장 격자에서 N*가 N6-SJF가 되면 가드레일이 0 비용에서도 빠듯 — 결과 보고서에 P*의 arm과 decode Δ를 반드시 병기; (2) 성분 (d) = Pd − N6 최선에는 대기열 순서(여유 대 SJF) 차이가 섞일 수 있음 — N6 최선의 순서를 병기.</li>
+<li>봉인: <code>ps_digest.py make --out HARNESS_DIGEST_PREEMPT_SIM.txt</code>(ps_*.py, 설정, 동결 입력, 가져온 pf 모듈, analytic_terms, 계획 sha, trace sha) + <code>SEAL_NOTE_PREEMPT_SIM.txt</code>(이 문서 sha256, 커밋, 시험 수) 커밋. <code>ps_gate.py</code>는 SEAL_NOTE·digest 일치 없이 tune·eval·two를 모두 거부하고, 순서·TUNED 커밋·EVAL 1회를 코드로 강제한다.</li>
+<li>튜닝(튜닝 창) → <code>TUNED_*.json</code> 커밋 → 평가(평가 창, 1회) → 결과 보고서 → 결과 감사 1회.</li>
+<li>결과·사용자 승인 뒤 엔진 작업 여부 결정.</li>
+</ol>
+</body></html>

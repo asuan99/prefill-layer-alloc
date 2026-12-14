@@ -1,0 +1,9 @@
+SEAL_NOTE — preempt replay simulator, PREREG rev1 (2026-12-14). CPU 재분석·미감사·인용 불가.
+Sealed commit (harness + prereg final wording): a961353ae46a0ed88026c32a2ee0be98840628f1
+PREREG_PREEMPT_SIM_rev1_2026-12-14.html sha256: 3b0733017b8ce7f3c7906725049382285d3e27baed308d7b9ba158b70e0c6925
+HARNESS_DIGEST_PREEMPT_SIM.txt digest: 853ae5bfa11b25b626a6aea2711f82359518194100e711512fd147f02e54a156  (ps_*.py, ps_config.json, frozen inputs, imported pf modules, analytic_terms.py, raw Job 3 idle.json x2, plan sha, trace sha)
+CPU tests: 23 passed (test_preempt_sim_engine.py 7, test_preempt_sim_policy.py 7, test_preempt_sim_gate.py 9).
+Audits: harness r1 GO-with-fixes (AUDIT_harness_r1_2026-12-14.md), r2 GO-with-caveats (AUDIT_harness_r2_2026-12-14.md) — audit budget for this target used up.
+Check: python3 ps_digest.py check  (rc 0 required; ps_gate.py tune/eval/two enforce it).
+Registered order: main tune -> commit TUNED_main.json -> main eval (once) -> other conditions / two instances -> result audit.
+Policy arms were never run on evaluation windows before this seal; F0 was (substrate spread), eval-window F0 TTFT attainment 0.768 known.

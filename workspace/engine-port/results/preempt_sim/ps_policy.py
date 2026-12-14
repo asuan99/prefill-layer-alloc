@@ -31,6 +31,8 @@ class Policy:
     acts_on_decode = False
     evicts = False
     gates = False
+    c0 = 0.0          # latency outside the GPU loop (service model); delivered token = GPU time + c0 (audit r1 MINOR 2)
+    qkey = "slack"    # queue key of slack-family arms: "slack" | "sjf" (audit r1 M1)
 
     def __init__(self, b1: float, b2: float, tpot: float, mixed: bool = False):
         self.b1, self.b2, self.tpot = b1, b2, tpot
@@ -44,10 +46,12 @@ class Policy:
         return self.F(v.input_len) - self.F(v.prefilled)
 
     def slack(self, v: RequestView, now: float) -> float:
-        if v.first_token_s is not None and v.state in ("running", "paused_d"):
-            return v.first_token_s + v.generated * self.tpot - now
+        # a request that already has its first token (running, paused, or evicted and waiting to be recomputed) is judged by its next cumulative
+        # token deadline (audit r1 M3: an evicted request must not fall back to its long-passed TTFT deadline)
+        if v.first_token_s is not None:
+            return v.first_token_s + v.generated * self.tpot - now - self.c0
         d = v.ttft_deadline_s if v.ttft_deadline_s is not None else INF
-        return d - now - self.p_hat(v)
+        return d - now - self.p_hat(v) - self.c0
 
     def order(self, views, now):
         return [v.request_id for v in sorted(views, key=lambda v: (v.arrival_s, v.request_id))]
@@ -85,7 +89,8 @@ class EDF(Policy):
 
 
 class SlackSort(Policy):
-    """N3 (and the queue order of every preemptive slack arm).  Requests whose slack is below -tau are given up on: moved behind the others (arrival order)."""
+    """N3 (and the queue order of every preemptive slack arm).  Requests whose slack is below -tau are given up on: moved behind the others (arrival order).
+    qkey "sjf": the live part is ordered by remaining prompt length instead of slack (N1 with the give-up rule, audit r1 M1)."""
     name = "N3"
 
     def __init__(self, b1, b2, tpot, mixed=False, tau=INF):
@@ -97,14 +102,18 @@ class SlackSort(Policy):
         for v in views:
             s = self.slack(v, now)
             (late if s < -self.tau else live).append((s, v))
-        live.sort(key=lambda x: (x[0], x[1].arrival_s, x[1].request_id))
+        if self.qkey == "sjf":
+            live.sort(key=lambda x: (x[1].input_len - x[1].prefilled, x[1].arrival_s, x[1].request_id))
+        else:
+            live.sort(key=lambda x: (x[0], x[1].arrival_s, x[1].request_id))
         late.sort(key=lambda x: (x[1].arrival_s, x[1].request_id))
         return [v.request_id for _, v in live + late]
 
 
 class PausePrefill(SlackSort):
     """Pb: pause the in-progress chunked prefill at a chunk boundary when the most urgent candidate j has slack < theta_p and the chunked request i can
-    afford to wait for j's prefill (slack_i > P_hat_i + P_hat_j)."""
+    afford to wait for j's prefill: slack_i > P_hat_j (slack_i is already net of i's own remaining prefill; rev1 draft subtracted P_hat_i twice, audit r1
+    MINOR 3)."""
     name = "Pb"
     preempts_prefill = True
 
@@ -115,8 +124,9 @@ class PausePrefill(SlackSort):
     def _urgent(self, cands, now, exclude=None):
         best = None
         for v in cands:
-            if v.request_id == exclude:
-                continue
+            if v.request_id == exclude or v.first_token_s is not None:
+                continue                                  # only requests still waiting for their FIRST token trigger a preemption (an evicted request
+                                                          # re-enters by queue order; counting it as urgent made evictions ping-pong -- audit r1 M3)
             s = self.slack(v, now)
             if s < -self.tau:
                 continue                                  # given up: not worth preempting for
@@ -131,7 +141,7 @@ class PausePrefill(SlackSort):
         s_j, j = u
         if s_j >= self.theta_p:
             return False
-        return self.slack(chunked, now) > self.p_hat(chunked) + self.p_hat(j)
+        return self.slack(chunked, now) > self.p_hat(j)
 
 
 class DecodeSacrifice(PausePrefill):
@@ -162,7 +172,7 @@ class DecodeSacrifice(PausePrefill):
 
 
 class Oracle(PausePrefill):
-    """Upper-bound arm (never judged): shortest remaining total work first, using the true output length; Pb-style pause when the urgent candidate's
+    """Reference arm, NOT an upper bound (audit r1 MINOR 4; never judged): shortest remaining total work first, using the true output length; Pb-style pause when the urgent candidate's
     remaining total work is smaller than the chunked request's remaining prefill.  step_s = idle decode step (service model)."""
     name = "O"
 
