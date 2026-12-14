@@ -774,3 +774,27 @@ by `results/stock_baseline/HARNESS_DIGEST.txt`); the variable reaches sync throu
   the variable) and `OptInRealTree` (needs the local SGLang checkout with tag v0.5.10; both known-answer digests, `0` =
   unset, refusal rc 5, bad value rc 2, and the reverted variant [unconditional apply] fails the default-path check).
   `run_pd_retract_tests_with_stub.sh` installs with `=1` (the functional cases need the patched tree).
+
+## Pb-type chunk-boundary prefill preemption + N6 decode gate, OPT-IN (2026-12-14, GPU 0, user decision preempt_sim DECISION_2026-12-14_engine_start.md item 2)
+
+42. **NEW tracked source + patch, opt-in build** `src/multiplex/preempt_pb.py` (installed as `sglang/srt/multiplex/preempt_pb.py`)
+    and `src/patches/preempt_pb_scheduler.patch` (scheduler.py only: `init_chunked_prefill`, `_get_new_batch_prefill_raw`,
+    `is_fully_idle`, `abort_request`; 2 lines replaced, the rest inserted), applied by `sync_engine_tree.sh` ONLY when
+    **`PDMUX_PREEMPT_ENGINE=1`**, after every other scheduler.py patch (offsets only, no shared context).  Unset/`0` leaves the
+    tree untouched; off on a tree that already carries the module or the marker `maybe_create_preempt_controller` exits 5; any
+    other value exits 2.  `install_runtime.sh` unchanged (the variable reaches sync through the environment).
+- Runtime is a second opt-in: on a patched tree nothing changes unless `PDMUX_PREEMPT_PB=1` (Pb) and/or `PDMUX_PREEMPT_GATE=1`
+  (N6; both = Pd) is set with `PDMUX_PREEMPT_CONFIG=<json>`; params `PDMUX_PREEMPT_{THETA_P,TAU,THETA_G,MAX_PARKED}` (K in {0,1}),
+  event log `PDMUX_PREEMPT_LOG`.  Fail-fast (RuntimeError at the first prefill formation) on tp/dp/pp > 1, overlap, mixed chunk,
+  dynamic chunking, spec, hicache, LoRA, priority scheduling, dLLM, HiSparse, PD disaggregation, --enable-pdmux, non-fcfs,
+  mamba extra_buffer, SGLANG_TEST_RETRACT.
+- Manifest stays 30 entries (engine_digest.py K = 30).  Fingerprints from the local dev tree copy through `install_runtime.sh`
+  (2026-12-14): unset/`0` -> ENGINE_DIGEST `8d8f6720...` (installed tree byte-identical to the pre-change install);
+  `=1` -> `8a1443fc0fd70f5f201fc9f92f5d1175b7582b5ca70918fc956fdb0c11993e06`; `=1` with `PDMUX_PD_DECODE_RETRACT_FIX=1` ->
+  `0031a8ada1cfca871527c93d8ce922bd8d3ac17eec9751e7a7117ba9a51ed270`.  Label `<manifest>.preempt_engine` (written only with `=1`):
+  patch sha256 + preempt_pb.py sha256 (the module is in no manifest entry; a module-only change moves the label, not the digest).
+- Line citations: every scheduler.py line after 922 moves on a PATCHED tree only; the local live dev tree is left at the default
+  build, so `check_line_citations.py` is unaffected.
+- CPU regression: `tests/test_preempt_pb.py` (sim-parity, config, real admission code on a fake world incl. OFF == unpatched,
+  stress invariants, mutants, build wiring).  Design / risks / GPU gate plan:
+  `results/preempt_engine/DESIGN_preempt_pb_engine_2026-12-14.html`.  GPU correctness gate: NOT RUN.

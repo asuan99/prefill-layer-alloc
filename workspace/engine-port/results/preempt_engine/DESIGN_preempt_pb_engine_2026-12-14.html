@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Pb형 chunk 경계 선점 + N6 decode 보호: SGLang v0.5.10 엔진 패치 설계 노트 (2026-12-14)</title>
+<style>
+body { font-family: sans-serif; max-width: 60em; margin: 2em auto; line-height: 1.55; color: #222; }
+h1 { font-size: 1.4em; } h2 { font-size: 1.15em; margin-top: 1.8em; border-bottom: 1px solid #ccc; }
+code, pre { background: #f4f4f4; font-size: 0.92em; } pre { padding: 0.6em; overflow-x: auto; }
+table { border-collapse: collapse; margin: 0.6em 0; } td, th { border: 1px solid #bbb; padding: 0.25em 0.5em; vertical-align: top; }
+.warn { background: #fff4e0; border-left: 4px solid #e0a000; padding: 0.5em 0.8em; }
+</style>
+</head>
+<body>
+<h1>Pb형 chunk 경계 선점 + N6 decode 보호 — SGLang v0.5.10 엔진 패치 설계 노트</h1>
+<p>2026-12-14, engine-porter. 근거 결정: <code>results/preempt_sim/DECISION_2026-12-14_engine_start.md</code> 2항(사용자 결정).
+작업 범위 = CPU로 확인 가능한 부분만. GPU 실행 0, VESSL 제출 0.</p>
+<p class="warn"><b>상태</b>: 구현과 CPU 시험까지. <b>GPU correctness gate는 실행하지 않았다.</b> 이 노트의 어떤 내용도
+"작동한다" 또는 "이긴다"는 주장이 아니다. 재생 시뮬레이터의 +6.4 %p / +4.6 %p는 투자 관문 기술값이고 서빙 이득이 아니다.</p>
+
+<h2>1. 무엇이 바뀌었나 (파일)</h2>
+<table>
+<tr><th>파일</th><th>내용</th></tr>
+<tr><td><code>src/multiplex/preempt_pb.py</code> (새 파일)</td><td>판정 로직(slack, slack 정렬과 tau 포기, Pb 정지 규칙, N6 decode 보호)과
+스케줄러 연결부(주차·재개·좌석 계산·KV 예약·중단 처리·이벤트 로그). 엔진 객체는 duck typing으로만 읽는다.</td></tr>
+<tr><td><code>src/patches/preempt_pb_scheduler.patch</code> (새 패치)</td><td><code>managers/scheduler.py</code>에만 9 hunk:
+<code>init_chunked_prefill</code>(컨트롤러 생성), <code>_get_new_batch_prefill_raw</code>(조기 반환 직전 판정, 정렬, 예약, 루프 안 주차 요청 처리,
+좌석 계산, 루프 뒤 강제 재개), <code>is_fully_idle</code>, <code>abort_request</code>. 원래 줄 2개 교체(루프 헤더, 좌석 비교식), 나머지는 삽입.</td></tr>
+<tr><td><code>scripts/bootstrap/sync_engine_tree.sh</code></td><td><code>PDMUX_PREEMPT_ENGINE</code> 선택 적용 블록(retract fix와 같은 규약: 미설정·0 = 변화 없음,
+1 = 모듈 설치 + 패치, 그 외 rc 2, 끈 채로 이미 패치된 트리 rc 5)과 라벨 파일 <code>&lt;manifest&gt;.preempt_engine</code>.
+manifest 30개 항목은 그대로다(engine_digest.py가 K=30 고정).</td></tr>
+<tr><td><code>tests/test_preempt_pb.py</code> (새 시험)</td><td>33개. 아래 10절.</td></tr>
+<tr><td><code>results/preempt_engine/preempt_config_nano_main_2026-12-14.json</code></td><td>런타임 설정(서비스 모델 b1·b2·c0, SLO 규칙, theta_p 4.0, tau 0, theta_g 0.1).
+값은 봉인된 시뮬레이터 주 셀에서 복사한 <b>파라미터</b>이고 결과가 아니다.</td></tr>
+<tr><td><code>env/dev_tree_edits.md</code> 42번, <code>RESUME.md</code> 한 단락</td><td>기록.</td></tr>
+</table>
+<p>로컬 dev tree(<code>~/Experiments/KISTI/sglang_engine_dev</code>)는 <b>건드리지 않았다</b>. 그 트리는 기본 빌드(ENGINE_DIGEST 8d8f6720…)이고
+줄 인용 검사(<code>check_line_citations.py</code>)가 그 트리를 읽는다. 패치 트리는 retract fix 때처럼 scratch 사본에
+<code>install_runtime.sh</code> + <code>PDMUX_PREEMPT_ENGINE=1</code>로 만든다.</p>
+
+<h2>2. 켜는 방법</h2>
+<table>
+<tr><th>층</th><th>변수</th><th>뜻</th></tr>
+<tr><td>빌드</td><td><code>PDMUX_PREEMPT_ENGINE=1</code></td><td>sync가 모듈 설치 + 패치 적용. 미설정이면 기존 트리와 바이트 동일(ENGINE_DIGEST 8d8f6720… 확인).</td></tr>
+<tr><td>런타임</td><td><code>PDMUX_PREEMPT_PB=1</code></td><td>Pb형(slack 정렬 + chunk 경계 주차).</td></tr>
+<tr><td>런타임</td><td><code>PDMUX_PREEMPT_GATE=1</code></td><td>N6형(slack 정렬 + decode 보호 동안 새 prefill 입장 보류). 둘 다 1이면 Pd형.</td></tr>
+<tr><td>런타임</td><td><code>PDMUX_PREEMPT_CONFIG=&lt;json&gt;</code></td><td>필수(둘 중 하나라도 켜면). 서비스 모델·SLO 규칙.</td></tr>
+<tr><td>런타임</td><td><code>PDMUX_PREEMPT_THETA_P</code>, <code>_TAU</code>, <code>_THETA_G</code>, <code>_MAX_PARKED</code></td><td>JSON 값을 덮어씀. <code>inf</code> 허용. MAX_PARKED는 0 또는 1만(0 = 정렬만, 주차 없음).</td></tr>
+<tr><td>런타임</td><td><code>PDMUX_PREEMPT_LOG=&lt;path&gt;</code></td><td>JSONL 이벤트 로그(아래 9절).</td></tr>
+</table>
+<p>패치된 트리에서 런타임 변수를 하나도 켜지 않으면 컨트롤러가 <code>None</code>이고, 각 hook은 <code>is None</code> 비교 하나다. 루프는
+<code>self.waiting_queue</code>를 그대로 돌고 좌석 비교식은 0을 뺀다. 그래서 <b>Pb와 N6 두 arm은 같은 엔진 바이트 위에서 env만 다르게</b> 돌 수 있다.</p>
+<p><b>마감시각(deadline) 전달</b> — 가장 덜 침습적인 방법으로 <b>서버 쪽 규칙</b>을 택했다:
+T<sub>i</sub> = max(t_min, k × floor(입력 길이)), 마감 = 스케줄러 수신 시각(<code>Req.time_stats.scheduler_recv_time</code>) + T<sub>i</sub>.
+시뮬레이터와 같은 식이고, <b>클라이언트는 아무것도 더 보낼 필요가 없다</b>. 요청별로 바꾸고 싶을 때만
+<code>sampling_params.custom_params = {"pdmux_ttft_slo_s": T}</code>(상대 초)를 보낸다(native <code>/generate</code>는 SamplingParams가
+<code>custom_params</code>를 받는 것을 코드로 확인; OpenAI 경로는 protocol.py에 필드가 있으나 끝까지 전달되는지는 GPU에서 미확인).
+하네스는 지금처럼 요청별 송신 시각·첫 토큰 시각·토큰 시각을 기록하면 된다.</p>
+
+<h2>3. 상태기계</h2>
+<pre>
+            admit (add_one_req, 잘림)                     마지막 chunk
+ waiting ─────────────────────────────▶ chunked ─────────────────────────▶ running ─▶ done
+    ▲                                    │   ▲
+    │                     park(Pb 규칙 또는│   │ resume
+    │                     Pd decode 보호) ▼   │  (a) 같은 반복, 위치 0  = trivial
+    │                                  parked │  (b) 같은 반복, 위치 &gt;0 = yield
+    │                                    │    │  (c) 뒤 반복            = parked
+    └──── (abort: to_finish 표시 후 ──────┘    │  강제: 아무도 앞설 수 없을 때(대기열 빔·batch_is_full)
+           마지막 chunk 뒤 종료)                │        또는 루프가 빈 batch로 끝났을 때(D2/D5)
+</pre>
+<ul>
+<li><b>park</b>는 포인터 이동뿐이다: <code>self.chunked_req</code> → <code>controller.parked</code>. 이 시점의 요청 상태는
+<code>get_next_batch_to_run</code> 첫머리에서 <code>stash_chunked_request</code>(=<code>cache_unfinished_req(chunked=True)</code>)가 막 만든
+상태와 같다: <code>req_pool_idx</code> 행, 자기 <code>mamba_pool_idx</code> 칸(conv·temporal 상태), 계산된 prefix의 KV는 radix tree에 들어가
+<code>last_node</code>에 lock 1개, <code>prefix_indices</code> = 계산된 토큰. 엔진은 chunked 요청을 두 반복 사이에 원래 이 상태로 들고 있다.
+주차는 그 "사이"를 늘릴 뿐 상태를 새로 만들지 않는다.</li>
+<li><b>resume</b>는 엔진 자신의 continuation 경로 <code>PrefillAdder.add_chunked_req</code>를 쓴다(새 요청 경로 <code>add_one_req</code>를 쓰면 lock이
+2개가 된다 — 변이 시험으로 확인). 잘리면 <code>adder.new_chunked_req</code>가 되어 기존 코드가 <code>self.chunked_req</code>로 옮기고
+<code>is_chunked</code>를 올린다.</li>
+<li>판정 시각 = 매 반복 <code>_get_new_batch_prefill_raw</code> 진입(= chunk 경계). 판정이 읽는 시계는 스케줄러 프로세스의 <code>perf_counter</code>.</li>
+</ul>
+
+<h2>4. 불변식과 확인 방법</h2>
+<table>
+<tr><th>#</th><th>불변식</th><th>CPU 확인</th></tr>
+<tr><td>I1</td><td>주차 요청은 최대 1개(K=1), 진행 중 chunked도 최대 1개.</td><td>C4, 설정 시험(K&gt;1 거부)</td></tr>
+<tr><td>I2</td><td>좌석: running + chunked + parked ≤ cap(<code>pp_max_micro_batch_size</code>). 주차 요청은 can_run_list 밖에 있는 동안 좌석 1개를 차지.</td><td>C10, 변이(좌석 항 삭제 → 실패)</td></tr>
+<tr><td>I3</td><td>admit된 요청마다 radix lock 정확히 1개, 대기 요청 0개. 끝나면 전부 0.</td><td>stress 매 단계, 변이(add_one_req로 재개 → 실패)</td></tr>
+<tr><td>I4</td><td>Mamba 칸·req 칸 중복 사용 없음, 누수 없음(끝나면 전부 반환).</td><td>stress 매 단계</td></tr>
+<tr><td>I5</td><td>프롬프트 토큰은 정확히 한 번 계산된다(주차·재개로 재계산·누락 없음).</td><td>stress 끝 검사</td></tr>
+<tr><td>I6</td><td>한 요청은 한 곳에만(waiting / running / chunked / parked).</td><td>stress 매 단계</td></tr>
+<tr><td>I7</td><td>주차 요청이 있는데 그 반복이 빈 step이 되지 않는다(빈 step이면 엔진의 idle 누수 검사 <code>check_memory</code>가 경고/오류).</td><td>stress, C3, 변이(강제 재개 삭제 → 실패)</td></tr>
+<tr><td>I8</td><td>KV 과약정 없음: 주차 중에 앞서 들어온 요청이 주차 요청의 남은 chunk 몫을 먹지 못한다(D4 예약).</td><td>stress, 변이(예약 삭제 → 과약정)</td></tr>
+<tr><td>I9</td><td>런타임 OFF = 패치 전 엔진: 같은 입력에 batch 구성이 한 단계씩 같다.</td><td>C0(25 seed, 패치 전·후 scheduler.py 비교)</td></tr>
+<tr><td>I10</td><td>판정 값이 봉인 시뮬레이터 정책 코드와 같다.</td><td>A군(slack·정렬·정지 규칙·decode 보호, 무작위 입력, 공허하지 않음 확인)</td></tr>
+</table>
+
+<h2>5. 시뮬레이터와 다른 점 (엔진 안전 때문에 넣은 것)</h2>
+<ul>
+<li><b>D1</b> 주차해도 도움이 안 되는 경우 거절: <code>batch_is_full</code>이거나 빈 좌석이 2개 미만(주차 요청 1 + 급한 요청 1).</li>
+<li><b>D2</b> 입장 루프가 빈 batch로 끝나고 주차 요청이 있으면 위치 0에서 강제 재개. 없으면 <b>교착</b>: 급한 요청이 주차 요청 자신의 KV 때문에
+NO_TOKEN으로 막히고, 주차 요청은 그 뒤에 서 있다. 시뮬레이터는 이때 "blocked"로 running 요청이 끝날 때까지 기다린다.</li>
+<li><b>D3</b> 마감 기준 시각 = 스케줄러 수신 시각(클라이언트 송신 시각 아님). 차이 ≈ 토큰화·전달 지연, 시뮬레이터의 c0 항이 이 몫.</li>
+<li><b>D4</b> 주차 중에는 그 요청의 남은 필요량(안 채운 프롬프트 + min(max_new − out, 4096))을 adder의 rem_total에서 <b>예약</b>한다.
+원 엔진은 chunk가 진행 중이면 다른 요청을 받지 않으므로 continuation(<code>add_chunked_req</code>)에 예약 검사가 없어도 됐다. 주차는 그 전제를 깬다.
+<b>CPU stress가 예약 없이는 KV 과약정을 냈다</b>(seed 12) — 실제 엔진이면 "Prefill out of memory" 경로. 시뮬레이터는 주차 요청 몫을 예약하지 않는다.
+대가: 남은 몫이 큰 요청을 주차하면 급한 요청도 KV로 막혀 주차가 trivial로 끝날 수 있다(안전, 이득 없음).</li>
+<li><b>D5</b> 강제 재개도 min(chunk 예산, rem_total) 안에서만. 그것이 0 이하이고 running이 있으면 그 반복은 decode가 돌아 KV를 비운다.
+running도 없을 때만 엔진의 원래 강제 continuation(chunk 예산 그대로)을 쓴다.</li>
+<li>주차 요청 재개 때 시뮬레이터의 NO_TOKEN 검사(<code>extend + min(max_new−out, CLIP) ≥ rem_total</code>)는 하지 않는다. 엔진의 continuation 경로를 그대로 쓴다.</li>
+</ul>
+
+<h2>6. 무엇이 깨질 수 있나 (열린 위험)</h2>
+<ol>
+<li><b>radix lock 누수</b>: 재개를 새 요청 경로로 하면 lock 2개 → 영구 비축출 KV. 현재 continuation 경로라 1개(CPU 확인). 실제
+<code>MambaRadixCache.cache_unfinished_req</code>/<code>inc_lock_ref</code>는 CPU에서 fake로 대체했다 — <b>실제 radix·mamba tree의 lock·축출은 GPU 게이트에서만 확인된다.</b></li>
+<li><b>Mamba 칸 이중 사용</b>: 주차 중 칸은 해제되지 않는다(<code>mamba_pool_idx</code> 유지, <code>HybridReqToTokenPool.alloc</code>은 기존 칸 재사용).
+stash 때마다 tree로 fork되는 Mamba 사본 1개가 주차 요청의 lock에 묶여 축출되지 않는다 — chunked 1 + parked 1이면 base보다 tree 사본 1개 더.
+Mamba pool이 빠듯한 설정에서는 <code>cache_unfinished_req</code>의 "Can not alloc mamba cache" assert 위험이 base보다 크다(미측정).</li>
+<li><b>overlap 스케줄러</b>: 거부(fail-fast). Job 3은 mamba <code>no_buffer</code> + radix ON이라 overlap이 꺼져 있었다. overlap에서는 직전 chunk 결과가
+아직 처리되지 않은 상태로 주차될 수 있고 <code>is_chunked</code>·future token 경로가 얽힌다 — 이번 범위 밖. <code>extra_buffer</code>(ping-pong track)도 거부.</li>
+<li><b>idle 누수 검사</b>: 주차 요청이 있는데 batch가 None이면 <code>self_check_during_idle → check_memory</code>가 req 칸·Mamba 칸을 누수로 본다
+(기본 경고, <code>SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_IDLE</code>면 오류). D2/D5로 막았으나 남은 틈: Pd 모드에서 decode 보호로 prefill을 건너뛴 반복에
+decode 쪽 회수(retract)가 running을 모두 비우는 경우. N6·Pb 단독에서는 이 틈이 없다.</li>
+<li><b>TP/DP/PP &gt; 1</b>: 거부. 판정이 rank별 로컬 시계를 읽으므로 rank마다 batch가 갈라진다.</li>
+<li><b>중단(abort)</b>: 주차 요청은 대기열에도 running에도 없어 원 코드가 못 찾는다 → hook으로 <code>to_finish</code> 표시. 진행 중 chunked 요청 중단과 같은
+"method 3"(남은 chunk를 마친 뒤 종료)이라 즉시 해제는 아니다. <code>pause_generation(retract)</code>는 원 코드가 <code>chunked_req</code>를 None으로 만드는데
+주차 요청은 다루지 않는다 — 미지원(우리 Job은 쓰지 않음).</li>
+<li><b>수치</b>: yield 경로에서는 주차 요청의 chunk가 급한 요청과 한 extend batch로 묶인다 → batch 구성이 OFF와 달라져 logprob 비트 동일을 기대할 수 없다
+(mismatch_cpu 판정 규칙). 게이트는 구성이 같은 쌍만 비트로 판정한다(8절).</li>
+<li><b>관측</b>: SGLang <code>num_running_reqs</code>·대기열 지표에 주차 요청이 안 잡힌다. 이벤트 로그로만 보인다.</li>
+<li><b>호스트 부하</b>: 매 반복 대기열 전체의 slack 계산과 정렬(O(n log n)). <code>host_s</code> 누적으로 측정한다. N6의 "놓친 요청" 집합은 rid가 누적된다(한 Job 규모에선 작음).</li>
+<li><b>CLIP 상수</b>: 예약에 쓰는 4096은 부팅 때 <code>schedule_policy.CLIP_MAX_NEW_TOKENS</code>로 덮어쓴다(env로 바뀔 수 있는 값).</li>
+<li>manifest가 <code>preempt_pb.py</code>를 해시하지 않는다(K=30 고정). ENGINE_DIGEST는 scheduler.py로 갈리고 모듈은 라벨 파일이 해시한다 —
+retract fix의 schedule_batch.py와 같은 처리. 모듈만 바뀌면 ENGINE_DIGEST가 안 바뀐다(라벨로만 보인다).</li>
+</ol>
+
+<h2>7. 재개 비용의 원천</h2>
+<ul>
+<li><b>추가 GPU 작업 없음(설계상)</b>: 복사·재계산이 없다. 재개되는 chunk는 같은 prefix에 대한 보통 extend이고 KV는 radix에, SSM 상태는 자기 Mamba 칸에 그대로 있다.</li>
+<li>호스트: <code>init_next_round_input</code>, <code>add_chunked_req</code>, 판정 계산 — 마이크로초 단위 예상(미측정, <code>host_s</code>로 잰다).</li>
+<li>간접: (a) 주차 동안 주차 요청 자신이 기다린 시간(dwell) — 이것이 실제 대가, (b) yield 경로의 extend batch 모양 변화(커널 선택·piecewise 그래프 크기),
+(c) 주차 요청의 KV·Mamba 칸이 계속 점유되어 다른 요청의 입장·radix 축출 여지가 줄어듦(D4 예약 포함).</li>
+<li>사후 기술값의 예산 "재개 1회당 약 0.2 s 미만"은 (b)(c)와 호스트 비용 합에 대한 상한으로 읽는다 — GPU에서 직접 측정해야 한다(9절 지표).</li>
+</ul>
+
+<h2>8. GPU correctness gate 계획 (미실행, 승인 필요)</h2>
+<p>기판: VESSL A100 80GB 1장, Nano-9B-v2(rev는 Job 3과 동일), radix ON, <code>--disable-overlap-schedule</code>, mamba <code>no_buffer</code>, cudagraph ON,
+chunked prefill 8192, fcfs, greedy, <code>--random-seed 1</code>. 한 Workspace/Job 안에서 <b>같은 패치 트리</b>(ENGINE_DIGEST 8a1443fc… 확인을 preflight로)로
+env만 바꿔 부팅. 경우마다 프롬프트를 고유하게 하고 <code>/flush_cache</code>.</p>
+<table>
+<tr><th>칸</th><th>내용</th><th>통과 조건</th></tr>
+<tr><td>G0</td><td>기본 트리(8d8f6720) vs 패치 트리·런타임 OFF, 단일 요청 직렬 실행(길이 1k/8k/32k/64k, 출력 64), logprob 반환</td><td>모든 토큰의 logprob <b>비트 동일</b>(구성이 같은 쌍)</td></tr>
+<tr><td>G1</td><td>패치 트리·Pb ON, 같은 단일 요청 직렬 실행(주차가 일어날 수 없음)</td><td>G0와 비트 동일, 로그의 park 0</td></tr>
+<tr><td>G2</td><td>강제 "뒤 반복 재개" 시나리오: 긴 요청 L(32k, 출력 64) 첫 chunk 뒤 짧은 S(<code>custom_params</code>로 마감 아주 짧게, S 길이 &gt; 남은 chunk 예산이 되게 해 yield가 아니라 parked가 되게)</td>
+<td>(i) 로그에 park 1·resume kind=parked, (ii) L의 출력 logprob이 L 단독 실행과 <b>비트 동일</b> — L의 모든 extend batch가 L 단독이고 chunk 경계가 같을 때만 판정
+(로그의 chunk 크기로 확인, 다르면 판정 제외로 기록), (iii) S도 S 단독과 비트 동일(S의 batch가 단독일 때), (iv) 예외·누수 경고 0</td></tr>
+<tr><td>G3</td><td>G2 + 주차 동안 다른 요청 4개가 decode(Mamba 칸 사용 중)</td><td>L 비트 동일(구성 같을 때). <b>상태 보존(KV + conv + temporal)의 핵심 판정.</b></td></tr>
+<tr><td>G4</td><td>yield 시나리오(S가 남은 예산 안에 들어감)</td><td>토큰 비교는 기술값만(구성 다름), 예외 0, 로그 resume kind=yield</td></tr>
+<tr><td>G5</td><td>D2 시나리오(KV를 작게 잡아 S가 L의 KV로 막힘) + 중단(주차 중 L abort)</td><td>교착 없음(시간 제한 안에 전부 종료), 누수 경고 0, abort 후 KV·칸 반환(<code>/get_server_info</code> 사용량이 시작값으로 복귀)</td></tr>
+<tr><td>G6</td><td>N6 ON, decode 4개 + 새 요청</td><td>로그 gate on 동안 새 prefill 입장 0, 예외 0</td></tr>
+</table>
+<p>판정량은 2026-12-14 규칙 그대로: <b>prefill 묶음 구성이 같은 쌍의 logprob 비트 같음</b>, 구성 통제가 안 되면 한 건씩 직렬 실행. "토큰 불일치 수가 기저와 비슷하다"는 통과 근거가 아니다.
+G0–G3·G5가 통과하기 전에는 Pb 경로가 "작동한다"고 쓰지 않는다. 통과해도 빈도·비용·이득 주장은 따라오지 않는다.</p>
+
+<h2>9. 서빙 비교 Job 설계 (dry-run 수준, 제출하지 않음)</h2>
+<ul>
+<li><b>arm</b>(같은 Job, 같은 패치 트리, env만 다름): <b>Pb</b>(PB=1, theta_p 4.0, tau 0, K=1) · <b>N6</b>(GATE=1, theta_g 0.1, tau 0) · 참고 arm <b>F0</b>(런타임 OFF)과
+분해 arm <b>N3</b>(PB=1, MAX_PARKED=0 = slack 정렬만; Pb 이득 중 주차 몫과 정렬 몫을 가른다). 핵심 비교 = Pb vs N6.</li>
+<li><b>trace</b>: 시뮬레이터 주 셀과 같은 Mooncake conversation 창, rate 0.4394, 같은 trace hash를 모든 arm·라운드에 고정. 출력 길이는 trace값, ignore_eos.</li>
+<li><b>반복</b>: n ≥ 4 라운드, 라운드마다 arm 순서 무작위(사전 시드), 매 arm 새 부팅 + 워밍업 + flush. 짝 = (라운드, 창). paired bootstrap CI.</li>
+<li><b>운영점</b>: cudagraph ON, <code>--disable-overlap-schedule</code>(Pb 요구조건이자 Job 3 조건), radix ON, mamba no_buffer, chunk 8192, cap은 Job 3 값.</li>
+<li><b>주 지표</b>: PREREG에 등록할 TTFT 달성률(T<sub>i</sub> = max(0.5, 5·floor(L)), 클라이언트 송신 기준) + decode 쪽 누적 마감 달성률. CLAUDE.md 게이트 4 goodput은 기술값 병기.
+TTFT/ITL p50·p95·p99, 길이 클래스별.</li>
+<li><b>메커니즘 지표</b>(이벤트 로그): park 수(urgent/decode), resume kind별 수(trivial/yield/parked/forced), 거절 수(K/infeasible), dwell 분포,
+주차 KV 토큰·초, 주차 Mamba 칸·초(= dwell 합; 칸 1개), 최대 동시 주차, gate on 반복 수, <code>host_s</code>(판정 호스트 시간).</li>
+<li><b>재개 실비용</b>: G2/G3 Workspace에서 같은 chunk(같은 prefix·크기)의 forward 시간을 주차 있음/없음으로 비교(chunk probe 또는 decode_probe EXTEND 시간).
+서빙 Job에서는 park→resume 간격과 그 반복의 step 시간으로 상한만 잡는다.</li>
+<li><b>대칭성</b>: Pb·N6 둘 다 컨트롤러와 같은 로거를 쓴다(이벤트 단위, 반복 단위 아님). F0는 로거가 없다 → F0 비교는 참고값으로만.</li>
+<li><b>접는 기준(실행 전 고정 제안)</b>: G2/G3 비트 불일치 또는 누수 경고 1건 이상이면 서빙 Job 보류. Pb − N6의 TTFT 달성률 paired CI가 0을 포함하면 "차이 없음"으로 기록.</li>
+<li>Job 크기: GPU 1장, 4 arm × 4 라운드 × (부팅 + 창 길이). 창 길이·GPU 시간 계산은 launch.sh dry-run 때 제시.</li>
+</ul>
+
+<h2>10. CPU 검증 (2026-12-14, 이 머신)</h2>
+<ul>
+<li><code>tests/test_preempt_pb.py</code>: 33개 OK(기본 트리 기준). 패치 설치 트리(scratch, <code>PDMUX_PREEMPT_ENGINE=1</code>) 기준 31개 OK, 2개 skip(패치 전 비교·빌드 시험은 그 트리에서 의미 없음).
+<ul>
+<li>A 시뮬레이터 일치: slack·정렬(tau 0 / 1.5 / inf) 600 경우, 정지 규칙 1200 경우(참 판정 20건 이상 확인), decode 보호 400 경우(놓친 요청 집합까지 일치).</li>
+<li>C 엔진: 실제 <code>_get_new_batch_prefill_raw</code>·<code>PrefillAdder</code>를 fake 세계로 구동. C0(OFF = 패치 전, 25 seed 단계별 동일), C1 yield, C2 뒤 반복 재개,
+C3 자기 KV 교착 방지, C4 K=1, C5 좌석 부족 거절, C6/C6b N6, C7 주차 중 중단, C8 idle, C9 stress(Pb·N6·Pd, 각 40 seed, 공허성 확인), C10 좌석, C11 fail-fast.</li>
+<li>D 변이: 6개는 검사 실패로 잡힘 — 좌석 항 삭제(모듈·패치 각각), 강제 재개 삭제(빈 step 단언), add_one_req로 재개(lock 2개), 예약 삭제(KV 과약정), urgent에 decode 요청 포함(시뮬레이터 불일치). D1 가드 무력화는 불변식 위반이 아니라 무익한 주차(trivial/forced 재개)로 드러남을 확인.</li>
+<li>E 빌드: 미설정/0 = 바이트 불변·라벨 없음, 1 = 설치·라벨·멱등, 이후 OFF rc 5, 잘못된 값 rc 2, 패치 역적용 = 원본과 바이트 동일.</li>
+</ul></li>
+<li>지문(<code>install_runtime.sh</code>로 로컬 dev tree 사본에 설치): 기본 <b>8d8f6720…</b>(설치 트리 전체가 패치 전 설치와 바이트 동일),
+<code>PDMUX_PREEMPT_ENGINE=1</code> → <b>8a1443fc0fd70f5f201fc9f92f5d1175b7582b5ca70918fc956fdb0c11993e06</b>,
+retract fix와 함께 → <b>0031a8ada1cfca871527c93d8ce922bd8d3ac17eec9751e7a7117ba9a51ed270</b>. 실제 scheduler 모듈 import(cpu_stub) OK.</li>
+<li>기존 회귀: run_diag_tests_with_stub.sh 190 OK(skip 7, ENGINE_DIGEST 8d8f6720), run_pd_retract_tests_with_stub.sh 22 OK,
+test_admission_probe 22 OK, test_decode_probe 49 OK, test_engine_digest 11 OK, test_conv1d_int64_patch 14 OK, test_multigpu_guard 31 OK,
+test_line_citations 33 OK, test_chunk_probe 49 OK·test_holb_probe 40 OK(cpu_stub 필요 — stub 없이는 sglang import 실패, 환경 요인).
+패치 설치 트리에서도 admission/chunk/holb probe 시험 OK.</li>
+</ul>
+
+<h2>11. 다음 단계 (사용자 승인 필요)</h2>
+<ol>
+<li>GPU correctness gate(8절 G0–G6) Workspace/Job: launch.sh dry-run → 승인 → 제출. 실행 담당 experiment-runner.</li>
+<li>서빙 비교 PREREG(9절): 지표·접는 기준·arm(N3 분해 arm 포함 여부)·설정 JSON 유지 또는 재측정 결정.</li>
+<li>K &gt; 1, overlap, extra_buffer, TP &gt; 1은 이번 범위 밖 — 필요하면 별도 결정.</li>
+</ol>
+</body>
+</html>
