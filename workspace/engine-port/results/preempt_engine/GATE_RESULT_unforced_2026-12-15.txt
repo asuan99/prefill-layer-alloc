@@ -1,0 +1,17 @@
+GATE RESULT -- unforced-resume cell (new registered cell; rules PG_RULES_unforced_2026-12-15.txt, registered and sealed before the submission).  2026-12-15.  NOT a performance claim.
+Job pdmux-preempt-engine-9008f63-20261215064837 (job-7wnnvsx69n6h), commit 9008f6329625d0b1cab8b78293d8ccb13e8a4562, resourcespec-a100x1, image ghcr.io/asuan99/sglang-py312-runtime@sha256:4414b5f9..., host job-7wnnvsx69n6h-vk7nq,
+exit_code 0, DONE + SHA256SUMS verified (fetch.sh; raw SHA256SUMS verified), runner 5.4 min, 33 trials, patched-tree ENGINE_DIGEST 8a1443fc... match=True.  Throttle flag raised by the Job (SW power cap).
+The registered G2 / G3 labels of PG_RULES_2026-12-14 are NOT changed by this cell: they stay INCONCLUSIVE(NOT_REALIZED).
+
+LABEL: PASS  (D0 PASS, D4 PASS).  No analyzer or rule correction after the run; discarded trials 0 (every TEST had the registered 6-line composition, 1 park, >= 1 resume kind=parked forced=false at position 0).
+  D0: 5/5 valid TEST; L, S, R bit-equal to L-alone / S-alone / R-alone (64 positions for L; S, R one position each; ids + logprobs); REF stable (5), SREF / RREF stable (3 each); leak 0.
+  D4 (4 decoders, running-req 5 on the 60 checked decode steps): same, 5/5 valid, all bit-equal, leak 0.  Boot log leak/exception strings 0.
+Mutation tests of this cell (CPU, tests/test_pgu_unforced.py): logprob perturbation of L or R -> FAIL; trials with zero unforced resumes -> discarded -> INCONCLUSIVE(NOT_REALIZED); unstable solo reference -> INCONCLUSIVE.
+
+UNFORCED RESUME COST [측정]  (A100x1, Nano, closed batch, 1 ms timestamps; resume iteration = line 2, duration = stamp(line 2) - stamp(line 1), minus median of the same-boot L-alone control chunk 2)
+  D0: n=5, per trial -2.0 / -0.0 / -3.0 / -4.0 / -2.0 ms, median -2.0 ms [IQR -3.0, -2.0]; control chunk 2 = 980.0 ms; next chunk +1.0 ms; dwell 0.896-0.901 s.
+  D4: n=5, per trial +3.0 / 0.0 / +1.0 / +3.0 / 0.0 ms, median +1.0 ms [IQR 0.0, 3.0]; control chunk 2 = 979.0 ms; next chunk +2.0 ms; dwell 0.898-0.903 s.
+  Forced result of the 2026-12-14 Job for comparison: median 0.0 ms, pooled CI [-0.25, 0.0] ms (n=160), worst cell +1.5 ms.  The unforced path costs the same order (|median| <= 2 ms, n=5 per D, descriptive only).
+Scope / caveats: closed batch, one host, one boot, 5 TEST per condition; R is placed behind L by the deadline override (R 1000 s vs L 600 s), so the scenario realizes "L admitted alone in its batch from the loop";
+the co-batched variant (a resumed L sharing a batch with another request, which shifts L's chunk sizes) is not covered and could not be judged by bit-equality.
+Files: pgu_runs/<job>/{ANALYSIS_UNFORCED.json, raw.tar.gz(+sha256), engine_digest_patched.txt, RUN_DONE.json}, vessl/<job>/.

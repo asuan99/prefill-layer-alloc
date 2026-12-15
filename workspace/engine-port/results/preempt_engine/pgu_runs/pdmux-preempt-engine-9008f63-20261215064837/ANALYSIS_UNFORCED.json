@@ -1,0 +1,191 @@
+{
+ "conditions": {
+  "D0": {
+   "refs_valid": 5,
+   "tests_valid": 5,
+   "L_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "S_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "R_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "leak_hits": 0,
+   "label": "PASS",
+   "resume_cost": {
+    "n": 5,
+    "per_trial_s": [
+     {
+      "tid": "u-test-D0-0",
+      "resume_s": -0.002000093460083008,
+      "next_chunk_s": 0.0019998550415039062,
+      "dwell_s": 0.898420094512403,
+      "position": 0,
+      "forced": false
+     },
+     {
+      "tid": "u-test-D0-1",
+      "resume_s": -2.384185791015625e-07,
+      "next_chunk_s": 0.0009999275207519531,
+      "dwell_s": 0.9008500585332513,
+      "position": 0,
+      "forced": false
+     },
+     {
+      "tid": "u-test-D0-2",
+      "resume_s": -0.003000020980834961,
+      "next_chunk_s": -0.0010001659393310547,
+      "dwell_s": 0.8967140298336744,
+      "position": 0,
+      "forced": false
+     },
+     {
+      "tid": "u-test-D0-3",
+      "resume_s": -0.004000186920166016,
+      "next_chunk_s": -0.0010001659393310547,
+      "dwell_s": 0.8962678099051118,
+      "position": 0,
+      "forced": false
+     },
+     {
+      "tid": "u-test-D0-4",
+      "resume_s": -0.002000093460083008,
+      "next_chunk_s": 0.0009999275207519531,
+      "dwell_s": 0.9006956070661545,
+      "position": 0,
+      "forced": false
+     }
+    ],
+    "summary": {
+     "n": 5,
+     "median": -0.002000093460083008,
+     "q25": -0.003000020980834961,
+     "q75": -0.002000093460083008,
+     "min": -0.004000186920166016,
+     "max": -2.384185791015625e-07
+    },
+    "ctrl_chunk2_median_s": 0.9800000190734863,
+    "next_chunk_delta": {
+     "n": 5,
+     "median": 0.0009999275207519531,
+     "q25": -0.0010001659393310547,
+     "q75": 0.0009999275207519531,
+     "min": -0.0010001659393310547,
+     "max": 0.0019998550415039062
+    }
+   }
+  },
+  "D4": {
+   "refs_valid": 5,
+   "tests_valid": 5,
+   "L_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "S_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "R_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "leak_hits": 0,
+   "label": "PASS",
+   "resume_cost": {
+    "n": 5,
+    "per_trial_s": [
+     {
+      "tid": "u-test-D4-0",
+      "resume_s": 0.003000020980834961,
+      "next_chunk_s": 0.003999948501586914,
+      "dwell_s": 0.9022306622937322,
+      "position": 0,
+      "forced": false
+     },
+     {
+      "tid": "u-test-D4-1",
+      "resume_s": 2.384185791015625e-07,
+      "next_chunk_s": 0.0019998550415039062,
+      "dwell_s": 0.8981222752481699,
+      "position": 0,
+      "forced": false
+     },
+     {
+      "tid": "u-test-D4-2",
+      "resume_s": 0.0010001659393310547,
+      "next_chunk_s": 0.002000093460083008,
+      "dwell_s": 0.9027735125273466,
+      "position": 0,
+      "forced": false
+     },
+     {
+      "tid": "u-test-D4-3",
+      "resume_s": 0.0030002593994140625,
+      "next_chunk_s": 0.005000114440917969,
+      "dwell_s": 0.9031730787828565,
+      "position": 0,
+      "forced": false
+     },
+     {
+      "tid": "u-test-D4-4",
+      "resume_s": 2.384185791015625e-07,
+      "next_chunk_s": 0.0019998550415039062,
+      "dwell_s": 0.9002559212967753,
+      "position": 0,
+      "forced": false
+     }
+    ],
+    "summary": {
+     "n": 5,
+     "median": 0.0010001659393310547,
+     "q25": 2.384185791015625e-07,
+     "q75": 0.003000020980834961,
+     "min": 2.384185791015625e-07,
+     "max": 0.0030002593994140625
+    },
+    "ctrl_chunk2_median_s": 0.9789998531341553,
+    "next_chunk_delta": {
+     "n": 5,
+     "median": 0.002000093460083008,
+     "q25": 0.0019998550415039062,
+     "q75": 0.003999948501586914,
+     "min": 0.0019998550415039062,
+     "max": 0.005000114440917969
+    }
+   }
+  }
+ },
+ "discarded": [],
+ "boot_log_leak_hits": 0,
+ "label": "PASS",
+ "solo_refs": {
+  "S_solo_stable": true,
+  "R_solo_stable": true,
+  "S_n": 3,
+  "R_n": 3
+ }
+}
