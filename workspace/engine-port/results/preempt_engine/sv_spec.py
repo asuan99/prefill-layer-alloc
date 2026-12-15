@@ -73,6 +73,8 @@ SEND_LATE_MAX_S = 1.0                        # client send lateness (|send - arr
 LOCAL_EVENTS_DIR = "/tmp/sv_events"          # event log written on the container disk, copied into the raw tree when the server stops
 PLATFORM_EVIDENCE_RX = r"Xid|fallen off the bus|GPU is lost|Unable to determine the device handle|No devices were found|[Ee]victed|node.*(drain|NotReady)"   # recorded hardware / platform cause (rev0.2 sec 7)
 JOB3_F0_ATTAIN = {0: (0.733, 0.737), 16: (0.726, 0.726)}   # Job 3 measured F0 TTFT attainment at the same windows (two boots each), rev0.2 sec 8 substrate check
+ABORT_WAIT_S = 60.0                          # ONE shared deadline for all outstanding requests after abort_all (pf_runner.replay waits 60 s per request: 150 stuck requests = 150 min)
+PROBE_TRIES, PROBE_WAIT_S = 3, 10.0          # the end-of-window /metrics probe: a hang only when all tries fail
 HARDCAP_MIN = 190                            # per Job (timeout of the runner)
 PORT = PS.PORT
 
@@ -114,15 +116,24 @@ def server_argv() -> list:
     return PS.server_argv("nano", True, "", list(EXTRA_ARGS))
 
 
-def read_events(path) -> list:
-    out = []
+def read_events_counted(path):
+    """(events, n_bad_lines): a line that is not valid JSON (the scheduler was killed while writing) is skipped and counted, never raised."""
+    out, bad = [], 0
     try:
-        for ln in Path(path).read_text().splitlines():
-            if ln.strip():
+        for ln in Path(path).read_text(errors="replace").splitlines():
+            if not ln.strip():
+                continue
+            try:
                 out.append(json.loads(ln))
+            except ValueError:
+                bad += 1
     except OSError:
         pass
-    return out
+    return out, bad
+
+
+def read_events(path) -> list:
+    return read_events_counted(path)[0]
 
 
 def expected_echo(arm: str):

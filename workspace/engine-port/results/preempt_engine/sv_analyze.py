@@ -141,7 +141,7 @@ def load_arm(raw: Path, rd: dict, arm: str) -> dict:
     cd = d / "cells" / f"w{rd['k']}"
     A["cell"] = json.loads((cd / "cell.json").read_text()) if (cd / "cell.json").exists() else None
     A["reqs"] = load_requests(cd, A["cell"]) if A["cell"] and (cd / "requests.jsonl.gz").exists() else []
-    A["events"] = [json.loads(x) for x in (d / "preempt_events.jsonl").read_text().splitlines() if x.strip()] if (d / "preempt_events.jsonl").exists() else []
+    A["events"], A["events_bad_lines"] = V.read_events_counted(d / "preempt_events.jsonl")      # a line cut off by a kill is skipped and counted, never raised
     lp = d / "server.log"
     A["log_text"] = lp.read_text(errors="replace") if lp.exists() else ""
     return A
@@ -166,6 +166,26 @@ def _classify_leak_text(text: str) -> list:
     return out
 
 
+def arm_ready(A: dict) -> bool:
+    """The arm's server printed the ready line (boot facts) and the runner did not fail it as a boot failure."""
+    res = A.get("result") or {}
+    return bool((A.get("boot") or {}).get("facts", {}).get("ready")) and res.get("status") not in ("BOOT_FAIL", "DEAD")
+
+
+def platform_evidence(A: dict, r: dict) -> list:
+    """[M-3: OPEN USER DECISION -- behaviour unchanged] Recorded hardware / platform evidence for an arm: nvidia-smi -L failing, any line matching V.PLATFORM_EVIDENCE_RX in the recorded dmesg tail,
+    the nvidia-smi output or the server log.  A decision to accept only hardware Xids (and only lines inside the window) is a change of this one function (+ the runner's dmesg recording)."""
+    ev = []
+    gp = r.get("gpu_probe") or {}
+    if gp.get("rc") not in (None, 0):
+        ev.append(f"nvidia-smi -L rc {gp.get('rc')}: {str(gp.get('out'))[:80]}")
+    for src, txt in (("gpu_probe", gp.get("out") or ""), ("dmesg", r.get("dmesg_xid") or ""), ("server.log", A["log_text"])):
+        m = _EVIDENCE_RX.search(str(txt))
+        if m:
+            ev.append(f"{src}: {m.group(0)}")
+    return ev
+
+
 def arm_findings(A: dict, rd: dict) -> dict:
     """Everything wrong with one arm's cell, by category (PREREG rev0.2 sec 7):
        trace_hash / mode  : the arm is not the registered window / arm                               -> void the round (any arm)
@@ -179,6 +199,7 @@ def arm_findings(A: dict, rd: dict) -> dict:
     r = A["result"]
     arm = arm_of(A)
     st = r.get("status")
+    A["ready"] = arm_ready(A)
     if st == "MODE_MISMATCH":
         F["mode"].append(f"mode: status MODE_MISMATCH {r.get('reason', '')[:120]}")
     elif st == "TRACE_MISMATCH":
@@ -187,20 +208,22 @@ def arm_findings(A: dict, rd: dict) -> dict:
         F["flush"].append(f"fault: /flush_cache failed before the window ({r.get('reason', '')[:80]})")
     elif st != "OK":
         F["boot"].append(f"boot: status {st} {r.get('reason', '')[:120]}")
-    mc = V.verify_mode(arm, Path(A["dir"]) / "preempt_events.jsonl")      # re-derived from the raw event file; mode_check.json is not trusted
-    A["mode_recheck"] = mc
-    if not mc["ok"]:
-        F["mode"].append(f"mode: server record does not match arm {arm}: {mc['why']}")
-    if st in ("OK",) and (A["mode"] is None or not A["mode"].get("ok") or A["mode"].get("arm") != arm):
-        F["mode"].append(f"mode: mode_check.json missing / not ok / for another arm ({(A['mode'] or {}).get('arm')})")
+    if A["ready"]:                                            # an arm whose server never became ready has no boot event: that is a boot failure, not a mode mismatch
+        mc = V.verify_mode(arm, Path(A["dir"]) / "preempt_events.jsonl")      # re-derived from the raw event file; mode_check.json is not trusted
+        A["mode_recheck"] = mc
+        if not mc["ok"] and st != "MODE_MISMATCH":
+            F["mode"].append(f"mode: server record does not match arm {arm}: {mc['why']}")
+        if st in ("OK",) and (A["mode"] is None or not A["mode"].get("ok") or A["mode"].get("arm") != arm):
+            F["mode"].append(f"mode: mode_check.json missing / not ok / for another arm ({(A['mode'] or {}).get('arm')})")
     if A["boot"].get("arm") != arm or r.get("arm") != arm or A["boot"].get("arm_env") != V.ARM_ENV[arm]:
         F["mode"].append("mode: boot.json / result.json arm or requested env differs from the directory's arm (swapped labels?)")
     f = A["boot"].get("facts", {})
-    for k, v in V.EXPECT_BOOT.items():
-        if f.get(k) != v:
-            F["integrity"].append(f"boot: fact {k}={f.get(k)} != registered {v}")
-    if "disable_overlap_schedule=True" not in (f.get("server_args") or ""):
-        F["integrity"].append("boot: server_args dump does not show disable_overlap_schedule=True")
+    if A["ready"]:
+        for k, v in V.EXPECT_BOOT.items():
+            if f.get(k) != v:
+                F["integrity"].append(f"boot: fact {k}={f.get(k)} != registered {v}")
+        if "disable_overlap_schedule=True" not in (f.get("server_args") or ""):
+            F["integrity"].append("boot: server_args dump does not show disable_overlap_schedule=True")
     if "tree_default" in (A["boot"].get("sglang_file") or ""):
         F["integrity"].append(f"fault: sglang import path {A['boot'].get('sglang_file')} is not the patched tree")
     c = A["cell"]
@@ -239,20 +262,14 @@ def arm_findings(A: dict, rd: dict) -> dict:
         if n == 0 or miss / n > V.MISSING_MAX:
             F["window"].append(("unfinished", f"missing: {miss} of {n} requests unfinished (> {100 * V.MISSING_MAX:.0f} %)"))
         F["window"] += [(k, f"{k}: {t} in the server log after the window started") for k, t in _classify_leak_text(post)]
+    if st == "ERROR" and F["window"]:                                  # a runner exception after the window started while the server's death / hang / faults are recorded: the recorded fault decides
+        F["boot"] = [x for x in F["boot"] if not x.startswith("boot: status ERROR")]
     pre_hits = _classify_leak_text(pre)
     F["boot"] += [f"leak: {t} in the server log BEFORE the window started (boot / warm-up / idle)" for _, t in pre_hits]
     lh = r.get("leak_hits")
     if lh is None:
         F["boot"].append("leak: result.json has no leak_hits")
-    ev = []
-    gp = r.get("gpu_probe") or {}
-    if gp.get("rc") not in (None, 0):
-        ev.append(f"nvidia-smi -L rc {gp.get('rc')}: {str(gp.get('out'))[:80]}")
-    for src, txt in (("gpu_probe", gp.get("out") or ""), ("dmesg", r.get("dmesg_xid") or ""), ("server.log", A["log_text"])):
-        m = _EVIDENCE_RX.search(str(txt))
-        if m:
-            ev.append(f"{src}: {m.group(0)}")
-    F["evidence"] = ev
+    F["evidence"] = platform_evidence(A, r)
     return F
 
 
@@ -265,20 +282,44 @@ def arm_problems(A: dict, rd: dict) -> list:
 
 
 def classify_round(arms: dict, rd: dict) -> dict:
-    """PREREG rev0.2 sec 7, in the order written: round void reasons; P-only window fault -> FAIL_ENGINE_FAULT (unless platform evidence); N6 or both -> void; F0 / N3 only -> drop the arm."""
+    """PREREG rev0.2/0.3 sec 7.  Order: (1) a P-only window fault is decided FIRST -- whenever P has a valid window of its own, N6 has no finding at all, P and N6 agree on window hash and pool size, and there
+    is no platform evidence for P: the round is a P fault whatever F0 / N3 did (audit r2 M-2); (2) otherwise the round is void for: N6 fault, P and N6 both faulty, window-hash / mode mismatch of any arm,
+    flush / boot / integrity failure of P or N6, platform evidence with a P / N6 window fault, a pool-size or hash disagreement; (3) F0 / N3 problems only drop that arm for the round.
+    Cross-arm checks (pool size, hash) look only at arms whose server became ready / whose window ran."""
     out = {"round": rd["round"], "k": rd["k"], "per_arm": {}, "findings": {}, "problems": [], "void_reasons": [], "p_faults": [], "dropped": [], "status": "valid"}
     Fs = {}
     for arm in V.ARMS:
         Fs[arm] = arm_findings(arms[arm], rd)
         out["per_arm"][arm] = flat(Fs[arm])
         out["findings"][arm] = {k: ([f"{kind}: {t}" for kind, t in v] if k == "window" else v) for k, v in Fs[arm].items()}
-    void = []
-    pools = {a: arms[a].get("boot", {}).get("facts", {}).get("max_total_num_tokens") for a in V.ARMS if arms[a].get("present")}
-    if len({v for v in pools.values()}) > 1:
-        void.append(f"boot: max_total_num_tokens differs between arms {pools}")
-    hashes = {a: (arms[a].get("cell") or {}).get("trace_hash") for a in V.ARMS if arms[a].get("cell")}
-    if len({h for h in hashes.values()}) > 1:
-        void.append(f"trace: arms replayed different window hashes {hashes}")
+
+    def pool_of(a):
+        return arms[a].get("boot", {}).get("facts", {}).get("max_total_num_tokens")
+
+    def cross(arm_list):
+        """Disagreements between the given arms (ready arms only for the pool, arms with a window for the hash)."""
+        msgs = []
+        pools = {a: pool_of(a) for a in arm_list if arms[a].get("present") and arms[a].get("ready")}
+        if len(set(pools.values())) > 1:
+            msgs.append(f"boot: max_total_num_tokens differs between arms {pools}")
+        hashes = {a: (arms[a].get("cell") or {}).get("trace_hash") for a in arm_list if arms[a].get("cell")}
+        if len(set(hashes.values())) > 1:
+            msgs.append(f"trace: arms replayed different window hashes {hashes}")
+        return msgs
+
+    def own_void(arm):
+        F = Fs[arm]
+        return F["trace_hash"] + F["mode"] + F["integrity"] + F["flush"] + F["boot"]
+    win = {arm: Fs[arm]["window"] for arm in ("P", "N6")}
+    p_first = bool(win["P"]) and not own_void("P") and not flat(Fs["N6"]) and not Fs["P"]["evidence"] and not cross(["P", "N6"])
+    if p_first:
+        out["status"] = "p_fault"
+        out["p_faults"] = [f"{k}: {t}" for k, t in win["P"]]
+        out["dropped"] = [a for a in ("F0", "N3") if flat(Fs[a])]
+        out["problems"] = list(out["p_faults"])
+        out["valid"], out["p_only_fault"] = False, True
+        return out
+    void = cross(V.ARMS)
     for arm in V.ARMS:
         F = Fs[arm]
         void += [f"{arm}: {x}" for x in F["trace_hash"] + F["mode"]]                       # any arm: wrong window / wrong mode
@@ -286,7 +327,6 @@ def classify_round(arms: dict, rd: dict) -> dict:
             void += [f"{arm}: {x}" for x in F["integrity"] + F["flush"] + F["boot"]]
         elif F["integrity"] or F["flush"] or F["boot"] or F["window"]:
             out["dropped"].append(arm)                                                        # F0 / N3 only: that arm's values for this round are left out
-    win = {arm: Fs[arm]["window"] for arm in ("P", "N6")}
     for arm in ("P", "N6"):
         if win[arm] and Fs[arm]["evidence"]:
             void.append(f"{arm}: window fault {[k for k, _ in win[arm]]} with recorded platform evidence {Fs[arm]['evidence']} (hardware / platform cause: the round is void, not a P failure)")
@@ -294,7 +334,7 @@ def classify_round(arms: dict, rd: dict) -> dict:
         out["status"], out["void_reasons"] = "void", void
     elif win["N6"]:
         out["status"], out["void_reasons"] = "void", [f"N6: window fault {[k for k, _ in win['N6']]}" + (" (P also faulted)" if win["P"] else "")]
-    elif win["P"]:
+    elif win["P"]:                                                                              # reached only through a rule that kept p_first false without a void reason (defensive)
         out["status"] = "p_fault"
         out["p_faults"] = [f"{k}: {t}" for k, t in win["P"]]
     out["problems"] = out["void_reasons"] + out["p_faults"]
@@ -719,6 +759,20 @@ def attempt_report(path, part: str, sp: dict) -> dict:
     return rep, J
 
 
+def no_comparison(res: dict, JA: dict, JB: dict, sp: dict) -> dict:
+    """[M-5: OPEN USER DECISION -- behaviour unchanged] A missing / invalid / timed-out Job gives NO_COMPARISON: nothing in an unusable Job is scored, including a P fault recorded before a timeout.
+    Counting such a fault (FAIL_ENGINE_FAULT from any usable attempt, even when the other Job is missing) is a change of this one function."""
+    bad = [p for p, J in (("A", JA), ("B", JB)) if not J["valid"]]
+    res["verdict"] = "NO_COMPARISON"
+    res["reason"] = f"Job(s) {bad} missing or invalid -> no arm comparison is computed (PREREG sec 5/7)"
+    vo = {}
+    for p, J in (("A", JA), ("B", JB)):          # validity + counters only: attainment is never computed on this path
+        if J["present"] and J.get("run_done"):
+            vo[p] = [strip(R) for R in build_rounds(J, sp, with_metrics=False)]
+    res["rounds_validity_only"] = vo
+    return res
+
+
 def compare(job_a, job_b, boot_reps: int = V.BOOT_REPS, replaced=None) -> dict:
     """job_a / job_b = the attempts that count; replaced = {"A": [paths], "B": [paths]} earlier attempts of the same Job that are replaced whole (rev0.2 sec 7: only for a void reason, never after
     FAIL_ENGINE_FAULT or UNRESOLVED).  All attempts are listed in the result."""
@@ -743,15 +797,7 @@ def compare(job_a, job_b, boot_reps: int = V.BOOT_REPS, replaced=None) -> dict:
         res["verdict"], res["reason"] = "NO_COMPARISON", f"replacement without a void reason (attempt(s) {[r['path'] for r in no_void]} were valid): a Job is replaced for a void reason only"
         return res
     if not (JA["valid"] and JB["valid"]):
-        bad = [p for p, J in (("A", JA), ("B", JB)) if not J["valid"]]
-        res["verdict"] = "NO_COMPARISON"
-        res["reason"] = f"Job(s) {bad} missing or invalid -> no arm comparison is computed (PREREG sec 5/7)"
-        vo = {}
-        for p, J in (("A", JA), ("B", JB)):          # validity + counters only: attainment is never computed on this path
-            if J["present"] and J.get("run_done"):
-                vo[p] = [strip(R) for R in build_rounds(J, sp, with_metrics=False)]
-        res["rounds_validity_only"] = vo
-        return res
+        return no_comparison(res, JA, JB, sp)
     rounds = build_rounds(JA, sp) + build_rounds(JB, sp)
     res["rounds"] = [strip(R) for R in rounds]
     res["substrate"] = {"A": substrate(Path(JA["raw"])), "B": substrate(Path(JB["raw"]))}

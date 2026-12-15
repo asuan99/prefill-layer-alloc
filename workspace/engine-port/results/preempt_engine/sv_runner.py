@@ -21,6 +21,7 @@ import re
 import shutil
 import signal
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -96,6 +97,70 @@ def arm_env(ctx, arm: str, events_path: str, cache: str) -> dict:
     return env
 
 
+def sv_replay(ctx, reqs: list, tag: str, cell_s: float, drain_s: float) -> dict:
+    """pf_runner.replay with ONE change: after abort_all the outstanding requests share a single V.ABORT_WAIT_S deadline (pf_runner joins each of them for 60 s in turn: 150 stuck requests
+    would wait 150 min and end the Job as a timeout instead of a P hang).  Everything else -- arrival pacing, thread per request, the drain deadline, the record layout, `aborted_at_drain`,
+    `NO_RESULT` records -- is the same code as PFR.replay (a test compares the two on a healthy replay)."""
+    wr = PFR.wall_ref(ctx)
+    t0 = wr["perf_ns"]
+    recs, threads = [None] * len(reqs), []
+
+    def go(i, q, t_sched):
+        recs[i] = PFR.stream_request(ctx, q, f"{tag}.{q['request_id']}", False, t_sched)
+    for i, q in enumerate(reqs):
+        due = t0 + int(q["arrival_s"] * 1e9)
+        while True:
+            left = due - ctx.now_ns()
+            if left <= 0:
+                break
+            ctx.sleep(min(0.05, left / 1e9))
+        th = threading.Thread(target=go, args=(i, q, due), daemon=True)
+        th.start()
+        threads.append(th)
+    deadline = t0 + int((cell_s + drain_s) * 1e9)
+    for th in threads:
+        left = (deadline - ctx.now_ns()) / 1e9
+        th.join(timeout=max(0.0, left))
+    outstanding = [i for i, th in enumerate(threads) if th.is_alive()]
+    if outstanding:
+        try:
+            ctx.client.post_path(PS.PORT, "/abort_request", {"rid": "", "abort_all": True})
+        except Exception:  # noqa: BLE001
+            pass
+        stop = time.monotonic() + V.ABORT_WAIT_S                       # the shared deadline
+        for i in outstanding:
+            threads[i].join(timeout=max(0.0, stop - time.monotonic()))
+    still = [i for i in outstanding if threads[i].is_alive()]
+    records = []
+    for i, q in enumerate(reqs):
+        r = recs[i]
+        if r is None:
+            r = {"request_id": q["request_id"], "rid": f"{tag}.{q['request_id']}", "input_len": q["input_len"], "output_len": q["output_len"], "arrival_s": q["arrival_s"],
+                 "t_send_ns": None, "t_first_ns": None, "t_end_ns": None, "n_tokens": 0, "total_retractions": None, "finish": None,
+                 "error": "NO_RESULT (thread still alive after abort)", "meta": None, "chunks_ms": []}
+        if i in outstanding:
+            r["aborted_at_drain"] = True
+        records.append(r)
+    return {"records": records, "aborted": len(outstanding), "unjoined": len(still), "t_start_ns": t0, "wall_ref": wr}
+
+
+def probe_metrics(ctx, tries: int = None, wait: float = None) -> dict:
+    """End-of-window /metrics probe: up to V.PROBE_TRIES tries V.PROBE_WAIT_S apart; the first success is returned (no error key); `error` is set only when every try failed.  One slow or failed HTTP read
+    is not a hang."""
+    tries, wait = tries or V.PROBE_TRIES, V.PROBE_WAIT_S if wait is None else wait
+    errs = []
+    for k in range(tries):
+        s = PFR.scrape(ctx)
+        if not s.get("error"):
+            s["probe_tries"] = k + 1
+            return s
+        errs.append(s["error"])
+        if k + 1 < tries:
+            ctx.sleep(wait)
+    s["probe_tries"], s["probe_errors"] = tries, errs
+    return s
+
+
 def run_window(ctx, boot: dict, bdir: Path, rd: dict, w: dict, store) -> dict:
     """Same steps as pf_runner.run_cell, on a window built by sv_spec.window."""
     reqs = PT.build_requests(w, store)
@@ -109,9 +174,9 @@ def run_window(ctx, boot: dict, bdir: Path, rd: dict, w: dict, store) -> dict:
     s0, smi0 = PFR.scrape(ctx), PFR.smi_snapshot(ctx)
     cid = f"w{rd['k']}"
     cell_s, drain_s = V.CELL_S, V.DRAIN_S
-    rp = PFR.replay(ctx, reqs, f"{boot['boot_id']}.{cid}", cell_s, drain_s)
+    rp = sv_replay(ctx, reqs, f"{boot['boot_id']}.{cid}", cell_s, drain_s)
     ctx.sleep(1.0)
-    s1, smi1 = PFR.scrape(ctx), PFR.smi_snapshot(ctx)
+    s1, smi1 = probe_metrics(ctx), PFR.smi_snapshot(ctx)
     log1 = logp.stat().st_size if logp.exists() else 0
     cd = bdir / "cells" / cid
     PFR.dump_gz_jsonl(rp["records"], cd / "requests.jsonl.gz")

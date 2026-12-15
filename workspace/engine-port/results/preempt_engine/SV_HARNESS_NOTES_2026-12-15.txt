@@ -68,7 +68,7 @@ HOW A JOB-WIDE TIMEOUT IS TOLD APART FROM A P FAULT
   A timeout reaches the runner as SIGTERM: the arm becomes status TIMEOUT (no window result is used) and RUN_DONE.json becomes status TIMEOUT -> load_job marks the whole Job unusable -> NO_COMPARISON; no arm is scored.
   A SIGKILL after the 60 s grace leaves no RUN_DONE.json -> same.  A P hang is scored only from server-side evidence recorded INSIDE the window: request threads still alive after abort_all (cell.unjoined) or a failed
   /metrics probe at the window end while the server process is still alive; unfinished > 1 % is a separate fault kind.  A timeout cannot produce either record (the arm's cell.json is not written).
-  Residual risk: a hang that is long enough to trigger the Job-wide timeout leaves a TIMEOUT Job, not a P fault.  The 190 min cap is > 2x the typical Job, so a timeout without a hang should not happen; if it does the Job is void.
+  Residual risk: a hang that is long enough to trigger the Job-wide timeout leaves a TIMEOUT Job, not a P fault.  The 190 min cap is about 1.7x the typical Job (190 / ~110 min of runtime; about 80 min of margin), so a timeout without a hang is unlikely but possible; if it does the Job is void.
 
 WHERE THE PREREG TEXT AND THE CODE DISAGREE OR THE TEXT IS AMBIGUOUS (rev0.2)
   C1 "창 시작 뒤": faults BEFORE the window start (leak / exception strings in the boot / warm-up / idle part of the log, boot failure) are not P faults here: they void the round for P and N6 (the text says nothing).
@@ -84,3 +84,20 @@ WHERE THE PREREG TEXT AND THE CODE DISAGREE OR THE TEXT IS AMBIGUOUS (rev0.2)
   C10 section 9's "decode Δ +0.02 pp [-0.43, +0.49]" is a 16-window figure; the matched four-window simulator values here (SV_SIM_REFS) give -0.58 pp unconditional (cumulative) P - N6, joint +0.48 pp, goodput 0.767 -> 0.756.
   C11 section 10 says the Job lasts about 2.0 h / 190 min cap; with the FLUSH_FAIL stop a failed arm ends early, no change to the estimate.
   C12 rerun: "같은 봉인으로" is not checkable in the analyzer (the seal check is in sv_job.sh); compare checks the plan sha only.
+
+
+=====================================================================================================================================================================
+UPDATE 2026-12-15 (audit r2 fixes that need no user decision).  Still UNSEALED, NOT SUBMITTED.
+=====================================================================================================================================================================
+  M-1  sv_replay (sv_runner.py): pf_runner.replay with ONE change -- after abort_all the outstanding requests share a single V.ABORT_WAIT_S = 60 s deadline instead of 60 s each (150 stuck requests: 150 min -> <= 60 s).
+       A test runs both on a healthy replay (and on one with an outstanding request released by abort_all): the records are equal apart from timing fields.
+  M-2  classify_round decides a P-only window fault FIRST (P has its own valid window, N6 has no finding, P and N6 agree on window hash and pool size, no platform evidence), whatever F0 / N3 did; pool-size and
+       mode checks only look at arms whose server became ready; a boot failure is a boot finding, not a mode mismatch.  The five audit rows and "P crash + N6 boot failure stays void" are tests.
+  M-4  the end-of-window /metrics probe: 3 tries 10 s apart (V.PROBE_TRIES / PROBE_WAIT_S); `error` is recorded only when all three fail; cell.json keeps probe_tries / probe_errors.
+  MINOR 1  a cut-off event line is skipped and counted (V.read_events_counted); MINOR 3  status ERROR after the window started with a recorded server death / fault is judged by the recorded fault, ERROR with a healthy
+       server stays a boot finding (void);  MINOR 4  tests: the real CLI under `timeout` (the SIGTERM handler must be installed by main()), unfinished request = joint miss;  MINOR 6  sv_mkseal.sh refuses (rc 2) without
+       PREREG_SERVE_pb_vs_n6_rev1_*.html and puts it into the seal list.
+  MINOR 2  EXACTLY which statuses are retried (once, on a fresh boot, only when no window request was recorded): BOOT_FAIL (server died or never became ready, or the warm-up requests failed) and DEAD (server died during
+       warm-up or idle).  NOT retried: BOOT_INVALID (boot facts / pool / context / cuda-graph check failed, or the log-clock pair check of the warm-up), ERROR (runner exception), FLUSH_FAIL, MODE_MISMATCH, TRACE_MISMATCH, TIMEOUT, and anything after the window started.
+       PREREG rev0.3 line 99 ("any failure before the window is retried once") is wider than the code.
+  OPEN (user decisions, behaviour unchanged, one place each): M-3 -> sv_analyze.platform_evidence (+ the runner's dmesg recording); M-5 -> sv_analyze.no_comparison.

@@ -409,7 +409,8 @@ class TestRunnerBehaviour(unittest.TestCase):
             calls.append(events_path)
             return orig(ctx_, arm, events_path, cache)
         with mock.patch.object(R, "arm_env", spy):
-            self.go(ctx, {"flush_cache": lambda c: {"ok": True}, "scrape": lambda c: {}, "replay": lambda *a, **k: {"records": [], "aborted": 0, "unjoined": 0, "t_start_ns": 0, "wall_ref": {"perf_ns": 0, "wall_s": 0.0}}})
+            with mock.patch.object(R, "sv_replay", lambda *a, **k: {"records": [], "aborted": 0, "unjoined": 0, "t_start_ns": 0, "wall_ref": {"perf_ns": 0, "wall_s": 0.0}}):
+                self.go(ctx, {"flush_cache": lambda c: {"ok": True}, "scrape": lambda c: {}})
         self.assertTrue(all(p.startswith(str(self.tmp / "localev")) for p in calls), calls)       # scheduler writes on the local disk, not in the raw tree
         self.assertTrue((self.tmp / "raw" / "boots" / "R1_P" / "preempt_events.jsonl").exists())   # copied when the server stopped
         self.assertFalse((self.tmp / "raw" / "boots" / "R1_F0" / "preempt_events.jsonl").exists())  # F0: no controller, no file
@@ -553,13 +554,13 @@ class TestEndToEndRealPath(unittest.TestCase):
         cls.ctx = R.make_ctx("py", str(cls.tmp / "cache"), base_env={"PATH": "/bin"}, spawn=spawn, run_cmd=lambda argv, timeout=60: (0, "/opt/pdmux/sglang_engine_dev/python/sglang/__init__.py"),
                              sleep=lambda s: time.sleep(s / K), client=Client(), now_ns=now)
         cls.ctx.events_dir = str(cls.tmp / "localev")
-        orig = PFR.replay
+        orig = R.sv_replay
 
         def spy(ctx, reqs, tag, cell_s, drain_s):
             cls.replay_args.append((tag, len(reqs), cell_s, drain_s))
             return orig(ctx, reqs, tag, cell_s, drain_s)
         cls.rc = {}
-        with mock.patch.object(XR, "wait_ready", lambda *a, **k: ""), mock.patch.object(PFR, "replay", spy), mock.patch.object(V, "SEND_LATE_MAX_S", 120.0), \
+        with mock.patch.object(XR, "wait_ready", lambda *a, **k: ""), mock.patch.object(R, "sv_replay", spy), mock.patch.object(V, "SEND_LATE_MAX_S", 120.0), \
                 mock.patch.object(A.V, "SEND_LATE_MAX_S", 120.0):
             for j in "AB":
                 cls.rc[j] = R.run_job(cls.ctx, cls.tmp / j, j, str(TRACE))
