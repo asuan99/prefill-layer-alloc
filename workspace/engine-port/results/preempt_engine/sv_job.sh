@@ -35,11 +35,17 @@ if [[ "${PDMUX_SV_SEALED:-}" == 1 ]]; then
     || { echo "ABORT_HARNESS_DIGEST: sealed serving harness bytes differ (harness_check.txt)" >&2; exit 13; }
 fi
 
+run_runner() {   # one place for the real and the CPU-test path: the runner's return code is the Job's return code
+  timeout -k 60 "$(( hardcap_min * 60 ))" python3 "${here}/sv_runner.py" run --out "${raw}" --job "${part}" --py "${py}" --cache-root "${cache}/servers" --trace "${trace}"
+  rc=$?
+}
 rc=0
 if [[ "${PDMUX_SV_TEST_MODE:-}" != 1 ]]; then
   ngpu="$(nvidia-smi -L 2>/dev/null | grep -c '^GPU ')"
   echo "gpu_count=${ngpu}" > "${summary}/preflight.txt"
   nvidia-smi -L > "${raw}/substrate_gpu_list.txt" 2>&1 || true
+  nvidia-smi --query-gpu=uuid,name,driver_version,power.limit,power.max_limit,clocks.max.sm --format=csv > "${raw}/substrate_gpu.csv" 2>&1 || true
+  hostname > "${raw}/substrate_host.txt" 2>&1 || true
   nvidia-smi -q -d POWER,CLOCK,PERFORMANCE > "${summary}/nvidia_smi_q.txt" 2>&1 || true
   [[ "${ngpu}" == 1 ]] || { echo "ABORT_SUBSTRATE: ${ngpu} GPUs visible, the serving Job needs exactly 1" >&2; exit 16; }
   "${py}" -c "import sglang, prometheus_client" > "${summary}/image_preflight.txt" 2>&1 || { echo "ABORT_IMAGE: sglang / prometheus_client not importable" >&2; exit 13; }
@@ -50,10 +56,12 @@ if [[ "${PDMUX_SV_TEST_MODE:-}" != 1 ]]; then
   cmp -s "${eng}/src/multiplex/preempt_pb.py" "${runtime}/sglang/srt/multiplex/preempt_pb.py" || { echo "ABORT_ENGINE_DIGEST: installed preempt_pb.py differs from the commit's" >&2; exit 20; }
   python3 "${here}/sv_runner.py" preflight --trace "${trace}" --job "${part}" > "${summary}/preflight_check.json" 2>&1 \
     || { echo "ABORT_PREFLIGHT: config / trace / window hash (preflight_check.json)" >&2; exit 13; }
-  timeout -k 60 "$(( hardcap_min * 60 ))" python3 "${here}/sv_runner.py" run --out "${raw}" --job "${part}" --py "${py}" --cache-root "${cache}/servers" --trace "${trace}"
-  rc=$?
+  run_runner
 else
-  if [[ "${PDMUX_SV_TEST_SKIP_RUN:-}" == 1 ]]; then rc=0; echo "runner skipped (layout test)" > "${raw}/RUN_SKIPPED_TEST"; fi
+  if [[ "${PDMUX_SV_TEST_SKIP_RUN:-}" == 1 ]]; then rc=0; echo "runner skipped (layout test)" > "${raw}/RUN_SKIPPED_TEST"
+  elif [[ "${PDMUX_SV_TEST_RUN:-}" == 1 ]]; then   # CPU test of the return-code / hard-cap handling with a stub runner next to this script
+    run_runner
+  fi
 fi
 [[ ${rc} -eq 124 || ${rc} -eq 137 ]] && echo "{\"verdict\": \"HARDCAP_KILLED\", \"rc\": ${rc}, \"cap_min\": ${hardcap_min}}" > "${summary}/HARDCAP_KILLED.json"
 (cd "${raw}" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS) \

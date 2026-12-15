@@ -36,3 +36,51 @@ RULE AMBIGUITIES / POSSIBLE RULE PROBLEMS (not decided silently; the harness imp
   A11 KV over-allocation: detected only by the engine's own failure (a Prefill-out-of-memory line, any exception / assertion); there is no independent KV accounting.  The gate Job's forced-resume / unforced-resume cells are the only evidence for the reservation logic.
   A12 same GPU: both rounds of a Job run on one GPU; the two Jobs may land on different hosts / GPUs (rounds are paired inside a Job only); GPU uuid / host are recorded by job_entry (substrate.json), not checked by the analyzer.  Clock / power-cap events are recorded (smi snapshots per cell, job-level clk.csv) and not used in the verdict.
   A13 requests the PREREG excludes by context length (input + output > 131072): the count is recorded in cell.json; the four windows have 0 exclusions.
+
+=====================================================================================================================================================================
+UPDATE 2026-12-15 (after audit r1 and the user's rule decisions): what changed in the harness.  Still UNSEALED, NOT SUBMITTED.
+=====================================================================================================================================================================
+AUDIT FIXES (no label effect)
+  M5   tests: real run_job / run_arm / run_window / pf_runner.replay path with a stub client and a 300x clock (tests/test_sv_serve_m5.py::TestEndToEndRealPath; needs the Mooncake trace) with checks that
+       the replay got n = registered, cell_s = 600, drain_s = 300, rate 0.4394 in cell.json, flush before the window, every request ignore_eos / temperature 0; cases either side of 3 pp, n = 100 / 99,
+       exactly 1 % unfinished; one test per fault string (before and after the window start); one test per validity check; literal-constant tests.
+  M5   mutation re-run of the auditor's 22 mutants: see the report (scratch copy; not part of the repo).
+  2    a failed /flush_cache: the runner stops the arm (status FLUSH_FAIL, no window run) and the analyzer rejects a cell whose flush was not ok.
+  3    SIGTERM (the Job's `timeout`): handler -> Terminated -> the running arm's server is stopped, its result.json says TIMEOUT, RUN_DONE.json gets status TIMEOUT, return code 124; PROGRESS.json after every arm;
+       sv_job.sh uses one run_runner function for the real and the test path and returns the runner's code.
+  5    the scheduler's event log is written under /tmp/sv_events/<pid>/ (container disk) and copied into boots/<arm>/ when the server stops; counters report host_s per Prefill batch and per controller iteration
+       (the controller exports no busy-iteration counter: a busy iteration is approximated by a Prefill batch; an engine counter would be an engine change).
+  7    verify_mode compares the FULL echo (every PreemptConfig field incl. unused theta_p / theta_g, service model, SLO rule, floor points) with V.expected_echo(arm) built from the registered config file + the arm env.
+  desc per-class joint loss; goodput / joint deltas; GPU uuid / driver / throttle-bit counts per Job (substrate); matched simulator references (sv_sim_refs.py -> SV_SIM_REFS_2026-12-15.json).
+
+RULE CHANGES OF PREREG rev0.2 (user decision 2026-12-15), implemented literally in this order (sv_analyze.compare / decide)
+  1 FAIL_ENGINE_FAULT   a window fault of P alone (server exception / leak / KV over-allocation / server death / hang / unfinished > 1 %) after the window started, N6 clean in the same round, no recorded platform evidence.
+  2 round void          N6 fault, P and N6 both faulty, window hash or mode mismatch (any arm), flush failure / boot failure / integrity failure of P or N6, platform evidence with a P / N6 window fault.
+                        F0 / N3 only: that arm's values for that round are dropped.  Valid rounds < 4 -> NO_VERDICT_INVALID_ROUNDS.
+  3 degenerate          pooled F0 over the valid F0 rounds; no valid F0 round -> "not possible", continue.
+  4 gain                mean delta >= 3 pp AND t lower bound > 0.  Unmet: upper bound < 3 pp -> FAIL_NO_GAIN, else UNRESOLVED.   (all-rounds-positive and FAIL_ROUND_SIGN removed)
+  5 harm (always computed, printed in decision.harm_flags)   class TTFT loss > 3 pp (eligible classes) -> FAIL_CLASS_LOSS;  overall unconditional cumulative loss > 3 pp OR a class JOINT loss > 3 pp -> FAIL_GUARDRAIL.
+  6 PASS                gain and no harm.
+  Rerun: compare(..., replaced={"A": [paths], "B": [paths]}): a replaced attempt must have a void reason (Job invalid or >= 1 void round) and no P-only fault; every attempt is listed in the result.
+  First output table: TTFT attainment, joint ("TTFT met AND cumulative decode met", strict: unfinished = miss) and goodput side by side (pooled and per round), printed before the verdict line.
+
+HOW A JOB-WIDE TIMEOUT IS TOLD APART FROM A P FAULT
+  A timeout reaches the runner as SIGTERM: the arm becomes status TIMEOUT (no window result is used) and RUN_DONE.json becomes status TIMEOUT -> load_job marks the whole Job unusable -> NO_COMPARISON; no arm is scored.
+  A SIGKILL after the 60 s grace leaves no RUN_DONE.json -> same.  A P hang is scored only from server-side evidence recorded INSIDE the window: request threads still alive after abort_all (cell.unjoined) or a failed
+  /metrics probe at the window end while the server process is still alive; unfinished > 1 % is a separate fault kind.  A timeout cannot produce either record (the arm's cell.json is not written).
+  Residual risk: a hang that is long enough to trigger the Job-wide timeout leaves a TIMEOUT Job, not a P fault.  The 190 min cap is > 2x the typical Job, so a timeout without a hang should not happen; if it does the Job is void.
+
+WHERE THE PREREG TEXT AND THE CODE DISAGREE OR THE TEXT IS AMBIGUOUS (rev0.2)
+  C1 "창 시작 뒤": faults BEFORE the window start (leak / exception strings in the boot / warm-up / idle part of the log, boot failure) are not P faults here: they void the round for P and N6 (the text says nothing).
+  C2 order: FAIL_ENGINE_FAULT is the first rule, so one P-only fault round gives FAIL_ENGINE_FAULT even when another round is void or fewer than 4 rounds are valid (tested, literal reading).
+  C3 "멈춤"(hang) has no test in the text: defined above (unjoined threads / failed probe while alive).  A hang without a recorded trace is only visible as unfinished > 1 %.
+  C4 platform evidence: nvidia-smi -L failing, a dmesg Xid line (dmesg may be unreadable in the container: then no evidence is recorded and the fault stands), the regex PLATFORM_EVIDENCE_RX over the server log.
+     Node eviction normally kills the Job (no RUN_DONE) -> NO_COMPARISON, not a P fault.
+  C5 "모드 불일치" voids the round for ANY arm (literal); "flush 실패" only for P / N6 (F0 / N3: the arm is dropped).  A boot failure of F0 / N3 drops the arm; of P / N6 voids (the text lists neither).
+  C6 gain label vs harm: when the gain condition is unmet the label is FAIL_NO_GAIN / UNRESOLVED and the harm flags are printed beside it; when both harms fire the combined label FAIL_CLASS_LOSS_AND_GUARDRAIL is mine (the text defines two labels).
+  C7 "등급별 둘 다 손실" = pooled joint(strict) loss N6 - P in classes whose pooled n >= 100 in BOTH arms; a class that loses a request of P's own faults is not special-cased.
+  C8 section 8 "시뮬레이터 Δ가 서빙 (a) 구간 밖": the interval is for the MEAN of the per-round deltas, so the simulator's mean window delta (5.20 pp) is used (the request-pooled 5.02 pp is reported too).
+  C9 F0 vs Job 3 substrate numbers (0.733/0.737, 0.726/0.726) were recomputed from the Job 3 raw cells with ps_load / ps_metrics: they agree with the audit's figures.
+  C10 section 9's "decode Δ +0.02 pp [-0.43, +0.49]" is a 16-window figure; the matched four-window simulator values here (SV_SIM_REFS) give -0.58 pp unconditional (cumulative) P - N6, joint +0.48 pp, goodput 0.767 -> 0.756.
+  C11 section 10 says the Job lasts about 2.0 h / 190 min cap; with the FLUSH_FAIL stop a failed arm ends early, no change to the estimate.
+  C12 rerun: "같은 봉인으로" is not checkable in the analyzer (the seal check is in sv_job.sh); compare checks the plan sha only.

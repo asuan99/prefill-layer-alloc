@@ -69,6 +69,10 @@ BOOT_REPS = 10000
 SIM_REF = {"F0": 0.768, "N6": 0.836}         # PREREG sec 8 simulator transfer check (descriptive)
 SIM_TOL = 0.05
 LEAK_RX = r"memory leak|Traceback|Scheduler hit an exception|out of memory|NotImplementedError|AssertionError"   # retractions are NOT a fault here (counted, section 6)
+SEND_LATE_MAX_S = 1.0                        # client send lateness (|send - arrival|) above this voids the arm (Job 3 maximum: 1.7 ms)
+LOCAL_EVENTS_DIR = "/tmp/sv_events"          # event log written on the container disk, copied into the raw tree when the server stops
+PLATFORM_EVIDENCE_RX = r"Xid|fallen off the bus|GPU is lost|Unable to determine the device handle|No devices were found|[Ee]victed|node.*(drain|NotReady)"   # recorded hardware / platform cause (rev0.2 sec 7)
+JOB3_F0_ATTAIN = {0: (0.733, 0.737), 16: (0.726, 0.726)}   # Job 3 measured F0 TTFT attainment at the same windows (two boots each), rev0.2 sec 8 substrate check
 HARDCAP_MIN = 190                            # per Job (timeout of the runner)
 PORT = PS.PORT
 
@@ -121,10 +125,27 @@ def read_events(path) -> list:
     return out
 
 
+def expected_echo(arm: str):
+    """The FULL parsed-config echo the server must report for an arm (every field of PreemptConfig.echo except the config path): the registered config file's values with the arm's env
+    overrides applied exactly as preempt_pb.PreemptConfig.from_env does.  None for F0 (no controller)."""
+    if ARM_EXPECT[arm] is None:
+        return None
+    js = json.loads(CONFIG_JSON.read_text())
+    sm, slo = js["service_model"], js["slo"]
+    env = ARM_ENV[arm]
+    pb, gate = env.get("PDMUX_PREEMPT_PB") == "1", env.get("PDMUX_PREEMPT_GATE") == "1"
+    e = {"mode": {(True, False): "Pb", (False, True): "N6", (True, True): "Pd"}[(pb, gate)], "pb": pb, "gate": gate,
+         "theta_p": float(env.get("PDMUX_PREEMPT_THETA_P", js.get("theta_p_s", 4.0))), "tau": float(env.get("PDMUX_PREEMPT_TAU", js.get("tau_s", 0.0))),
+         "max_parked": int(env.get("PDMUX_PREEMPT_MAX_PARKED", 1)), "theta_g": float(env.get("PDMUX_PREEMPT_THETA_G", js.get("theta_g_s", 0.1))),
+         "b1": float(sm["b1_s_per_tok"]), "b2": float(sm["b2_s_per_tok2"]), "c0": float(sm["c0_s"]), "tpot": float(slo["tpot_s"]), "slo_k": float(slo["k"]),
+         "slo_t_min": float(slo["t_min_s"]), "floor_points": [[float(a), float(b)] for a, b in sorted((float(a), float(b)) for a, b in slo["floor_points"])]}
+    return e
+
+
 def verify_mode(arm: str, events_path) -> dict:
     """The arm's mode as the SERVER reports it: the controller writes a `boot` event with its parsed config at the first prefill formation.  F0 (no PB / GATE) must have created no
     controller: no boot event and no event file.  Any other arm must report exactly ARM_EXPECT (and the registered config file)."""
-    exp = ARM_EXPECT[arm]
+    exp = expected_echo(arm)
     p = Path(events_path)
     ev = read_events(p) if p.exists() else []
     boots = [e for e in ev if e.get("ev") == "boot"]
@@ -137,11 +158,9 @@ def verify_mode(arm: str, events_path) -> dict:
         out["why"] = f"{len(boots)} boot events (expected exactly 1 after the warm-up prefill)"
         return out
     cfg = boots[0].get("config") or {}
-    out["echo"] = {k: cfg.get(k) for k in ("mode", "pb", "gate", "theta_p", "tau", "max_parked", "theta_g", "config_path")}
-    bad = [f"{k}: server {cfg.get(k)!r} != expected {v!r}" for k, v in exp.items() if cfg.get(k) != v]
+    out["echo"] = {k: cfg.get(k) for k in list(exp) + ["config_path"]}
+    bad = [f"{k}: server {cfg.get(k)!r} != expected {v!r}" for k, v in exp.items() if (cfg.get(k) != v if k != "floor_points" else [[float(x), float(y)] for x, y in (cfg.get(k) or [])] != v)]
     if os.path.basename(str(cfg.get("config_path", ""))) != ARM_ECHO_CONFIG_BASENAME:
         bad.append(f"config_path {cfg.get('config_path')!r} is not {ARM_ECHO_CONFIG_BASENAME}")
     out["ok"], out["why"] = (not bad), "; ".join(bad)
     return out
-
-

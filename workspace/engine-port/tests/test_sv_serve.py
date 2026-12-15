@@ -37,22 +37,27 @@ def stamp(t):
 
 
 def echo_for(arm):
-    e = V.ARM_EXPECT[arm]
+    e = V.expected_echo(arm)
     if e is None:
         return None
-    cfg = {"mode": e["mode"], "pb": e["pb"], "gate": e["gate"], "theta_p": 4.0, "tau": 0.0, "max_parked": e["max_parked"], "theta_g": 0.1, "config_path": "/x/" + V.ARM_ECHO_CONFIG_BASENAME}
-    cfg.update(e)
-    return cfg
+    e["config_path"] = "/x/" + V.ARM_ECHO_CONFIG_BASENAME
+    return e
 
 
 class Spec:
     """Synthetic outcome model: request i of class c is TTFT-ok in arm a iff ok[a](i, c); decode-late iff late[a](i, c)."""
 
-    def __init__(self, deltas, class_loss=None, dec_late_p=0.0, unfinished=None):
+    def __init__(self, deltas, class_loss=None, dec_late_p=0.0, unfinished=None, n_by_round=None, lose_count=None, late_classes=()):
+        self.n_by_round = n_by_round or [N_REQ] * 4
+        self.lose_count = lose_count or {}              # class -> number of N6-ok requests of that class P misses in every round
+        self.late_classes = set(late_classes)            # classes whose tokens are late in EVERY arm (their joint attainment is 0 everywhere)
         self.deltas = deltas                    # per round: P - N6 TTFT attainment difference (fraction of N_REQ requests; may be negative)
         self.class_loss = class_loss or {}      # class -> fraction of that class's N6-ok requests that P misses
         self.dec_late_p = dec_late_p            # fraction of requests whose tokens are late in P (decode guardrail)
         self.unfinished = unfinished or {}      # (round_idx, arm) -> number of unfinished requests
+
+    def n(self, rnd):
+        return self.n_by_round[rnd]
 
     def ok(self, rnd, arm, i):
         c = M.CLASS_NAMES[i % 4]
@@ -64,13 +69,16 @@ class Spec:
             return base < 6 or (base == 6 and i % 8 == 0)
         if arm == "N6":
             return n6
-        k = round(abs(self.deltas[rnd]) * N_REQ)            # P: flip |delta| * N requests (from the class-balanced front of the list)
-        flips = [j for j in range(N_REQ) if (self.ok(rnd, "N6", j) == (self.deltas[rnd] < 0))][:k]
+        k = round(abs(self.deltas[rnd]) * self.n(rnd))      # P: flip |delta| * N requests (from the class-balanced front of the list)
+        flips = [j for j in range(self.n(rnd)) if (self.ok(rnd, "N6", j) == (self.deltas[rnd] < 0))][:k]
         v = n6
         if i in flips:
             v = not n6
         cl = self.class_loss.get(c)
         if cl and n6 and (i // 4) % 10 < round(7 * cl):
+            v = False
+        m = self.lose_count.get(c)
+        if m and n6 and i in [j for j in range(self.n(rnd)) if M.CLASS_NAMES[j % 4] == c and (j // 4) % 10 < 7][:m]:
             v = False
         return v
 
@@ -82,11 +90,12 @@ def write_arm(raw, rd, arm, spec, rnd, mode_events=True, mutate=None):
     cd.mkdir(parents=True, exist_ok=True)
     perf0 = 5_000_000_000
     recs = []
-    for i in range(N_REQ):
+    nreq = spec.n(rnd)
+    for i in range(nreq):
         L = LENS[i % 4]
         T = M.ttft_deadline(L, SP["k"], SP["floor"], SP["t_min"])
         ttft = 0.5 * T if spec.ok(rnd, arm, i) else 1.5 * T
-        step = STEP_LATE if (arm == "P" and (i % 100) / 100.0 < spec.dec_late_p) else STEP_OK
+        step = STEP_LATE if ((arm == "P" and (i % 100) / 100.0 < spec.dec_late_p) or M.CLASS_NAMES[i % 4] in spec.late_classes) else STEP_OK
         send = int(perf0 + (i * 4.0) * 1e9)
         nunf = spec.unfinished.get((rnd, arm), 0)
         ntok = OUT_LEN if i >= nunf else 1
@@ -111,8 +120,9 @@ def write_arm(raw, rd, arm, spec, rnd, mode_events=True, mutate=None):
         lines += f"[{stamp(t0 + 12.4)}] Prefill batch [9], #new-seq: 2, #new-token: 8192, #running-req: 1, \n"
     log = "The server is fired up and ready to roll!\n" + lines
     (d / "server.log").write_text(log)
-    cell = {"cell_id": f"w{rd['k']}", "boot_id": bid, "arm": arm, "round": rd["round"], "k": rd["k"], "n_requests": N_REQ, "trace_hash": rd["expect_hash"], "cell_s": 600, "drain_s": 300,
-            "wall_ref": {"perf_ns": perf0, "wall_s": t0}, "t_load_start_wall": t0, "aborted_at_drain": 0, "log_bytes": [len("The server is fired up and ready to roll!\n"), len(log)]}
+    cell = {"cell_id": f"w{rd['k']}", "boot_id": bid, "arm": arm, "round": rd["round"], "k": rd["k"], "n_requests": nreq, "trace_hash": rd["expect_hash"], "cell_s": 600, "drain_s": 300,
+            "wall_ref": {"perf_ns": perf0, "wall_s": t0}, "t_load_start_wall": t0, "aborted_at_drain": 0,
+            "flush": {"ok": True, "status": 200}, "rate": V.RATE, "n_sent_planned": nreq, "log_bytes": [len("The server is fired up and ready to roll!\n"), len(log)]}
     (cd / "cell.json").write_text(json.dumps(cell))
     (d / "preempt_events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev) if ev else "")
     if not ev:
@@ -306,7 +316,7 @@ class TestAnalyzer(Synth):
             shutil.copy(raw / "boots" / "R1_N6" / "preempt_events.jsonl", raw / "boots" / "R1_F0" / "preempt_events.jsonl")
         self.assertEqual(self.cmp(Spec(deltas=[0.08] * 4), tamperA=f0ctl)["verdict"], "NO_VERDICT_INVALID_ROUNDS")
 
-    def test_p_only_fault_voids_round_but_is_flagged(self):
+    def test_p_only_fault_is_fail_engine_fault(self):
         def crash(raw):
             f = raw / "boots" / "R3_P" / "result.json"
             j = json.loads(f.read_text())
@@ -314,9 +324,8 @@ class TestAnalyzer(Synth):
             f.write_text(json.dumps(j))
         a, b = self.both(Spec(deltas=[0.08] * 4), tamperB=crash)
         res = A.compare(a, b, boot_reps=10)
-        self.assertEqual(res["verdict"], "NO_VERDICT_INVALID_ROUNDS")
-        self.assertEqual(res["p_only_fault_rounds"], [3])
-        self.assertIn("hides a P fault", res["warning"])
+        self.assertEqual(res["verdict"], "FAIL_ENGINE_FAULT")
+        self.assertEqual(res["p_fault_rounds"], [3])
 
     def test_unfinished_requests_threshold_and_scoring(self):
         # 1 unfinished request of 120 = 0.83 % (valid) ; 2 = 1.67 % (round void)
@@ -347,12 +356,15 @@ class TestAnalyzer(Synth):
         d = res["decision"]
         self.assertGreaterEqual(d["delta_mean_pp"], 3.0)
         self.assertLessEqual(d["t_ci_df3_pp"][0], 0)
-        self.assertEqual(res["verdict"], "FAIL_NO_GAIN")
+        self.assertGreaterEqual(d["t_ci_df3_pp"][1], 3.0)
+        self.assertEqual(res["verdict"], "UNRESOLVED")              # gain not met but the interval still contains >= 3 pp: not "no gain"
 
     def test_fail_class_loss(self):
-        res = self.cmp(Spec(deltas=[0.20] * 4, class_loss={"XL": 0.45}))
+        # XL tokens are late in every arm, so the joint (TTFT AND decode) class value is 0 everywhere: only the TTFT class loss can fire
+        res = self.cmp(Spec(deltas=[0.20] * 4, class_loss={"XL": 0.45}, late_classes=("XL",)))
         d = res["decision"]
         self.assertIn("XL", d["ttft_class_loss_fail"])
+        self.assertEqual(d["decode_loss_fail_classes_joint"], [])
         self.assertEqual(res["verdict"], "FAIL_CLASS_LOSS")
 
     def test_fail_guardrail(self):
@@ -363,14 +375,6 @@ class TestAnalyzer(Synth):
     def test_fail_class_and_guardrail(self):
         res = self.cmp(Spec(deltas=[0.20] * 4, class_loss={"XL": 0.45}, dec_late_p=0.10))
         self.assertEqual(res["verdict"], "FAIL_CLASS_LOSS_AND_GUARDRAIL")
-
-    def test_round_sign_branch_is_unreachable_with_df3_but_coded(self):
-        """With 4 rounds a round with delta <= 0 forces the t lower bound <= 0 (max mean / sd = 1.5 < t / 2 = 1.59), so FAIL_ROUND_SIGN cannot occur under the registered t; reached with a patched t."""
-        with mock.patch.object(V, "T975_DF3", 0.4):
-            res = self.cmp(Spec(deltas=[0.10, 0.10, 0.10, 0.0]))
-        self.assertEqual(res["verdict"], "FAIL_ROUND_SIGN")
-        res0 = self.cmp(Spec(deltas=[0.10, 0.10, 0.10, 0.0]))
-        self.assertEqual(res0["verdict"], "FAIL_NO_GAIN")
 
     def test_p_and_n6_swap_would_flip_sign(self):
         res = self.cmp(Spec(deltas=[-0.08] * 4))
@@ -423,7 +427,7 @@ class FakeServer:
         return []
 
     def emit_boot(self, ignore_pb=False):
-        if self.mode is None:
+        if self.mode is None or "PDMUX_PREEMPT_CONFIG" not in self.env:      # the real controller raises at boot without the config file: no boot event
             return
         mode = self.mode
         if ignore_pb and mode == "Pd":

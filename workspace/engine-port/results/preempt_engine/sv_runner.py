@@ -18,6 +18,8 @@ import argparse
 import json
 import os
 import re
+import shutil
+import signal
 import sys
 import time
 from pathlib import Path
@@ -32,6 +34,19 @@ import xt_runner as XR  # noqa: E402
 
 EXIT_OK, EXIT_SETUP, EXIT_PREFLIGHT, EXIT_BOOT, EXIT_ABORT = 0, 2, 13, 17, 19
 _LEAK = re.compile(V.LEAK_RX)
+EXIT_TIMEOUT = 124
+_ACTIVE = {}                                    # the arm in progress (for the SIGTERM path)
+
+
+class Terminated(BaseException):
+    """Raised by the SIGTERM handler (the Job's `timeout`): not an Exception, so the arm's `except Exception` does not swallow it; run_arm's `finally` stops the server."""
+
+
+def install_term_handler():
+    def _h(signum, frame):
+        raise Terminated(f"signal {signum}")
+    signal.signal(signal.SIGTERM, _h)
+
 
 
 # ------------------------------------------------------------------ preflight -----------------------------------------------------
@@ -85,18 +100,22 @@ def run_window(ctx, boot: dict, bdir: Path, rd: dict, w: dict, store) -> dict:
     """Same steps as pf_runner.run_cell, on a window built by sv_spec.window."""
     reqs = PT.build_requests(w, store)
     fl = PFR.flush_cache(ctx)
+    if not fl.get("ok"):                                        # a window on a cache that could not be flushed is not comparable (Job 3's analyzer rejected such cells): do not spend 15 min on it
+        PFR.dump({"cell_id": f"w{rd['k']}", "boot_id": boot["boot_id"], "arm": boot["arm"], "flush": fl, "skipped": "FLUSH_FAIL"}, bdir / "cells" / f"w{rd['k']}" / "cell.json")
+        return {"n_requests": 0, "aborted_at_drain": 0, "flush_fail": True}
     ctx.sleep(2.0)
     logp = bdir / "server.log"
     log0 = logp.stat().st_size if logp.exists() else 0
     s0, smi0 = PFR.scrape(ctx), PFR.smi_snapshot(ctx)
     cid = f"w{rd['k']}"
-    rp = PFR.replay(ctx, reqs, f"{boot['boot_id']}.{cid}", V.CELL_S, V.DRAIN_S)
+    cell_s, drain_s = V.CELL_S, V.DRAIN_S
+    rp = PFR.replay(ctx, reqs, f"{boot['boot_id']}.{cid}", cell_s, drain_s)
     ctx.sleep(1.0)
     s1, smi1 = PFR.scrape(ctx), PFR.smi_snapshot(ctx)
     log1 = logp.stat().st_size if logp.exists() else 0
     cd = bdir / "cells" / cid
     PFR.dump_gz_jsonl(rp["records"], cd / "requests.jsonl.gz")
-    meta = {"cell_id": cid, "boot_id": boot["boot_id"], "arm": boot["arm"], "round": rd["round"], "k": rd["k"], "seed": rd["seed"], "rate": V.RATE, "cell_s": V.CELL_S, "drain_s": V.DRAIN_S,
+    meta = {"cell_id": cid, "boot_id": boot["boot_id"], "arm": boot["arm"], "round": rd["round"], "k": rd["k"], "seed": rd["seed"], "rate": V.RATE, "cell_s": cell_s, "drain_s": drain_s, "n_sent_planned": len(reqs),
             "trace_hash": w["trace_hash"], "n_requests": len(reqs), "excluded": w["excluded"], "realized_rate": w["realized_rate"], "scale": w["scale"],
             "window_start_ms": w["window_start_ms"], "window_end_ms": w["window_end_ms"], "wall_ref": rp["wall_ref"], "t_load_start_wall": rp["wall_ref"]["wall_s"],
             "aborted_at_drain": rp["aborted"], "unjoined": rp["unjoined"], "flush": fl, "metrics0": s0, "metrics1": s1, "smi0": smi0, "smi1": smi1, "log_bytes": [log0, log1]}
@@ -112,7 +131,11 @@ def run_arm(ctx, out: Path, rd: dict, arm: str, pos: int, rows, stats, store_cac
     res = {"boot_id": bid, "arm": arm, "round": rd["round"], "pos_in_round": pos, "attempt": attempt, "status": "OK", "reason": ""}
     srv = None
     clk = []
-    events_path = str(bdir / "preempt_events.jsonl")
+    ev_dir = Path(getattr(ctx, "events_dir", V.LOCAL_EVENTS_DIR)) / f"{os.getpid()}"
+    ev_dir.mkdir(parents=True, exist_ok=True)
+    events_path = str(ev_dir / f"{bid}.a{attempt}.jsonl")           # container-local disk: the scheduler writes here, the file is copied into the raw tree when the server stops
+    final_events = bdir / "preempt_events.jsonl"
+    Path(events_path).unlink(missing_ok=True)
     try:
         env = arm_env(ctx, arm, events_path, f"{ctx.cache_root}/{bid}.a{attempt}")
         argv = V.server_argv()
@@ -155,9 +178,15 @@ def run_arm(ctx, out: Path, rd: dict, arm: str, pos: int, rows, stats, store_cac
             return res
         store = store_cache.setdefault(rd["seed"], PT.BlockStore(PT.token_seed_for(rd["seed"])))
         meta = run_window(ctx, boot, bdir, rd, w, store)
+        if meta.get("flush_fail"):
+            res.update(status="FLUSH_FAIL", reason="/flush_cache did not answer 200 before the window", alive_after=srv.alive())
+            return res
         res.update(n_requests=meta["n_requests"], aborted_at_drain=meta["aborted_at_drain"], alive_after=srv.alive())
         clk.append({"at": "end", **PFR.smi_snapshot(ctx)})
         return res
+    except Terminated:
+        res.update(status="TIMEOUT", reason="SIGTERM (Job hard cap) while this arm was running")
+        raise
     except Exception as e:  # noqa: BLE001
         res.update(status="ERROR", reason=f"{type(e).__name__}: {str(e)[:300]}")
         return res
@@ -165,6 +194,15 @@ def run_arm(ctx, out: Path, rd: dict, arm: str, pos: int, rows, stats, store_cac
         if srv is not None:
             res["alive_at_end"] = srv.alive()
             srv.stop()
+        if Path(events_path).exists():
+            shutil.copyfile(events_path, final_events)
+        try:                                                  # platform evidence (rev0.2 sec 7): GPU visibility and kernel Xid messages, recorded for every arm
+            rc_g, out_g = ctx.run_cmd(["nvidia-smi", "-L"], 30)
+            res["gpu_probe"] = {"rc": rc_g, "out": str(out_g)[:300]}
+            rc_d, out_d = ctx.run_cmd(["bash", "-c", "dmesg 2>/dev/null | grep -i xid | tail -3"], 30)
+            res["dmesg_xid"] = str(out_d)[:300] if rc_d == 0 else ""
+        except Exception as e:  # noqa: BLE001
+            res["gpu_probe"] = {"rc": 127, "out": f"probe failed: {type(e).__name__}"}
         try:
             res["leak_hits"] = len(_LEAK.findall((bdir / "server.log").read_text(errors="replace")))
         except OSError:
@@ -187,18 +225,27 @@ def run_job(ctx, out: Path, job: str, trace_path) -> int:
     store_cache = {}
     t0 = time.time()
     results = []
-    for rd in pl["rounds"]:
-        for pos, arm in enumerate(rd["order"]):
-            r = run_arm(ctx, out, rd, arm, pos, rows, stats, store_cache)
-            if r["status"] in ("BOOT_FAIL", "DEAD") and r.get("n_requests") is None:
-                r2 = run_arm(ctx, out, rd, arm, pos, rows, stats, store_cache, attempt=1)       # one retry on a fresh boot, only before the window ran
-                r["retried"] = True
+    plan_sha = V.sha({k: v for k, v in pl.items()})
+
+    def write(status):
+        PFR.dump({"job": JOB_ID(job), "part": job, "status": status, "plan_sha": plan_sha, "boots": results, "elapsed_min": (time.time() - t0) / 60.0}, out / ("RUN_DONE.json" if status != "RUNNING" else "PROGRESS.json"))
+    try:
+        for rd in pl["rounds"]:
+            for pos, arm in enumerate(rd["order"]):
+                r = run_arm(ctx, out, rd, arm, pos, rows, stats, store_cache)
+                if r["status"] in ("BOOT_FAIL", "DEAD") and r.get("n_requests") is None:
+                    r["retried"] = True
+                    results.append(r)
+                    write("RUNNING")
+                    r = run_arm(ctx, out, rd, arm, pos, rows, stats, store_cache, attempt=1)       # one retry on a fresh boot, only before the window ran
                 results.append(r)
-                r = r2
-            results.append(r)
+                write("RUNNING")                                                                    # progress after every arm
+    except Terminated:
+        results.append({"boot_id": "(interrupted)", "status": "TIMEOUT", "reason": "SIGTERM before the Job finished"})
+        write("TIMEOUT")
+        return EXIT_TIMEOUT
     ok = all(r["status"] == "OK" for r in results if not r.get("retried"))
-    PFR.dump({"job": JOB_ID(job), "part": job, "status": "DONE" if ok else "INCOMPLETE", "plan_sha": V.sha({k: v for k, v in pl.items()}), "boots": results,
-              "elapsed_min": (time.time() - t0) / 60.0}, out / "RUN_DONE.json")
+    write("DONE" if ok else "INCOMPLETE")
     return EXIT_OK if ok else EXIT_ABORT
 
 
@@ -223,6 +270,7 @@ def main(argv=None) -> int:
         res = preflight(a.trace, a.job)
         print(json.dumps(res, indent=1))
         return EXIT_OK if not res["problems"] else EXIT_PREFLIGHT
+    install_term_handler()
     ctx = make_ctx(a.py, a.cache_root)
     return run_job(ctx, Path(a.out), a.job, a.trace)
 
