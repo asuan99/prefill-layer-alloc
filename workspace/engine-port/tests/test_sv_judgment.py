@@ -150,25 +150,25 @@ class TestPOnlyFaultKinds(Synth):
             res = self.cmp(Spec(deltas=[0.08] * 4, unfinished={(0, "P"): 1}, n_by_round=nb))
         self.assertNotEqual(res["verdict"], "FAIL_ENGINE_FAULT")
 
-    def test_a_job_wide_timeout_in_a_p_window_is_not_scored_against_p(self):
-        """The runner turns SIGTERM into arm status TIMEOUT and RUN_DONE status TIMEOUT with no cell for the interrupted arm: the Job is unusable, nobody is scored.  A hang is different: it needs
+    def test_an_external_termination_in_a_p_window_is_not_scored_against_p(self):
+        """The runner turns SIGTERM into arm status TERMINATED and RUN_DONE status TERMINATED with no cell for the interrupted arm: the Job is unusable, nobody is scored.  A hang is different: it needs
         server-side evidence in the cell (request threads alive after abort_all, a failed /metrics probe while the process lives), which a SIGTERM never produces."""
         def timeout(raw):
             shutil_rmtree(raw / "boots" / "R3_P" / "cells")
-            p_result(raw, 3, "P", status="TIMEOUT", reason="SIGTERM (Job hard cap) while this arm was running", alive_after=None)
+            p_result(raw, 3, "P", status="TERMINATED", reason="SIGTERM from outside the Job while this arm was running", alive_after=None)
             for r in (3, 4):
                 for arm in ("N6", "F0", "N3"):
                     if (r, arm) != (3, "N6") and r == 4:
                         pass
-            edit_json(raw / "RUN_DONE.json", status="TIMEOUT")
+            edit_json(raw / "RUN_DONE.json", status="TERMINATED")
         a, b = self.both(GOOD, tamperB=timeout)
         res = A.compare(a, b, boot_reps=10)
         self.assertEqual(res["verdict"], "NO_COMPARISON")
-        self.assertIn("timeout", res["reason"].lower() + json.dumps(res["jobs"]["B"]["problems"]).lower())
+        self.assertIn("terminated", res["reason"].lower() + json.dumps(res["jobs"]["B"]["problems"]).lower())
         self.assertNotEqual(res["verdict"], "FAIL_ENGINE_FAULT")
 
-    def test_status_timeout_arm_alone_is_a_boot_class_finding_not_a_window_fault(self):
-        a, b = self.both(GOOD, tamperB=lambda raw: (shutil_rmtree(raw / "boots" / "R3_P" / "cells"), p_result(raw, 3, "P", status="TIMEOUT", alive_after=None)))
+    def test_status_terminated_arm_alone_is_a_boot_class_finding_not_a_window_fault(self):
+        a, b = self.both(GOOD, tamperB=lambda raw: (shutil_rmtree(raw / "boots" / "R3_P" / "cells"), p_result(raw, 3, "P", status="TERMINATED", alive_after=None)))
         R = A.build_rounds(A.load_job(b, "B"), A.slo_params(), with_metrics=False)[0]
         self.assertEqual(R["validity"]["status"], "void")
 

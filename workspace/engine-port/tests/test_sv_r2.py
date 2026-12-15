@@ -1,5 +1,5 @@
 """Acceptance tests of the audit r2 fixes (AUDIT_serve_harness_r2_2026-12-15.md): M-1 shared abort deadline, M-2 P fault decided before voiding, M-4 probe retries, MINOR 1, 2, 3, 4, 6.
-M-3 (which Xids excuse P) and M-5 (P faults recorded before a Job timeout) are OPEN user decisions: the tests named *_open_* pin today's behaviour so a change is a conscious one."""
+M-3 (which Xids excuse P) and M-5 (P faults recorded before an external Job termination) are OPEN user decisions: the tests named *_open_* pin today's behaviour so a change is a conscious one."""
 import json
 import os
 import re
@@ -259,7 +259,7 @@ class TestMinors(Synth):
 
     def test_minor2_exactly_which_statuses_are_retried(self):
         retried = {}
-        for status in ("BOOT_FAIL", "DEAD", "BOOT_INVALID", "ERROR", "FLUSH_FAIL", "MODE_MISMATCH", "TRACE_MISMATCH", "TIMEOUT", "OK"):
+        for status in ("BOOT_FAIL", "DEAD", "BOOT_INVALID", "ERROR", "FLUSH_FAIL", "MODE_MISMATCH", "TRACE_MISMATCH", "TERMINATED", "OK"):
             calls = []
 
             def run_arm(ctx, out, rd, arm, pos, rows, stats, store_cache, attempt=0, status=status):
@@ -288,7 +288,7 @@ class TestMinors(Synth):
         self.assertFalse(f["joint_strict"])                     # strict: unfinished = joint miss (first token on time -> TTFT still met)
         self.assertFalse(f["dec"])
 
-    def test_minor4_cli_sigterm_under_timeout_stops_server_and_writes_timeout(self):
+    def test_minor4_cli_external_sigterm_stops_server_and_writes_terminated(self):
         driver = Path(tempfile.mkdtemp()) / "drv.py"
         driver.write_text('''import sys, os
 from pathlib import Path
@@ -314,10 +314,10 @@ sys.exit(R.main(["run", "--out", str(o / "raw"), "--job", "A", "--py", "py", "--
             subprocess.run(["timeout", "-k", "20", "3", sys.executable, str(driver), str(d)], capture_output=True, text=True, timeout=60)
             rd = d / "raw" / "RUN_DONE.json"
             self.assertTrue(rd.exists(), "no RUN_DONE.json: the SIGTERM handler is not installed by main()")
-            self.assertEqual(json.loads(rd.read_text())["status"], "TIMEOUT")
-            self.assertEqual(json.loads((d / "raw/boots/R1_F0/result.json").read_text())["status"], "TIMEOUT")
+            self.assertEqual(json.loads(rd.read_text())["status"], "TERMINATED")
+            self.assertEqual(json.loads((d / "raw/boots/R1_F0/result.json").read_text())["status"], "TERMINATED")
             pid = int((d / "pid").read_text())
-            self.assertFalse(os.path.exists(f"/proc/{pid}"), "the server survived the Job's timeout")
+            self.assertFalse(os.path.exists(f"/proc/{pid}"), "the server survived the external SIGTERM")
 
     def test_minor6_seal_list_holds_the_rev1_prereg_and_refuses_without_it(self):
         root = Path(tempfile.mkdtemp())
@@ -348,8 +348,8 @@ class TestOpenDecisionsPinned(Synth):
     def test_open_m3_there_is_one_function_for_the_evidence(self):
         self.assertTrue(callable(A.platform_evidence))
 
-    def test_open_m5_a_p_fault_before_a_job_timeout_is_not_counted_today(self):
-        a, b = self.both(GOOD, tamperA=both(pcrash, lambda w: ed(w / "RUN_DONE.json", status="TIMEOUT")))
+    def test_open_m5_a_p_fault_before_an_external_termination_is_not_counted_today(self):
+        a, b = self.both(GOOD, tamperA=both(pcrash, lambda w: ed(w / "RUN_DONE.json", status="TERMINATED")))
         self.assertEqual(A.compare(a, b, boot_reps=10)["verdict"], "NO_COMPARISON")                    # M-5 is open: the change belongs in sv_analyze.no_comparison
         self.assertTrue(callable(A.no_comparison))
 

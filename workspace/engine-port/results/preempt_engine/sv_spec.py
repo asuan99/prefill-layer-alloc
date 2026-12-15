@@ -75,7 +75,7 @@ PLATFORM_EVIDENCE_RX = r"Xid|fallen off the bus|GPU is lost|Unable to determine 
 JOB3_F0_ATTAIN = {0: (0.733, 0.737), 16: (0.726, 0.726)}   # Job 3 measured F0 TTFT attainment at the same windows (two boots each), rev0.2 sec 8 substrate check
 ABORT_WAIT_S = 60.0                          # ONE shared deadline for all outstanding requests after abort_all (pf_runner.replay waits 60 s per request: 150 stuck requests = 150 min)
 PROBE_TRIES, PROBE_WAIT_S = 3, 10.0          # the end-of-window /metrics probe: a hang only when all tries fail
-HARDCAP_MIN = 190                            # per Job (timeout of the runner)
+EXPECTED_JOB_MIN = (120, 144)                # prediction only (PREREG sec 10), never enforced: the Job has no time limit
 PORT = PS.PORT
 
 

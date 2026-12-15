@@ -416,7 +416,7 @@ class TestRunnerBehaviour(unittest.TestCase):
         self.assertFalse((self.tmp / "raw" / "boots" / "R1_F0" / "preempt_events.jsonl").exists())  # F0: no controller, no file
         self.assertNotIn(str(self.tmp / "raw"), "".join(calls))
 
-    def test_sigterm_stops_server_and_writes_run_done_timeout_with_progress(self):
+    def test_sigterm_stops_server_and_writes_run_done_terminated_with_progress(self):
         ctx = self.ctx()
         R.install_term_handler()
         old = signal.getsignal(signal.SIGTERM)
@@ -434,14 +434,14 @@ class TestRunnerBehaviour(unittest.TestCase):
                 rc = self.go(ctx)
         finally:
             signal.signal(signal.SIGTERM, signal.SIG_DFL)
-        self.assertEqual(rc, R.EXIT_TIMEOUT)
+        self.assertEqual(rc, R.EXIT_TERMINATED)
         done = json.loads((self.tmp / "raw" / "RUN_DONE.json").read_text())
-        self.assertEqual(done["status"], "TIMEOUT")
+        self.assertEqual(done["status"], "TERMINATED")
         self.assertEqual(len([b for b in done["boots"] if b["status"] == "OK"]), 2)          # arms finished before the signal are kept
         self.assertTrue((self.tmp / "raw" / "PROGRESS.json").exists())
         self.assertTrue(all(not s.alive() for s, _ in self.servers))                          # every server, including the interrupted one, was stopped
         res3 = json.loads((self.tmp / "raw" / "boots" / "R1_P" / "result.json").read_text())
-        self.assertEqual(res3["status"], "TIMEOUT")
+        self.assertEqual(res3["status"], "TERMINATED")
         self.assertEqual(A.load_job(self.tmp / "raw", "A")["valid"], False)
 
     def test_progress_after_each_arm(self):
@@ -497,6 +497,12 @@ class TestRunnerDeathAndRetry(TestRunnerBehaviour):
 
 
 class TestJobScriptRc(unittest.TestCase):
+    def test_no_job_time_limit(self):
+        """User decision 2026-12-16: the registered runtime is a prediction, never enforced."""
+        code = "\n".join(l for l in (PE / "sv_job.sh").read_text().splitlines() if not l.lstrip().startswith("#"))
+        self.assertNotRegex(code, r"(?i)\btimeout\b|hard_?cap")
+        self.assertFalse(hasattr(R.V, "HARDCAP_MIN"))
+
     def test_runner_return_code_is_the_job_return_code(self):
         d = tempfile.mkdtemp()
         cp = Path(d) / "workspace/engine-port/results/preempt_engine"

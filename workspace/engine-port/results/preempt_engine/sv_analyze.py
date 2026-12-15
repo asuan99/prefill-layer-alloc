@@ -702,8 +702,8 @@ def load_job(raw, part: str) -> dict:
         return J
     rdn = json.loads(rd_p.read_text())
     J["run_done"] = {k: rdn.get(k) for k in ("job", "part", "status", "plan_sha", "elapsed_min")}
-    if rdn.get("status") not in ("DONE", "INCOMPLETE"):          # INCOMPLETE = some arm did not finish: judged per round below; TIMEOUT / PREFLIGHT_FAIL / anything else = no usable Job
-        J["problems"].append(f"RUN_DONE status {rdn.get('status')} (a Job-wide timeout or abort is not scored against any arm)")
+    if rdn.get("status") not in ("DONE", "INCOMPLETE"):          # INCOMPLETE = some arm did not finish: judged per round below; TERMINATED / PREFLIGHT_FAIL / anything else = no usable Job
+        J["problems"].append(f"RUN_DONE status {rdn.get('status')} (a Job stopped from outside or aborted is not scored against any arm)")
     if rdn.get("part") != part:
         J["problems"].append(f"RUN_DONE part {rdn.get('part')!r} != expected {part!r} (job directories swapped?)")
     exp_plan = V.sha(V.plan(part))
@@ -760,7 +760,7 @@ def attempt_report(path, part: str, sp: dict) -> dict:
 
 
 def no_comparison(res: dict, JA: dict, JB: dict, sp: dict) -> dict:
-    """[M-5: OPEN USER DECISION -- behaviour unchanged] A missing / invalid / timed-out Job gives NO_COMPARISON: nothing in an unusable Job is scored, including a P fault recorded before a timeout.
+    """[M-5: OPEN USER DECISION -- behaviour unchanged] A missing / invalid / externally terminated Job gives NO_COMPARISON: nothing in an unusable Job is scored, including a P fault recorded before the termination.
     Counting such a fault (FAIL_ENGINE_FAULT from any usable attempt, even when the other Job is missing) is a change of this one function."""
     bad = [p for p, J in (("A", JA), ("B", JB)) if not J["valid"]]
     res["verdict"] = "NO_COMPARISON"

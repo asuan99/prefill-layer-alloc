@@ -6,7 +6,8 @@
 #     --target workspace/engine-port/results/preempt_engine/sv_job.sh --env PDMUX_PREEMPT_ENGINE=1 --env PDMUX_SV_PART=A|B --env PDMUX_SV_SEALED=1
 #
 # PDMUX_SV_PART = A (windows k = 0, 8) or B (k = 16, 24).  The patched tree is installed in place by install_runtime.sh (PDMUX_PREEMPT_ENGINE=1); every arm uses it, env only differs.
-# rc: 0 ok, 2 setup, 13 harness digest / image / model / trace, 16 config / unsealed / substrate, 17 boot failed, 19 runner abort, 20 engine digest, 124/137 hard cap.
+# rc: 0 ok, 2 setup, 13 harness digest / image / model / trace, 16 config / unsealed / substrate, 17 boot failed, 19 runner abort, 20 engine digest, 143 terminated from outside.
+# No Job time limit: the runtime in the PREREG is a prediction only.  Every wait inside the runner is bounded per step (boot, request, drain, abort), so the Job ends by itself.
 # Nothing here prints the environment.  Paths are lexical (results/ is a symlink to the volume in the Job).
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -20,7 +21,6 @@ raw="${summary}/raw"
 cache="${PDMUX_SV_CACHE:-${data}/runs/${name}/sv_cache}"
 runtime="${SGLANG_ENGINE_DEV:-${PDMUX_ROOT:-/opt/pdmux}/sglang_engine_dev/python}"
 trace="${PDMUX_SV_TRACE:-${HF_HOME:-${data}/hf}/raw/mooncake/conversation_trace.jsonl}"
-hardcap_min="${PDMUX_SV_HARDCAP_MIN:-190}"
 EXPECT_PREEMPT="8a1443fc0fd70f5f201fc9f92f5d1175b7582b5ca70918fc956fdb0c11993e06"
 
 if [[ "${PDMUX_SV_SEALED:-}" != 1 && "${PDMUX_SV_TEST_MODE:-}" != 1 ]]; then echo "ABORT_UNSEALED: serving harness not sealed" >&2; exit 16; fi
@@ -36,7 +36,7 @@ if [[ "${PDMUX_SV_SEALED:-}" == 1 ]]; then
 fi
 
 run_runner() {   # one place for the real and the CPU-test path: the runner's return code is the Job's return code
-  timeout -k 60 "$(( hardcap_min * 60 ))" python3 "${here}/sv_runner.py" run --out "${raw}" --job "${part}" --py "${py}" --cache-root "${cache}/servers" --trace "${trace}"
+  python3 "${here}/sv_runner.py" run --out "${raw}" --job "${part}" --py "${py}" --cache-root "${cache}/servers" --trace "${trace}"
   rc=$?
 }
 rc=0
@@ -59,16 +59,15 @@ if [[ "${PDMUX_SV_TEST_MODE:-}" != 1 ]]; then
   run_runner
 else
   if [[ "${PDMUX_SV_TEST_SKIP_RUN:-}" == 1 ]]; then rc=0; echo "runner skipped (layout test)" > "${raw}/RUN_SKIPPED_TEST"
-  elif [[ "${PDMUX_SV_TEST_RUN:-}" == 1 ]]; then   # CPU test of the return-code / hard-cap handling with a stub runner next to this script
+  elif [[ "${PDMUX_SV_TEST_RUN:-}" == 1 ]]; then   # CPU test of the return-code handling with a stub runner next to this script
     run_runner
   fi
 fi
-[[ ${rc} -eq 124 || ${rc} -eq 137 ]] && echo "{\"verdict\": \"HARDCAP_KILLED\", \"rc\": ${rc}, \"cap_min\": ${hardcap_min}}" > "${summary}/HARDCAP_KILLED.json"
 (cd "${raw}" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS) \
   && (cd "${raw}" && sha256sum --quiet -c SHA256SUMS) || { echo "ABORT_RAW_VERIFY: sha256 of ${raw} failed" >&2; [[ "${rc}" -eq 0 ]] && rc=18; }
 # validity + counters of THIS Job only (never attainment, never an arm comparison): the verdict needs both Jobs and runs locally (sv_analyze.py compare)
 if [[ -f "${raw}/RUN_DONE.json" ]]; then
-  timeout -k 30 900 python3 "${here}/sv_analyze.py" check --raw "${raw}" --job "${part}" --out "${summary}/JOB_CHECK.json" > "${summary}/JOB_CHECK_LABELS.txt" 2>&1 || true
+  python3 "${here}/sv_analyze.py" check --raw "${raw}" --job "${part}" --out "${summary}/JOB_CHECK.json" > "${summary}/JOB_CHECK_LABELS.txt" 2>&1 || true
 fi
 echo "serve ${name} part ${part}: rc=${rc} raw=${raw}"
 exit "${rc}"

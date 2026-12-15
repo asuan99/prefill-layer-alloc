@@ -35,12 +35,12 @@ import xt_runner as XR  # noqa: E402
 
 EXIT_OK, EXIT_SETUP, EXIT_PREFLIGHT, EXIT_BOOT, EXIT_ABORT = 0, 2, 13, 17, 19
 _LEAK = re.compile(V.LEAK_RX)
-EXIT_TIMEOUT = 124
+EXIT_TERMINATED = 143
 _ACTIVE = {}                                    # the arm in progress (for the SIGTERM path)
 
 
 class Terminated(BaseException):
-    """Raised by the SIGTERM handler (the Job's `timeout`): not an Exception, so the arm's `except Exception` does not swallow it; run_arm's `finally` stops the server."""
+    """Raised by the SIGTERM handler (the Job was stopped from outside: platform or user; the harness itself sets no time limit): not an Exception, so the arm's `except Exception` does not swallow it; run_arm's `finally` stops the server."""
 
 
 def install_term_handler():
@@ -99,7 +99,7 @@ def arm_env(ctx, arm: str, events_path: str, cache: str) -> dict:
 
 def sv_replay(ctx, reqs: list, tag: str, cell_s: float, drain_s: float) -> dict:
     """pf_runner.replay with ONE change: after abort_all the outstanding requests share a single V.ABORT_WAIT_S deadline (pf_runner joins each of them for 60 s in turn: 150 stuck requests
-    would wait 150 min and end the Job as a timeout instead of a P hang).  Everything else -- arrival pacing, thread per request, the drain deadline, the record layout, `aborted_at_drain`,
+    would wait 150 min before the P hang is recorded).  Everything else -- arrival pacing, thread per request, the drain deadline, the record layout, `aborted_at_drain`,
     `NO_RESULT` records -- is the same code as PFR.replay (a test compares the two on a healthy replay)."""
     wr = PFR.wall_ref(ctx)
     t0 = wr["perf_ns"]
@@ -250,7 +250,7 @@ def run_arm(ctx, out: Path, rd: dict, arm: str, pos: int, rows, stats, store_cac
         clk.append({"at": "end", **PFR.smi_snapshot(ctx)})
         return res
     except Terminated:
-        res.update(status="TIMEOUT", reason="SIGTERM (Job hard cap) while this arm was running")
+        res.update(status="TERMINATED", reason="SIGTERM from outside the Job while this arm was running")
         raise
     except Exception as e:  # noqa: BLE001
         res.update(status="ERROR", reason=f"{type(e).__name__}: {str(e)[:300]}")
@@ -306,9 +306,9 @@ def run_job(ctx, out: Path, job: str, trace_path) -> int:
                 results.append(r)
                 write("RUNNING")                                                                    # progress after every arm
     except Terminated:
-        results.append({"boot_id": "(interrupted)", "status": "TIMEOUT", "reason": "SIGTERM before the Job finished"})
-        write("TIMEOUT")
-        return EXIT_TIMEOUT
+        results.append({"boot_id": "(interrupted)", "status": "TERMINATED", "reason": "SIGTERM before the Job finished"})
+        write("TERMINATED")
+        return EXIT_TERMINATED
     ok = all(r["status"] == "OK" for r in results if not r.get("retried"))
     write("DONE" if ok else "INCOMPLETE")
     return EXIT_OK if ok else EXIT_ABORT
