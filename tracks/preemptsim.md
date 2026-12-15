@@ -16,8 +16,9 @@
 - **결정(2026-12-14, 사용자 "1 권고대로 반영 및 2 진행", `workspace/engine-port/results/preempt_sim/DECISION_2026-12-14_engine_start.md`)**: (1) 관문 결과는 claim으로 올리지 않고 "엔진 작업 착수 근거" 결정만 기록 (2) Pb형 엔진 구현 착수(진행 chunk 1 + 주차 1, 양보 경로 포함, 재개 비용 예산 < 약 0.2 s), 서빙 실증은 Pb형 대 N6형 같은 Job·n≥4·cudagraph-ON.
 - **GPU 정확성 게이트(2026-12-15 완료, Job 2개, 엔진 `8a1443fc`)**: G0·G1·G4·K1·ABORT·G5a·G6 PASS, G2/G3 등록 라벨 INCONCLUSIVE(규칙 오류; 사후 판독 PASS), 일반 재개 경로 새 칸 PASS. 재개 비용 중앙값 0 ms·정지 +1 ms(닫힌 배치). `results/preempt_engine/GATE_RESULT_pg_2026-12-14.txt`·`GATE_RESULT_unforced_2026-12-15.txt`.
 - **결정(2026-12-15, 사용자 "진행")**: 서빙 비교 = F0·N3·N6·P(=Pb+N6 gate), gate 없는 Pb 제외 · Job 2개×2 라운드 · 엔진 `8a1443fc` 고정 · 시뮬레이터 미반영 2건은 공시만. 매개변수 = 엔진 제약 재튜닝값(`preempt_sim/out_2026-12-15/`). 문서 `results/preempt_engine/PREREG_SERVE_pb_vs_n6_rev0.1_DRAFT_2026-12-15.html`.
+- **결정(2026-12-15, 사용자 "진행")**: 서빙 비교 주장 = 첫 토큰 기한까지(goodput 아님, 예상은 오히려 하락), 감사 r1(1/2) 지적에 따른 판정 규칙 5건 변경. `results/preempt_engine/AUDIT_serve_harness_r1_2026-12-15.md`, `PREREG_SERVE_pb_vs_n6_rev0.2_DRAFT_2026-12-15.html` 0-1절.
 ## 다음 행동
-1. 서빙 비교 하네스·CPU 시험 → claims-auditor 하네스 감사 1회 → 수리 → rev1 봉인 → dry-run → 사용자 제출 승인.
+1. 서빙 비교 하네스·CPU 시험 → 감사 r1 수리 → 감사 r2(diff만) → rev1 봉인 → dry-run → 사용자 제출 승인.
 2. 선택: 관문 결과 감사 r2(diff만), B 감사 r2.
 ## 사용자 결정 대기
 - 없음(다음은 봉인 뒤 dry-run 제출 승인)
