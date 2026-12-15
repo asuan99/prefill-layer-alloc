@@ -183,24 +183,13 @@ class TestPlatformEvidence(Synth):
         a, b = self.both(GOOD, tamperA=tamper)
         return A.compare(a, b, boot_reps=10)
 
-    def test_gpu_lost_voids_instead_of_failing_p(self):
+    def test_only_the_kernel_log_of_the_window_counts(self):
+        """User decision 2026-12-16: nvidia-smi output, the server log and the old result.json tail excuse nothing (more cases in test_sv_r2.TestM3HardwareXid)."""
         def t(raw):
-            p_result(raw, 1, "P", alive_after=False, gpu_probe={"rc": 9, "out": "Unable to determine the device handle for GPU 0: GPU is lost"})
-        res = self.one(t)
-        self.assertEqual(res["verdict"], "NO_VERDICT_INVALID_ROUNDS")
-        self.assertEqual(res["void_rounds"], [1])
-        self.assertTrue(any("platform evidence" in x for x in res["rounds"][0]["validity"]["void_reasons"]))
-
-    def test_xid_in_dmesg_voids(self):
-        res = self.one(lambda raw: p_result(raw, 1, "P", alive_after=False, dmesg_xid="NVRM: Xid (PCI:0000:00:04): 79, GPU has fallen off the bus."))
-        self.assertEqual(res["verdict"], "NO_VERDICT_INVALID_ROUNDS")
-
-    def test_xid_in_the_server_log_voids(self):
-        def t(raw):
-            p_result(raw, 1, "P", alive_after=False)
+            p_result(raw, 1, "P", alive_after=False, gpu_probe={"rc": 9, "out": "GPU is lost"}, dmesg_xid="NVRM: Xid (PCI:0000:01:00): 79, GPU has fallen off the bus.")
             f = raw / "boots" / "R1_P" / "server.log"
-            f.write_text(f.read_text() + "NVRM: Xid 94 contained ECC error\\n")
-        self.assertEqual(self.one(t)["verdict"], "NO_VERDICT_INVALID_ROUNDS")
+            f.write_text(f.read_text() + "NVRM: Xid (PCI:0000:01:00): 94, contained ECC error\n")
+        self.assertEqual(self.one(t)["verdict"], "FAIL_ENGINE_FAULT")
 
     def test_no_evidence_is_an_engine_fault(self):
         self.assertEqual(self.one(lambda raw: p_result(raw, 1, "P", alive_after=False, gpu_probe={"rc": 0, "out": "GPU 0: NVIDIA A100"}, dmesg_xid=""))["verdict"], "FAIL_ENGINE_FAULT")

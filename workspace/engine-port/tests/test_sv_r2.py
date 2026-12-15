@@ -1,5 +1,5 @@
 """Acceptance tests of the audit r2 fixes (AUDIT_serve_harness_r2_2026-12-15.md): M-1 shared abort deadline, M-2 P fault decided before voiding, M-4 probe retries, MINOR 1, 2, 3, 4, 6.
-M-3 (which Xids excuse P) and M-5 (P faults recorded before an external Job termination) are OPEN user decisions: the tests named *_open_* pin today's behaviour so a change is a conscious one."""
+M-3 (which Xids excuse P) and M-5 (P faults recorded before an external Job termination) follow the user decision of 2026-12-16."""
 import json
 import os
 import re
@@ -339,19 +339,123 @@ sys.exit(R.main(["run", "--out", str(o / "raw"), "--job", "A", "--py", "py", "--
         self.assertIn("PREREG_SERVE_pb_vs_n6_rev1_2026-12-16.html", (root / "results/preempt_engine/SV_HARNESS_SHA256").read_text())
 
 
-# ---------------------------------------------------------------- open decisions: pin today's behaviour -----------------------------------------------------------------
-class TestOpenDecisionsPinned(Synth):
-    def test_open_m3_any_xid_in_the_recorded_dmesg_voids_today(self):
-        res = A.compare(*self.both(GOOD, tamperA=both(pcrash, lambda w: ed(w / "boots/R1_P/result.json", dmesg_xid="NVRM: Xid (PCI:0000:01:00): 31, MMU Fault"))), boot_reps=10)
-        self.assertEqual(res["verdict"], "NO_VERDICT_INVALID_ROUNDS")                                 # M-3 is open: the change belongs in sv_analyze.platform_evidence
+# ---------------------------------------------------------------- M-3 / M-5 (user decision 2026-12-16) -----------------------------------------------------------------
+def xid(n, pci="0000:01:00", t="100.0"):
+    return f"[{t}] NVRM: Xid (PCI:{pci}): {n}, pid=1, text"
 
-    def test_open_m3_there_is_one_function_for_the_evidence(self):
-        self.assertTrue(callable(A.platform_evidence))
 
-    def test_open_m5_a_p_fault_before_an_external_termination_is_not_counted_today(self):
-        a, b = self.both(GOOD, tamperA=both(pcrash, lambda w: ed(w / "RUN_DONE.json", status="TERMINATED")))
-        self.assertEqual(A.compare(a, b, boot_reps=10)["verdict"], "NO_COMPARISON")                    # M-5 is open: the change belongs in sv_analyze.no_comparison
-        self.assertTrue(callable(A.no_comparison))
+def dm(raw, before=(), after=(), rc0=0, rc1=0, pci="00000000:01:00.0", arm="P", r=1, k=0):
+    ed(raw / f"boots/R{r}_{arm}/cells/w{k}/cell.json", dmesg0={"rc": rc0, "xid": list(before)}, dmesg1={"rc": rc1, "xid": list(after)}, gpu_pci=pci)
+
+
+class TestM3HardwareXid(Synth):
+    def verdict(self, fault=pcrash, **kw):
+        a, b = self.both(GOOD, tamperA=lambda raw: (fault(raw), dm(raw, **kw)))
+        return A.compare(a, b, boot_reps=10)["verdict"]
+
+    def test_registered_list(self):
+        self.assertEqual(V.HW_XIDS, (48, 63, 64, 74, 79, 94, 95, 119))
+
+    def test_each_hardware_xid_inside_the_window_voids(self):
+        for n in (48, 63, 64, 74, 79, 94, 95, 119):
+            self.assertEqual(self.verdict(after=[xid(n)]), "NO_VERDICT_INVALID_ROUNDS", n)
+
+    def test_application_or_unlisted_xids_are_p_failures(self):
+        for n in (13, 31, 43, 45, 92, 7, 790):
+            self.assertEqual(self.verdict(after=[xid(n)]), "FAIL_ENGINE_FAULT", n)
+
+    def test_xid_from_before_the_window_is_a_p_failure(self):
+        self.assertEqual(self.verdict(before=[xid(79)], after=[xid(79)]), "FAIL_ENGINE_FAULT")
+        self.assertEqual(self.verdict(before=[xid(79)], after=[xid(79), xid(79, t="900.0")]), "NO_VERDICT_INVALID_ROUNDS")      # a second one inside the window
+
+    def test_another_gpu_or_unknown_gpu_is_no_excuse(self):
+        self.assertEqual(self.verdict(after=[xid(79, pci="0000:02:00")]), "FAIL_ENGINE_FAULT")
+        self.assertEqual(self.verdict(after=[xid(79)], pci=None), "FAIL_ENGINE_FAULT")
+
+    def test_unreadable_kernel_log_is_no_excuse(self):
+        self.assertEqual(self.verdict(after=[xid(79)], rc0=1), "FAIL_ENGINE_FAULT")
+        self.assertEqual(self.verdict(after=[xid(79)], rc1=1), "FAIL_ENGINE_FAULT")
+
+    def test_xid_without_a_fault_changes_nothing(self):
+        self.assertEqual(self.verdict(fault=lambda raw: None, after=[xid(79)]), "PASS")
+
+    def test_runner_reads_all_xid_lines_uncapped(self):
+        ctx = mock.Mock()
+        ctx.run_cmd = lambda argv, t=60: (0, "\n".join(["boot"] + [xid(31, t=str(i)) for i in range(50)]))
+        self.assertEqual(len(R.dmesg_xids(ctx)["xid"]), 50)
+        ctx.run_cmd = lambda argv, t=60: (1, "xid denied")
+        self.assertEqual(R.dmesg_xids(ctx), {"rc": 1, "xid": []})
+
+
+def cut(raw, finished, killed=False):
+    """The Job was stopped from outside: only `finished` arms have their own checksums; killed = no RUN_DONE.json either."""
+    for d in (raw / "boots").iterdir():
+        if d.name in finished:
+            R.write_arm_sums(d)
+        else:
+            (d / "cells").exists() and shutil.rmtree(d / "cells")
+            (d / "result.json").write_text('{"status": "TERM')                              # half-written
+    if killed:
+        shutil.copy(raw / "RUN_DONE.json", raw / "PROGRESS.json")
+        (raw / "RUN_DONE.json").unlink()
+        ed(raw / "PROGRESS.json", status="RUNNING")
+    else:
+        ed(raw / "RUN_DONE.json", status="TERMINATED")
+
+
+R1 = ("R1_F0", "R1_N3", "R1_P", "R1_N6")
+
+
+class TestM5FaultBeforeTheJobWasCut(Synth):
+    def test_p_fault_in_a_terminated_job_counts(self):
+        a, b = self.both(GOOD, tamperA=lambda raw: (pcrash(raw), cut(raw, R1)))
+        res = A.compare(a, b, boot_reps=10)
+        self.assertEqual(res["verdict"], "FAIL_ENGINE_FAULT")
+        self.assertNotIn("decision", res)
+        self.assertEqual(A.compare(a, None, boot_reps=10)["verdict"], "FAIL_ENGINE_FAULT")          # the other Job is missing
+
+    def test_p_fault_in_a_killed_job_without_job_level_sums_counts(self):
+        a, b = self.both(GOOD, tamperA=lambda raw: (pcrash(raw), cut(raw, R1, killed=True)))
+        (a / "SHA256SUMS").unlink()
+        self.assertEqual(A.compare(a, b, boot_reps=10)["verdict"], "FAIL_ENGINE_FAULT")
+
+    def test_p_fault_when_n6_had_not_finished_counts_but_an_n6_fault_does_not(self):
+        a, b = self.both(GOOD, tamperA=lambda raw: (pcrash(raw), cut(raw, ("R1_F0", "R1_P"))))
+        self.assertEqual(A.compare(a, b, boot_reps=10)["verdict"], "FAIL_ENGINE_FAULT")
+        a, b = self.both(GOOD, tamperA=lambda raw: (pcrash(raw), ed(raw / "boots/R1_N6/result.json", alive_after=False), cut(raw, R1)))
+        self.assertEqual(A.compare(a, b, boot_reps=10)["verdict"], "NO_COMPARISON")
+
+    def test_fault_in_a_usable_job_counts_when_the_other_is_missing_or_cut(self):
+        a, b = self.both(GOOD, tamperA=pcrash, tamperB=lambda raw: cut(raw, ()))
+        self.assertEqual(A.compare(a, None, boot_reps=10)["verdict"], "FAIL_ENGINE_FAULT")
+        self.assertEqual(A.compare(a, b, boot_reps=10)["verdict"], "FAIL_ENGINE_FAULT")
+
+    def test_interrupted_p_or_no_fault_is_no_comparison(self):
+        a, b = self.both(GOOD, tamperA=lambda raw: (pcrash(raw), cut(raw, ("R1_F0", "R1_N6"))))
+        self.assertEqual(A.compare(a, b, boot_reps=10)["verdict"], "NO_COMPARISON")
+        a, b = self.both(GOOD, tamperA=lambda raw: cut(raw, R1))
+        self.assertEqual(A.compare(a, b, boot_reps=10)["verdict"], "NO_COMPARISON")
+
+    def test_checksums_must_hold(self):
+        a, b = self.both(GOOD, tamperA=lambda raw: (cut(raw, R1), pcrash(raw)))                       # result.json changed after the arm was sealed
+        self.assertEqual(A.compare(a, b, boot_reps=10)["verdict"], "NO_COMPARISON")
+        a, b = self.both(GOOD, tamperA=lambda raw: (pcrash(raw), cut(raw, R1)))
+        (a / "boots/R1_F0/server.log").write_text("changed")                                          # job-level sums broken
+        self.assertEqual(A.compare(a, b, boot_reps=10)["verdict"], "NO_COMPARISON")
+        a, b = self.both(GOOD, tamperA=pcrash)
+        (a / "boots/R1_F0/server.log").write_text("changed")                                          # a finished Job with broken sums is not evidence either
+        self.assertEqual(A.compare(a, b, boot_reps=10)["verdict"], "NO_COMPARISON")
+
+    def test_replacing_a_cut_job(self):
+        for fault, want in ((True, "FAIL_ENGINE_FAULT"), (False, "PASS")):
+            a, b = self.both(GOOD)
+            old = Path(self.tmp) / f"old{fault}"
+            shutil.copytree(a, old)
+            if fault:
+                pcrash(old)
+            cut(old, R1)
+            seal(old)
+            self.assertEqual(A.compare(a, b, boot_reps=10, replaced={"A": [old]})["verdict"], want)
 
 
 if __name__ == "__main__":

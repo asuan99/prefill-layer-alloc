@@ -22,6 +22,7 @@ import random
 import re
 import statistics
 import sys
+from collections import Counter
 from pathlib import Path
 
 HERE = Path(os.path.abspath(__file__)).parent
@@ -154,7 +155,7 @@ def arm_of(A: dict) -> str:
 
 _KIND_RX = (("kv_overalloc", re.compile(r"out of memory")), ("server_exception", re.compile(r"Traceback|Scheduler hit an exception|NotImplementedError|AssertionError")),
             ("leak", re.compile(r"memory leak")))
-_EVIDENCE_RX = re.compile(V.PLATFORM_EVIDENCE_RX)
+_XID_RX = re.compile(V.XID_RX)
 
 
 def _classify_leak_text(text: str) -> list:
@@ -172,17 +173,28 @@ def arm_ready(A: dict) -> bool:
     return bool((A.get("boot") or {}).get("facts", {}).get("ready")) and res.get("status") not in ("BOOT_FAIL", "DEAD")
 
 
-def platform_evidence(A: dict, r: dict) -> list:
-    """[M-3: OPEN USER DECISION -- behaviour unchanged] Recorded hardware / platform evidence for an arm: nvidia-smi -L failing, any line matching V.PLATFORM_EVIDENCE_RX in the recorded dmesg tail,
-    the nvidia-smi output or the server log.  A decision to accept only hardware Xids (and only lines inside the window) is a change of this one function (+ the runner's dmesg recording)."""
+def _pci(x):
+    """(domain, bus, device) of '0000:01:00', '00000000:01:00.0', ...; None if unreadable."""
+    try:
+        p = str(x).strip().split(".")[0].split(":")
+        return tuple(int(v, 16) for v in ([0] * (3 - len(p)) + p)) if len(p) in (2, 3) else None
+    except ValueError:
+        return None
+
+
+def platform_evidence(A: dict) -> list:
+    """The only evidence that excuses a window fault (user decision 2026-12-16, audit r2 M-3): a kernel-log line that is NEW between the start and the end of the window, carries one of V.HW_XIDS and
+    names this arm's GPU.  Kernel log not readable at either end, or the GPU address unknown = no evidence = the fault stands."""
+    c = A.get("cell") or {}
+    d0, d1 = c.get("dmesg0") or {}, c.get("dmesg1") or {}
+    own = _pci(c.get("gpu_pci"))
+    if d0.get("rc") != 0 or d1.get("rc") != 0 or own is None:
+        return []
     ev = []
-    gp = r.get("gpu_probe") or {}
-    if gp.get("rc") not in (None, 0):
-        ev.append(f"nvidia-smi -L rc {gp.get('rc')}: {str(gp.get('out'))[:80]}")
-    for src, txt in (("gpu_probe", gp.get("out") or ""), ("dmesg", r.get("dmesg_xid") or ""), ("server.log", A["log_text"])):
-        m = _EVIDENCE_RX.search(str(txt))
-        if m:
-            ev.append(f"{src}: {m.group(0)}")
+    for ln in (Counter(d1.get("xid") or []) - Counter(d0.get("xid") or [])).elements():
+        m = _XID_RX.search(ln)
+        if m and int(m.group(2)) in V.HW_XIDS and _pci(m.group(1)) == own:
+            ev.append(f"Xid {m.group(2)} inside the window: {ln[:160]}")
     return ev
 
 
@@ -191,7 +203,7 @@ def arm_findings(A: dict, rd: dict) -> dict:
        trace_hash / mode  : the arm is not the registered window / arm                               -> void the round (any arm)
        integrity / flush / boot (incl. faults BEFORE the window start): the arm has no usable window -> void the round for P and N6, drop the arm's values for F0 and N3
        window             : (kind, text) faults AFTER the window started: server_exception, leak, kv_overalloc, server_death, hang, unfinished
-       evidence           : recorded hardware / platform evidence (Xid, GPU lost, eviction)       -> a window fault with evidence voids the round instead of failing P."""
+       evidence           : hardware Xid of this GPU inside the window (platform_evidence)       -> a window fault with evidence voids the round instead of failing P."""
     F = {"trace_hash": [], "mode": [], "integrity": [], "flush": [], "boot": [], "window": [], "evidence": []}
     if not A.get("present"):
         F["boot"] += list(A["problems"])
@@ -269,7 +281,7 @@ def arm_findings(A: dict, rd: dict) -> dict:
     lh = r.get("leak_hits")
     if lh is None:
         F["boot"].append("leak: result.json has no leak_hits")
-    F["evidence"] = platform_evidence(A, r)
+    F["evidence"] = platform_evidence(A)
     return F
 
 
@@ -281,10 +293,11 @@ def arm_problems(A: dict, rd: dict) -> list:
     return flat(arm_findings(A, rd))
 
 
-def classify_round(arms: dict, rd: dict) -> dict:
+def classify_round(arms: dict, rd: dict, n6_unfinished: bool = False) -> dict:
     """PREREG rev0.2/0.3 sec 7.  Order: (1) a P-only window fault is decided FIRST -- whenever P has a valid window of its own, N6 has no finding at all, P and N6 agree on window hash and pool size, and there
     is no platform evidence for P: the round is a P fault whatever F0 / N3 did (audit r2 M-2); (2) otherwise the round is void for: N6 fault, P and N6 both faulty, window-hash / mode mismatch of any arm,
     flush / boot / integrity failure of P or N6, platform evidence with a P / N6 window fault, a pool-size or hash disagreement; (3) F0 / N3 problems only drop that arm for the round.
+    n6_unfinished (only for a Job cut from outside): N6 of this round never finished, so it has no recorded fault and cannot clear P.
     Cross-arm checks (pool size, hash) look only at arms whose server became ready / whose window ran."""
     out = {"round": rd["round"], "k": rd["k"], "per_arm": {}, "findings": {}, "problems": [], "void_reasons": [], "p_faults": [], "dropped": [], "status": "valid"}
     Fs = {}
@@ -311,7 +324,7 @@ def classify_round(arms: dict, rd: dict) -> dict:
         F = Fs[arm]
         return F["trace_hash"] + F["mode"] + F["integrity"] + F["flush"] + F["boot"]
     win = {arm: Fs[arm]["window"] for arm in ("P", "N6")}
-    p_first = bool(win["P"]) and not own_void("P") and not flat(Fs["N6"]) and not Fs["P"]["evidence"] and not cross(["P", "N6"])
+    p_first = bool(win["P"]) and not own_void("P") and (n6_unfinished or not flat(Fs["N6"])) and not Fs["P"]["evidence"] and not cross(["P"] if n6_unfinished else ["P", "N6"])
     if p_first:
         out["status"] = "p_fault"
         out["p_faults"] = [f"{k}: {t}" for k, t in win["P"]]
@@ -690,26 +703,38 @@ def substrate(raw: Path) -> dict:
 
 
 def load_job(raw, part: str) -> dict:
-    J = {"part": part, "raw": str(raw), "present": False, "valid": False, "problems": [], "rounds": []}
+    """valid = the Job can be compared.  cut = it was stopped from outside (RUN_DONE TERMINATED, or no RUN_DONE: killed); fault_usable = nothing else is wrong with it, so a P fault recorded by an arm
+    that had finished still counts (user decision 2026-12-16, audit r2 M-5)."""
+    J = {"part": part, "raw": str(raw), "present": False, "valid": False, "cut": False, "fault_usable": False, "problems": [], "rounds": []}
     raw = Path(raw) if raw else None
     if raw is None or not raw.exists():
         J["problems"].append("job directory missing")
         return J
     J["present"] = True
+    cut_why = []
     rd_p = raw / "RUN_DONE.json"
     if not rd_p.exists():
-        J["problems"].append("RUN_DONE.json missing (the Job did not finish)")
-        return J
+        cut_why.append("RUN_DONE.json missing (the Job did not finish)")
+        rd_p = raw / "PROGRESS.json"
+        if not rd_p.exists():
+            J["problems"] += cut_why
+            return J
     rdn = json.loads(rd_p.read_text())
     J["run_done"] = {k: rdn.get(k) for k in ("job", "part", "status", "plan_sha", "elapsed_min")}
-    if rdn.get("status") not in ("DONE", "INCOMPLETE"):          # INCOMPLETE = some arm did not finish: judged per round below; TERMINATED / PREFLIGHT_FAIL / anything else = no usable Job
-        J["problems"].append(f"RUN_DONE status {rdn.get('status')} (a Job stopped from outside or aborted is not scored against any arm)")
+    if rdn.get("status") == "TERMINATED":
+        cut_why.append("RUN_DONE status TERMINATED (a Job stopped from outside is not compared)")
+    elif not cut_why and rdn.get("status") not in ("DONE", "INCOMPLETE"):          # INCOMPLETE = some arm did not finish: judged per round below; PREFLIGHT_FAIL / anything else = no usable Job
+        J["problems"].append(f"RUN_DONE status {rdn.get('status')} (an aborted Job is not scored against any arm)")
+    J["cut"] = bool(cut_why)
     if rdn.get("part") != part:
         J["problems"].append(f"RUN_DONE part {rdn.get('part')!r} != expected {part!r} (job directories swapped?)")
     exp_plan = V.sha(V.plan(part))
     if rdn.get("plan_sha") != exp_plan:
         J["problems"].append("plan sha differs from sv_spec.plan(part) (arm order / windows / argv / env changed)")
-    J["problems"] += [f"sums: {x}" for x in verify_sums(raw)]
+    if J["cut"] and not (raw / "SHA256SUMS").exists():
+        cut_why.append("sums: SHA256SUMS missing (killed before it was written; finished arms carry their own checksums)")
+    else:
+        J["problems"] += [f"sums: {x}" for x in verify_sums(raw)]
     pfp = raw / "preflight.json"
     if not pfp.exists():
         J["problems"].append("preflight.json missing")
@@ -723,16 +748,54 @@ def load_job(raw, part: str) -> dict:
     dg = raw / "engine_digest_patched.txt"
     if not dg.exists() or f"actual={V.ENGINE_DIGEST_PREEMPT}" not in dg.read_text() or "match=True" not in dg.read_text():
         J["problems"].append("engine digest check (8a1443fc) missing or not matched")
+    J["fault_usable"] = not J["problems"]
+    J["problems"] = cut_why + J["problems"]
     J["valid"] = not J["problems"]
     return J
 
 
+def arm_sums_state(d: Path) -> str:
+    """ok / unfinished (no checksum file: the arm was not finished) / bad."""
+    f = d / V.ARM_SUMS
+    if not f.exists():
+        return "unfinished"
+    want = dict(reversed(ln.split("  ", 1)) for ln in f.read_text().splitlines() if ln.strip())
+    have = {str(p.relative_to(d)): sha256_file(p) for p in d.rglob("*") if p.is_file() and p.name != V.ARM_SUMS}
+    return "ok" if want and want == have else "bad"
+
+
+def load_round(J: dict, rd: dict) -> tuple:
+    """(arms, n6_unfinished).  In a cut Job only arms whose own checksums verify are read."""
+    raw, arms, state = Path(J["raw"]), {}, {}
+    for a in V.ARMS:
+        if J.get("cut"):
+            d = raw / "boots" / f"R{rd['round']}_{a}"
+            d1 = d.with_name(d.name + ".attempt1")
+            state[a] = arm_sums_state(d1 if d1.exists() else d)
+            if state[a] != "ok":
+                arms[a] = {"arm": a, "present": False, "problems": [f"boot: arm {state[a]} when the Job was cut"]}
+                continue
+        arms[a] = load_arm(raw, rd, a)
+    return arms, state.get("N6") == "unfinished"
+
+
+def recorded_p_faults(J: dict) -> list:
+    """Rounds of a usable or cut Job in which P alone has a recorded window fault."""
+    out = []
+    if J["fault_usable"]:
+        for rd in V.plan(J["part"])["rounds"]:
+            arms, n6u = load_round(J, rd)
+            v = classify_round(arms, rd, n6u)
+            if v["status"] == "p_fault":
+                out.append({"part": J["part"], "round": rd["round"], "k": rd["k"], "p_faults": v["p_faults"], "n6_unfinished": n6u})
+    return out
+
+
 def build_rounds(J: dict, sp: dict, with_metrics: bool = True) -> list:
-    raw = Path(J["raw"])
     out = []
     for rd in V.plan(J["part"])["rounds"]:
-        arms = {a: load_arm(raw, rd, a) for a in V.ARMS}
-        val = classify_round(arms, rd)
+        arms, n6u = load_round(J, rd)
+        val = classify_round(arms, rd, n6u)
         R = {"round": rd["round"], "k": rd["k"], "order": rd["order"], "validity": val, "counters": {a: counters(arms[a], rd) for a in V.ARMS if arms[a].get("present") and arms[a].get("cell")}}
         if val["valid"] and with_metrics:
             keep = [a for a in V.ARMS if a not in val["dropped"]]
@@ -755,16 +818,21 @@ def attempt_report(path, part: str, sp: dict) -> dict:
         rep["rounds"] = [{"round": R["round"], "k": R["k"], "status": R["validity"]["status"], "void_reasons": R["validity"]["void_reasons"], "p_faults": R["validity"]["p_faults"],
                           "dropped": R["validity"]["dropped"]} for R in build_rounds(J, sp, with_metrics=False)]
     rep["void"] = (not J["valid"]) or any(r["status"] == "void" for r in rep["rounds"])
-    rep["p_fault"] = any(r["status"] == "p_fault" for r in rep["rounds"])
+    rep["recorded_p_faults"] = recorded_p_faults(J)                      # also from a Job that was cut from outside
+    rep["p_fault"] = bool(rep["recorded_p_faults"])
     return rep, J
 
 
 def no_comparison(res: dict, JA: dict, JB: dict, sp: dict) -> dict:
-    """[M-5: OPEN USER DECISION -- behaviour unchanged] A missing / invalid / externally terminated Job gives NO_COMPARISON: nothing in an unusable Job is scored, including a P fault recorded before the termination.
-    Counting such a fault (FAIL_ENGINE_FAULT from any usable attempt, even when the other Job is missing) is a change of this one function."""
+    """A Job is missing, invalid or cut: no arm comparison.  A P fault that was completely recorded is still FAIL_ENGINE_FAULT (user decision 2026-12-16, audit r2 M-5), whichever Job it is in."""
     bad = [p for p, J in (("A", JA), ("B", JB)) if not J["valid"]]
-    res["verdict"] = "NO_COMPARISON"
-    res["reason"] = f"Job(s) {bad} missing or invalid -> no arm comparison is computed (PREREG sec 5/7)"
+    faults = recorded_p_faults(JA) + recorded_p_faults(JB)
+    if faults:
+        res["verdict"], res["recorded_p_faults"] = "FAIL_ENGINE_FAULT", faults
+        res["reason"] = f"Job(s) {bad} missing, invalid or cut; P fault recorded: " + "; ".join(f"R{f['round']} (k={f['k']}): {f['p_faults']}" for f in faults)
+    else:
+        res["verdict"] = "NO_COMPARISON"
+        res["reason"] = f"Job(s) {bad} missing or invalid -> no arm comparison is computed (PREREG sec 5/7): " + "; ".join((JA["problems"] + JB["problems"])[:4])
     vo = {}
     for p, J in (("A", JA), ("B", JB)):          # validity + counters only: attainment is never computed on this path
         if J["present"] and J.get("run_done"):
@@ -830,8 +898,8 @@ def check_job(raw, part) -> dict:
     rr = []
     if J["present"]:
         for rd in V.plan(part)["rounds"]:
-            arms = {a: load_arm(Path(raw), rd, a) for a in V.ARMS}
-            rr.append({"round": rd["round"], "k": rd["k"], "validity": round_validity(arms, rd), "counters": {a: counters(arms[a], rd) for a in V.ARMS if arms[a].get("present") and arms[a].get("cell")}})
+            arms, n6u = load_round(J, rd)
+            rr.append({"round": rd["round"], "k": rd["k"], "validity": round_validity(arms, rd, n6u), "counters": {a: counters(arms[a], rd) for a in V.ARMS if arms[a].get("present") and arms[a].get("cell")}})
     return {"job": {k: v for k, v in J.items() if k != "rounds"}, "rounds": rr, "substrate": substrate(Path(raw)) if J["present"] else None}
 
 

@@ -1,6 +1,6 @@
 #!/bin/bash
-# Job target of the serving comparison P vs N6 (+ F0, N3), PREREG_SERVE_pb_vs_n6 rev0.1 DRAFT.  UNSEALED HARNESS: do not submit before the user approves rev1, the harness audit is done and
-# sv_mkseal.sh has written SV_HARNESS_SHA256 (this script refuses a sealed run on a differing byte).  One Job = two rounds (windows) x four arms, each arm on a fresh boot.
+# Job target of the serving comparison P vs N6 (+ F0, N3), PREREG_SERVE_pb_vs_n6 rev1.  Sealed by SV_HARNESS_SHA256 (sv_mkseal.sh): this script refuses a
+# sealed run on a differing byte.  Submitting needs the user's approval of each Job.  One Job = two rounds (windows) x four arms, each arm on a fresh boot.
 #
 #   PDMUX_VESSL_ENV=workspace/engine-port/scripts/vessl/vessl.sg312.env launch.sh --campaign preempt_serve \
 #     --target workspace/engine-port/results/preempt_engine/sv_job.sh --env PDMUX_PREEMPT_ENGINE=1 --env PDMUX_SV_PART=A|B --env PDMUX_SV_SEALED=1

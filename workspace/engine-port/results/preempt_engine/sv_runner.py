@@ -161,6 +161,20 @@ def probe_metrics(ctx, tries: int = None, wait: float = None) -> dict:
     return s
 
 
+def dmesg_xids(ctx) -> dict:
+    """Every Xid line of the kernel log now (uncapped: the analyzer takes window end minus window start).  rc != 0 = not readable in this container = no evidence."""
+    rc, out = ctx.run_cmd(["dmesg"], 30)
+    return {"rc": rc, "xid": [ln for ln in str(out).splitlines() if "xid" in ln.lower()] if rc == 0 else []}
+
+
+def write_arm_sums(bdir: Path):
+    """Checksums of one finished arm, written by the runner itself: if the Job is cut from outside, this arm's record can still be verified (user decision 2026-12-16)."""
+    rows = [f"{V.file_sha256(p)}  {p.relative_to(bdir)}" for p in sorted(bdir.rglob("*")) if p.is_file() and p.name != V.ARM_SUMS]
+    tmp = bdir.parent / f".{bdir.name}.sums.tmp"
+    tmp.write_text("\n".join(rows) + "\n")
+    tmp.replace(bdir / V.ARM_SUMS)
+
+
 def run_window(ctx, boot: dict, bdir: Path, rd: dict, w: dict, store) -> dict:
     """Same steps as pf_runner.run_cell, on a window built by sv_spec.window."""
     reqs = PT.build_requests(w, store)
@@ -172,18 +186,22 @@ def run_window(ctx, boot: dict, bdir: Path, rd: dict, w: dict, store) -> dict:
     logp = bdir / "server.log"
     log0 = logp.stat().st_size if logp.exists() else 0
     s0, smi0 = PFR.scrape(ctx), PFR.smi_snapshot(ctx)
+    rc_p, pci = ctx.run_cmd(["nvidia-smi", "--query-gpu=pci.bus_id", "--format=csv,noheader"], 30)
+    dm0 = dmesg_xids(ctx)
     cid = f"w{rd['k']}"
     cell_s, drain_s = V.CELL_S, V.DRAIN_S
     rp = sv_replay(ctx, reqs, f"{boot['boot_id']}.{cid}", cell_s, drain_s)
     ctx.sleep(1.0)
     s1, smi1 = probe_metrics(ctx), PFR.smi_snapshot(ctx)
+    dm1 = dmesg_xids(ctx)
     log1 = logp.stat().st_size if logp.exists() else 0
     cd = bdir / "cells" / cid
     PFR.dump_gz_jsonl(rp["records"], cd / "requests.jsonl.gz")
     meta = {"cell_id": cid, "boot_id": boot["boot_id"], "arm": boot["arm"], "round": rd["round"], "k": rd["k"], "seed": rd["seed"], "rate": V.RATE, "cell_s": cell_s, "drain_s": drain_s, "n_sent_planned": len(reqs),
             "trace_hash": w["trace_hash"], "n_requests": len(reqs), "excluded": w["excluded"], "realized_rate": w["realized_rate"], "scale": w["scale"],
             "window_start_ms": w["window_start_ms"], "window_end_ms": w["window_end_ms"], "wall_ref": rp["wall_ref"], "t_load_start_wall": rp["wall_ref"]["wall_s"],
-            "aborted_at_drain": rp["aborted"], "unjoined": rp["unjoined"], "flush": fl, "metrics0": s0, "metrics1": s1, "smi0": smi0, "smi1": smi1, "log_bytes": [log0, log1]}
+            "aborted_at_drain": rp["aborted"], "unjoined": rp["unjoined"], "flush": fl, "metrics0": s0, "metrics1": s1, "smi0": smi0, "smi1": smi1, "log_bytes": [log0, log1],
+            "dmesg0": dm0, "dmesg1": dm1, "gpu_pci": pci.strip() if rc_p == 0 else None}
     PFR.dump(meta, cd / "cell.json")
     return meta
 
@@ -261,11 +279,9 @@ def run_arm(ctx, out: Path, rd: dict, arm: str, pos: int, rows, stats, store_cac
             srv.stop()
         if Path(events_path).exists():
             shutil.copyfile(events_path, final_events)
-        try:                                                  # platform evidence (rev0.2 sec 7): GPU visibility and kernel Xid messages, recorded for every arm
+        try:                                                  # GPU visibility after the arm: descriptive only (the evidence that can excuse P is dmesg0 / dmesg1 in cell.json)
             rc_g, out_g = ctx.run_cmd(["nvidia-smi", "-L"], 30)
             res["gpu_probe"] = {"rc": rc_g, "out": str(out_g)[:300]}
-            rc_d, out_d = ctx.run_cmd(["bash", "-c", "dmesg 2>/dev/null | grep -i xid | tail -3"], 30)
-            res["dmesg_xid"] = str(out_d)[:300] if rc_d == 0 else ""
         except Exception as e:  # noqa: BLE001
             res["gpu_probe"] = {"rc": 127, "out": f"probe failed: {type(e).__name__}"}
         try:
@@ -274,6 +290,8 @@ def run_arm(ctx, out: Path, rd: dict, arm: str, pos: int, rows, stats, store_cac
             res["leak_hits"] = None
         PFR.dump(clk, bdir / "clk_snapshots.json")
         PFR.dump(res, bdir / "result.json")
+        if res["status"] != "TERMINATED":
+            write_arm_sums(bdir)
 
 
 def run_job(ctx, out: Path, job: str, trace_path) -> int:

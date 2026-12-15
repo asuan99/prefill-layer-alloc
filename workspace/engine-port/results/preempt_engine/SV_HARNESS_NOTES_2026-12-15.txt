@@ -101,3 +101,9 @@ UPDATE 2026-12-15 (audit r2 fixes that need no user decision).  Still UNSEALED, 
        warm-up or idle).  NOT retried: BOOT_INVALID (boot facts / pool / context / cuda-graph check failed, or the log-clock pair check of the warm-up), ERROR (runner exception), FLUSH_FAIL, MODE_MISMATCH, TRACE_MISMATCH, TIMEOUT, and anything after the window started.
        PREREG rev0.3 line 99 ("any failure before the window is retried once") is wider than the code.
   OPEN (user decisions, behaviour unchanged, one place each): M-3 -> sv_analyze.platform_evidence (+ the runner's dmesg recording); M-5 -> sv_analyze.no_comparison.
+
+2026-12-16 (user decisions; supersedes lines 21-22, 71, 77, 85, 103 above)
+  - No Job time limit.  Runtime is a prediction only.  External stop = RUN_DONE TERMINATED (or no RUN_DONE when killed).
+  - M-3 closed: only Xid 48/63/64/74/79/94/95/119 of this GPU, new between the start and the end of the window (cell.json dmesg0 / dmesg1 / gpu_pci), excuses a P window fault.
+  - M-5 closed: a P fault recorded by an arm that had finished (boots/<arm>/ARM_SHA256SUMS verifies) is FAIL_ENGINE_FAULT even if the Job was cut or the other Job is missing.
+  - A killed Job has no DONE marker, so fetch.sh refuses it; its raw tree has to be copied from the Job's run directory on the cluster volume by hand.

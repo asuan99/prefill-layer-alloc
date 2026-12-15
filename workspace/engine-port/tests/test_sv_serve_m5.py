@@ -442,6 +442,8 @@ class TestRunnerBehaviour(unittest.TestCase):
         self.assertTrue(all(not s.alive() for s, _ in self.servers))                          # every server, including the interrupted one, was stopped
         res3 = json.loads((self.tmp / "raw" / "boots" / "R1_P" / "result.json").read_text())
         self.assertEqual(res3["status"], "TERMINATED")
+        self.assertFalse((self.tmp / "raw" / "boots" / "R1_P" / V.ARM_SUMS).exists())             # the interrupted arm is not sealed, the finished ones are
+        self.assertEqual([A.arm_sums_state(self.tmp / "raw" / "boots" / b["boot_id"]) for b in done["boots"] if b["status"] == "OK"], ["ok", "ok"])
         self.assertEqual(A.load_job(self.tmp / "raw", "A")["valid"], False)
 
     def test_progress_after_each_arm(self):
@@ -593,6 +595,14 @@ class TestEndToEndRealPath(unittest.TestCase):
                 self.assertEqual((c["rate"], c["cell_s"], c["drain_s"], c["n_sent_planned"]), (0.4394, 600.0, 300.0, V.WINDOW_N[c["k"]]))
                 self.assertEqual(c["trace_hash"], V.WINDOW_HASH[c["k"]])
                 self.assertTrue(c["flush"]["ok"])
+
+    def test_kernel_log_and_arm_checksums_are_recorded_for_every_arm(self):
+        cells = sorted(self.tmp.rglob("cells/w*/cell.json"))
+        self.assertEqual(len(cells), 16)
+        for c in cells:
+            j = json.loads(c.read_text())
+            self.assertTrue({"dmesg0", "dmesg1", "gpu_pci"} <= set(j))
+            self.assertEqual(A.arm_sums_state(c.parents[2]), "ok")
 
     def test_flush_happens_before_the_window_requests(self):
         # every flush call precedes the window's requests of that boot: the number of requests sent so far at each flush is the warm/idle count of that boot (never the window's)

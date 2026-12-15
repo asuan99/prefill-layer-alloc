@@ -71,10 +71,12 @@ SIM_TOL = 0.05
 LEAK_RX = r"memory leak|Traceback|Scheduler hit an exception|out of memory|NotImplementedError|AssertionError"   # retractions are NOT a fault here (counted, section 6)
 SEND_LATE_MAX_S = 1.0                        # client send lateness (|send - arrival|) above this voids the arm (Job 3 maximum: 1.7 ms)
 LOCAL_EVENTS_DIR = "/tmp/sv_events"          # event log written on the container disk, copied into the raw tree when the server stops
-PLATFORM_EVIDENCE_RX = r"Xid|fallen off the bus|GPU is lost|Unable to determine the device handle|No devices were found|[Ee]victed|node.*(drain|NotReady)"   # recorded hardware / platform cause (rev0.2 sec 7)
+HW_XIDS = (48, 63, 64, 74, 79, 94, 95, 119)  # the ONLY Xids that excuse a P window fault (user decision 2026-12-16): NVIDIA's catalog lists no user-application cause for them
+XID_RX = r"Xid\s*\(PCI:([0-9A-Fa-f:.]+)[^)]*\):\s*(\d+)"
 JOB3_F0_ATTAIN = {0: (0.733, 0.737), 16: (0.726, 0.726)}   # Job 3 measured F0 TTFT attainment at the same windows (two boots each), rev0.2 sec 8 substrate check
 ABORT_WAIT_S = 60.0                          # ONE shared deadline for all outstanding requests after abort_all (pf_runner.replay waits 60 s per request: 150 stuck requests = 150 min)
 PROBE_TRIES, PROBE_WAIT_S = 3, 10.0          # the end-of-window /metrics probe: a hang only when all tries fail
+ARM_SUMS = "ARM_SHA256SUMS"                  # per-arm checksums written by the runner when an arm finished
 EXPECTED_JOB_MIN = (120, 144)                # prediction only (PREREG sec 10), never enforced: the Job has no time limit
 PORT = PS.PORT
 
