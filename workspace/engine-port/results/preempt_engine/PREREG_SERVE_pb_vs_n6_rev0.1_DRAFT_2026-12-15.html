@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>PREREG 초안 — 서빙 비교 Pb(+N6 gate) 대 N6 (rev0.1 DRAFT, 2026-12-15)</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem;line-height:1.55}
+table{border-collapse:collapse;margin:.6rem 0}td,th{border:1px solid #bbb;padding:.25rem .5rem;font-size:.92rem;vertical-align:top}
+.tag{background:#fde8e8;padding:.15rem .4rem;font-weight:600}.todo{background:#fff4cc;padding:.1rem .3rem}
+code{font-size:.9em}
+</style>
+</head>
+<body>
+<p class="tag">초안 · 미봉인 · 미감사 · 인용 불가. 시뮬레이터 수치는 전부 CPU 재분석 [유도]이며 서빙 이득이 아니다(게이트 1: 재생 시뮬레이터 = 투자 관문 전용).</p>
+<h1>사전등록 초안: 서빙 비교 — Pb형 정지(+N6 gate) 대 N6 비선점</h1>
+<p>rev0.1 DRAFT, 2026-12-15(rev0 + 사용자 결정 4건 + 일반 재개 경로 결과 반영). 봉인 전 사용자 검토 → claims-auditor 하네스 감사 1회 → rev1 봉인(digest + SEAL_NOTE) 순서. 봉인 전에는 Job 제출 없음.</p>
+
+<h2>0. 결정 근거</h2>
+<ul>
+<li>사용자 결정 2026-12-14(<code>results/preempt_sim/DECISION_2026-12-14_engine_start.md</code>, <code>tracks/preemptsim.md</code>): Pb형 엔진 작업 착수, 서빙 실증은 Pb형 대 N6형, 같은 Job·n≥4 라운드·짝지은 CI·cudagraph-ON·같은 trace hash, N3 분해 arm 포함.</li>
+<li>GPU 정확성 게이트(Job <code>pdmux-preempt-engine-02c0b51-20261214082523</code>, <code>GATE_RESULT_pg_2026-12-14.txt</code>): 재개 비용 ≈ 0 ms, 정지 +1 ms [측정, 닫힌 배치]. G2/G3 등록 라벨은 INCONCLUSIVE(forced 경로만 실현).</li>
+<li>일반 재개 경로 게이트(Job <code>pdmux-preempt-engine-9008f63-20261215064837</code>, <code>GATE_RESULT_unforced_2026-12-15.txt</code>): D0·D4 각 5/5 PASS [측정, 닫힌 배치].</li>
+<li>사용자 결정 2026-12-15("진행"): (1) gate 없는 Pb 단독 arm은 넣지 않는다 (2) Job 2개 × 2 라운드, 각 Job에 네 arm 전부 (3) 엔진 <code>8a1443fc</code> 고정 (4) batch_is_full 주차 거부와 수신 시각 기준 deadline은 공시만.</li>
+<li>엔진 제약 재튜닝(<code>results/preempt_sim/out_2026-12-15/RETUNE_engine_main.json</code>, 사후·미등록 [유도]): 이 문서의 매개변수 출처.</li>
+</ul>
+
+<h2>1. 선행 조건 (미충족이면 제출하지 않는다)</h2>
+<ol>
+<li><b>[충족]</b> 일반 재개 경로(forced=false) 게이트 arm: L·S·R이 단독 기준과 bit 동일, leak 0(D0·D4 각 5회). 범위: 재개된 L이 혼자 배치로 도는 경우만. 다른 요청과 한 배치로 묶여 재개되는 경우는 미확인이며, 이 비교에서 생길 수 있다(발생 횟수를 기술값으로 낸다).</li>
+<li>엔진 트리: 패치 트리 ENGINE_DIGEST<code>8a1443fc…</code>(두 게이트 Job이 돈 빌드) Job 안 preflight 일치.</li>
+<li>사용자 승인(이 문서 rev1 + launch.sh dry-run).</li>
+</ol>
+
+<h2>2. 질문</h2>
+<p>A100 1장·Nano-9B-v2·SGLang v0.5.10(cudagraph-ON, radix ON, fcfs 기반)에서, chunk 경계 정지 규칙(Pb)을 N6 decode gate 위에 더하면 TTFT SLO 달성률이 N6 단독보다 오르는가, decode 쪽을 해치지 않고.</p>
+
+<h2>3. Arm (모두 같은 패치 엔진 바이트, env만 다름)</h2>
+<table>
+<tr><th>arm</th><th>env</th><th>의미</th><th>시뮬레이터 eval 창 TTFT 달성률 [유도]</th></tr>
+<tr><td>F0</td><td>PB·GATE 미설정</td><td>stock fcfs</td><td>0.768</td></tr>
+<tr><td>N3</td><td>PDMUX_PREEMPT_PB=1, MAX_PARKED=0, tau 0</td><td>slack 대기열 정렬만(정지 불가) — 분해 arm</td><td>0.829</td></tr>
+<tr><td>N6</td><td>PDMUX_PREEMPT_GATE=1, theta_g 0.1, tau 0</td><td>비선점 기준선: slack 정렬 + decode gate</td><td>0.836</td></tr>
+<tr><td>P (=Pd)</td><td>PB=1 + GATE=1, theta_p 4.0, theta_g 0.1, tau 0, MAX_PARKED=1</td><td>N6 + Pb 정지 규칙 (gate 발동 시 진행 중 chunk 주차 포함)</td><td>0.886</td></tr>
+</table>
+<p>매개변수 파일: <code>preempt_config_nano_main_2026-12-14.json</code>(theta_p 4.0, tau 0, theta_g 0.1)과 엔진 제약 재튜닝 P*가 일치한다. 네 arm이 같은 파일을 읽는다. 이 매개변수는 봉인 후 바꾸지 않는다(서빙 결과로 재튜닝·재스코어 금지, 게이트 8).</p>
+<p>분해(기술값): N3−F0 = 대기열 재정렬, N6−N3 = decode gate, P−N6 = 정지 규칙. P와 N6은 PB 플래그 하나만 다르다.</p>
+<p>gate 없는 Pb 단독은 넣지 않는다(사용자 결정). 따라서 "decode gate 없이 정지 규칙만으로 충분한가"는 이 비교가 답하지 않는다.</p>
+
+<h2>4. 부하·SLO·trace (주 칸 그대로)</h2>
+<ul>
+<li>도착률 0.4394 req/s(= 0.6 λsat, λsat 0.7324 PLAUSIBLE), Mooncake conversation trace, <code>pf_trace.select_window</code> 600 s 창.</li>
+<li>창 4개: k ∈ {0, 8, 16, 24} / 32 (모두 시뮬레이터 eval 창; k=0·16 = Job 3 s1·s2, 보정 관문 통과 창). 창마다 trace hash를 기록하고 네 arm이 같은 hash를 써야 유효.</li>
+<li>TTFT SLO T_i = max(0.5 s, 5 · floor(L_i)), floor = Job 3 idle.json 보간. 엔진 내 deadline 기준 = 스케줄러 수신 시각(D3), 판정 측정 = 클라이언트 send→첫 토큰.</li>
+<li>TPOT = 5 × idle decode step(0.06903 s). ignore_eos, max_new_tokens = trace 출력 길이(엔진 예약용; 정책은 상수 2000만 본다).</li>
+</ul>
+
+<h2>5. 설계</h2>
+<ul>
+<li>Job 2개(각 A100x1, Nano, cudagraph-ON): Job A = 라운드 1–2(창 k=0, 8), Job B = 라운드 3–4(창 k=16, 24). 라운드 r = 창 하나이고 짝은 라운드 안(같은 Job·같은 GPU)에서만 만든다. 두 Job이 모두 끝나기 전에는 arm 비교값을 계산하지 않으며, Job A 결과로 Job B의 실행 여부·설정을 바꾸지 않는다(무효 사유 점검만 한다). 라운드 안에서 네 arm을 각각 새 서버 기동으로 1회씩 실행, arm 순서는 라운드마다 회전(4×4 라틴 방진).</li>
+<li>arm마다 기동 후 idle 예열 동일 절차, 칸 사이 서버 종료(env가 기동 시 읽히므로).</li>
+<li>기판 기록: GPU UUID, clock·power cap 이벤트(nvidia-smi 1 s), 드라이버, 이미지 digest.</li>
+</ul>
+
+<h2>6. 지표</h2>
+<ul>
+<li><b>주 지표</b>: 요청 TTFT 달성률(TTFT ≤ T_i), 창 단위 합산.</li>
+<li><b>decode 가드레일</b>: 누적 deadline 달성률(토큰 i ≤ 첫 토큰 + i·TPOT), 전체·등급별.</li>
+<li><b>병기(게이트 4)</b>: goodput = TTFT ≤ T_i AND 요청 내부 token-ITL p95 ≤ TPOT. 판정에 쓰지 않는다.</li>
+<li>기술값: TTFT p50/p95/p99, 등급별(S &lt;4k, M 4k–16k, L 16k–32k, XL ≥32k), park/refuse/resume(forced·일반·양보) 횟수, 주차 dwell 분포, 주차 KV·Mamba 칸 점유 초, gate 반복 수, 엔진 host 시간, retract 수.</li>
+</ul>
+
+<h2>7. 판정 규칙 (P 대 N6, 실행 전 고정)</h2>
+<ul>
+<li>짝 단위 = 라운드(창). Δ = P − N6 달성률 차.</li>
+<li>CI: (a) 라운드 4개의 짝 차이 t 구간(df 3, 95%) — 판정용; (b) 요청 단위 층화 bootstrap(라운드 안 재표집, 10000회, seed 20261215) — 기술값.</li>
+<li><b>통과</b> = Δ ≥ 3 pp AND (a) 하한 &gt; 0 AND 4 라운드 모두 Δ &gt; 0 AND 등급별 TTFT 손실 ≤ 3 pp(합산 n ≥ 100 등급만) AND decode 가드레일 손실 ≤ 3 pp(전체·적격 등급).</li>
+<li>Δ &lt; 3 pp 또는 (a) 하한 ≤ 0 → <b>불통과-이득 없음</b>. 그 외 실패 → 불통과-등급 손실 / 불통과-가드레일.</li>
+<li><b>퇴화</b>: F0 합산 달성률이 &lt;10% 또는 &gt;95%면 판정 안 함.</li>
+<li><b>무효</b>: 어느 칸에서든 leak·KV 과할당·서버 예외·완료 누락 &gt; 1%·trace hash 불일치 → 그 라운드 무효. 유효 라운드 &lt; 4면 판정 안 함(재실행은 사용자 결정).</li>
+</ul>
+
+<h2>8. 접는 기준 (실행 전 고정)</h2>
+<ul>
+<li>선행 조건 1이 FAIL → 제출 안 함, 엔진 정지 경로 수리 여부를 사용자 결정으로.</li>
+<li>불통과-이득 없음 → 이 기판·이 부하에서 "Pb형 정지가 N6보다 TTFT를 올린다"는 주장을 닫는다. 서빙 결과로 매개변수를 다시 맞춰 재주장하지 않는다.</li>
+<li>시뮬레이터 전이 점검(기술값): 서빙 N6·F0 달성률이 시뮬레이터 eval 창 값(0.836·0.768)과 ±5 pp 밖이면 재생 시뮬레이터의 정책 칸 전이가 깨진 것으로 기록하고, 이후 시뮬레이터 수치로 엔진 작업을 정당화하지 않는다.</li>
+</ul>
+
+<h2>9. 기대값 (시뮬레이터 [유도], 서빙 예측 아님)</h2>
+<table>
+<tr><th>항목</th><th>값</th></tr>
+<tr><td>Δ TTFT (P−N6), eval 창 16개 합산</td><td>+5.0 pp, 창 bootstrap CI [+4.4, +5.7]</td></tr>
+<tr><td>창별 Δ (16개)</td><td>+2.9 ~ +7.8 pp, 표준편차 1.4 pp; 선택 창 0/8/16/24: +7.8/+5.2/+3.4/+4.4</td></tr>
+<tr><td>decode Δ</td><td>+0.02 pp [−0.43, +0.49]</td></tr>
+<tr><td>등급 Δ TTFT / decode</td><td>S +3.4/−1.5 · M +8.1/−1.8 · L +2.1/+3.1 · XL −0.4/+12.9</td></tr>
+<tr><td>TTFT p99</td><td>P 48.0 s · N6 49.1 s · F0 20.6 s</td></tr>
+<tr><td>최대 주차 KV</td><td>약 116k 토큰(주차 1개), 예약 최대 약 118k 토큰</td></tr>
+</table>
+<p>어긋날 때의 뜻: Δ가 0 근처면 시뮬레이터에 없는 엔진 비용(D3 시각, host 시간, 일반 재개 경로) 또는 trace 실현 차이; decode 손실이 크면 엔진 gate·정지 상호작용; F0·N6 자체가 ±5 pp 밖이면 기판 보정 문제(8절).</p>
+
+<h2>10. 규모·시간 추정</h2>
+<ul>
+<li>칸 16개(4 라운드 × 4 arm). 칸당 기동·cudagraph·예열 약 4 min + 창 600 s + drain 약 2–3 min ≈ 17 min → 약 4.5 h, preflight 포함 약 4.8 h.</li>
+<li>GPU 사용: 1장, 한 번에 서버 1개. 기동 시간(약 25%)을 빼면 측정 구간 동안 점유.</li>
+<li>Job 2개로 나눠 각 약 2.4 h(preflight 포함).</li>
+</ul>
+
+<h2>10-1. 시뮬레이터와 엔진의 차이 (공시, 모형에 넣지 않음)</h2>
+<ul>
+<li>엔진은 <code>batch_is_full</code>이면 정지를 거부한다. 시뮬레이터는 남은 요청 자리 2개 미만 조건만 본다 → 엔진이 덜 멈출 수 있다.</li>
+<li>엔진의 deadline 시작은 스케줄러 수신 시각, 시뮬레이터는 클라이언트 송신 시각이다 → 엔진이 전달 시간만큼 덜 급하게 볼 수 있다.</li>
+<li>두 영향의 크기는 재지 않았다. 매개변수는 시뮬레이터에서 골랐으므로 엔진에서 최적이 아닐 수 있다. 네 arm 모두 서빙에서 다시 튜닝하지 않았다.</li>
+</ul>
+
+<h2>11. 해석 범위·금지 문장</h2>
+<ul>
+<li>범위: A100 1장, Nano-9B-v2, 이 SGLang 패치, Mooncake conversation, 0.6 λsat, k=5, TPOT 5×, radix ON. 2대 이상·이전 처분·다른 부하는 범위 밖.</li>
+<li>금지: "선점이 TTFT를 X% 올린다"(일반화), 시뮬레이터 수치를 서빙 이득으로 인용, "hybrid라서" 기전 귀속(기전 실험 없음).</li>
+</ul>
+</body>
+</html>

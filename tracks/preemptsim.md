@@ -14,16 +14,18 @@
 - **A 재생 관문 = 통과**(봉인 `24e6e982`, 평가 1회 `af21713f`; 결과 `workspace/engine-port/results/preempt_sim/RESULT_PREEMPT_SIM_2026-12-14.html`): 1대·0.6 λsat·k=5에서 선점 P* 대 비선점 최선 N*(N6) TTFT 달성률 Δ +6.4 %p [5.7, 7.0], decode 쪽 −0.1 %p. 이득 원천 = Pb 규칙(Pd−Pb +0.02 %p), 회수·decode 희생은 미시험(발동 0). 결과 감사 r1(1/2) `AUDIT_result_r1_2026-12-14.md`: 라벨 재현, BLOCKER 0, MAJOR 4·MINOR 4 반영. 사후 기술값: 동시 주차 ≤1에서 +4.6 %p, 재개당 0.5 s면 decode 가드레일 실패, P* TTFT p99 > FCFS. 투자 관문이며 서빙 이득 인용 금지.
 - B 불일치 CPU 분석: 결과 감사 r1(1/2) 반영 완료(`mismatch_cpu/VERDICT_mismatch_cpu_r1_2026-12-14.html`), 정본 미반영·트랙 수준 사후 기록. GPU 확인 제안(미제출).
 - **결정(2026-12-14, 사용자 "1 권고대로 반영 및 2 진행", `workspace/engine-port/results/preempt_sim/DECISION_2026-12-14_engine_start.md`)**: (1) 관문 결과는 claim으로 올리지 않고 "엔진 작업 착수 근거" 결정만 기록 (2) Pb형 엔진 구현 착수(진행 chunk 1 + 주차 1, 양보 경로 포함, 재개 비용 예산 < 약 0.2 s), 서빙 실증은 Pb형 대 N6형 같은 Job·n≥4·cudagraph-ON.
+- **GPU 정확성 게이트(2026-12-15 완료, Job 2개, 엔진 `8a1443fc`)**: G0·G1·G4·K1·ABORT·G5a·G6 PASS, G2/G3 등록 라벨 INCONCLUSIVE(규칙 오류; 사후 판독 PASS), 일반 재개 경로 새 칸 PASS. 재개 비용 중앙값 0 ms·정지 +1 ms(닫힌 배치). `results/preempt_engine/GATE_RESULT_pg_2026-12-14.txt`·`GATE_RESULT_unforced_2026-12-15.txt`.
+- **결정(2026-12-15, 사용자 "진행")**: 서빙 비교 = F0·N3·N6·P(=Pb+N6 gate), gate 없는 Pb 제외 · Job 2개×2 라운드 · 엔진 `8a1443fc` 고정 · 시뮬레이터 미반영 2건은 공시만. 매개변수 = 엔진 제약 재튜닝값(`preempt_sim/out_2026-12-15/`). 문서 `results/preempt_engine/PREREG_SERVE_pb_vs_n6_rev0.1_DRAFT_2026-12-15.html`.
 ## 다음 행동
-0. **결정(2026-12-14, 사용자)**: Pb 엔진 GPU correctness gate 승인(experiment-runner 진행) · 서빙 비교에 대기열 정렬만 켠 분해 arm N3 포함. 엔진 패치 `53bd8db3`(CPU 시험 33, GPU 미실행).
-1. engine-porter: Pb형 엔진 패치 설계·구현(환경변수 선택 적용, 기본 지문 불변)·CPU 시험 → GPU correctness gate 계획 → 서빙 비교 Job 하네스·사전등록 → dry-run → 승인.
-2. 선택: 결과 감사 r2(보고서 수정 diff만), B 감사 r2.
+1. 서빙 비교 하네스·CPU 시험 → claims-auditor 하네스 감사 1회 → 수리 → rev1 봉인 → dry-run → 사용자 제출 승인.
+2. 선택: 관문 결과 감사 r2(diff만), B 감사 r2.
 ## 사용자 결정 대기
-- **서빙 비교 매개변수** / 사전등록 전 필요 / 시뮬레이터 주 칸 값 그대로 · 실측 재튜닝 · (권고) 엔진 제약(K=1, KV 예약, 실측 재개 비용)을 넣어 시뮬레이터에서 재튜닝한 값을 등록.
+- 없음(다음은 봉인 뒤 dry-run 제출 승인)
 ## 실행 중·미회수 Job
 - 없음(GPU 0)
 ## 금지 서술 (링크만)
 `VERDICT_mismatch_cpu_r1_2026-12-14.html` 인용 금지 문장 · 재생 결과는 서빙 이득으로 인용 금지(claims-auditor N4 예외 조건)
 ## 최근 로그 (최근 5개)
+- 2026-12-15: GPU 정확성 게이트 2 Job 회수, 엔진 제약 재튜닝, 서빙 비교 설계 결정 4건.
 - 2026-12-14(2): 사전등록 rev1 봉인·튜닝·평가 1회(통과), 기술값 조건, 결과 감사 r1 반영, 결정(claim 미반영·엔진 착수).
 - 2026-12-14: 트랙 파일 사후 등록(harness P0 수정). 보정 관문 PASS, 사전등록 초안, 불일치 CPU 분석·감사 r1.
