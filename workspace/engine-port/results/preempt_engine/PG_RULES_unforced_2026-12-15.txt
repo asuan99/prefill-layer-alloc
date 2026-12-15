@@ -1,0 +1,48 @@
+PG RULES (unforced resume) -- a NEW registered cell of the Pb-engine gate.  Registered 2026-12-15 BEFORE the submission, sealed by PGU_HARNESS_SHA256 (pgu_job.sh refuses on a differing byte).
+Approval: user 2026-12-15 (follow-up arm "unforced resume", one A100x1 Job, ~15-20 min).  Nothing here is a performance or benefit claim.
+This cell does NOT rewrite or relabel G2 / G3 of PG_RULES_2026-12-14.txt: their registered labels stay INCONCLUSIVE(NOT_REALIZED) (rule error A2 in PG_ADDENDUM_posthoc_2026-12-14.txt).
+It tests the path those cells never exercised: the parked request resumed INSIDE the admission loop (forced=false, kind=parked) while another request is waiting.
+Conventions: same as the 2026-12-14 gate (bit-equality of ids + logprobs at all output positions, identical batch composition, discard rule before judging, line-k minus line-(k-1) iteration reading of the log).
+
+1. QUESTIONS
+  U1  Is L, parked at a chunk boundary and resumed in the admission loop (forced=false, kind=parked) behind a waiting request, bit-identical to L run alone?  (decoders 0 and 4)
+  U2  Are S and R, the other two requests of the scenario, bit-identical to their solo runs?
+  U3  Descriptive: what does that unforced resume cost (iteration time of the resume iteration minus the control chunk 2), next to the forced result (0.0 ms, CI [-0.25, 0.0] ms)?
+  Not answered: serving benefit; behaviour with a resumed request co-batched with another (that composition is deliberately avoided: it changes L's chunk sizes and bit-equality would not be a valid readout).
+
+2. SUBSTRATE: as PG_RULES_2026-12-14 section 2 (A100 x1, Nano rev dc0661c8, radix ON, overlap off, cudagraph decode ON, chunk 8192, max prefill 16384, greedy, seed 1, decode log interval 1, ms stamps).
+  ONE boot: patched tree (ENGINE_DIGEST 8a1443fc..., preflight rc 20 if different), PDMUX_PREEMPT_PB=1 with the registered config (theta_p 4.0, tau 0, K=1).  Warm-up trials (phase warm) are discarded.
+  The default tree is not needed (no cross-build comparison here).
+
+3. SCENARIO (decoders D in {0, 4}; D = 4: 512-token prompts, out 600, same prompts in ref and test, confirmed running before t0)
+  L = 32768 in / 64 out, deadline override 600 s (never urgent), logprob.   R = 8192 in / 1 out, override 1000 s (less urgent than L), sent at t0 + 0.2 s, logprob.
+  S = 8192 in / 1 out, override P_hat(S) + c0 + 2.0 s (slack ~ +1.5 s at the first boundary), sent at t0 + 0.4 s, logprob.
+  Mechanism (CPU-tested engine logic): boundary after L chunk 1: S urgent -> L parked; admission order [S, L, R]: S takes the whole chunk budget, L is skipped (budget 0), R not reached.  Next iteration:
+  waiting = [R] (not empty) -> no forced resume; order [L, R] (L more urgent): the parked L is admitted with the full 8192 budget, alone in its batch (unforced, position 0), R stays behind it;
+  R is prefilled after L's last chunk.  Registered prefill composition of a TEST trial: 6 Prefill lines, all (1 seq, 8192 tokens): L1, S, L2, L3, L4, R; after the last Prefill line the first 60 Decode
+  lines have #running-req = 1 + D.
+  References (same boot): REF = L alone (+ the D decoders), 5 repeats per D, composition [(1,8192)]*4, running = 1 + D;  SREF = S alone (3), RREF = R alone (3), composition [(1,8192)], no decoders
+  (out = 1 -> they never enter a decode batch; a prefill batch contains no decode rows).  Counts: TEST 5 per D, REF 5 per D.  Order of all trials: seeded shuffle.
+
+4. REGISTERED DISCARD RULE (before judging)  A TEST trial is discarded unless ALL hold: run ok (requests 200, no error, server alive, no leak string of pg_spec.LEAK_RX in its log slice);
+  prefill composition as above; decode running as above; exactly 1 park event (reason urgent); AT LEAST ONE resume event with kind=parked AND forced=false.  A trial with no unforced resume is
+  DISCARDED, never judged (it is a different path).  REF / SREF / RREF trials are discarded on run-not-ok or composition mismatch.
+
+5. LABELS (per D, then overall)
+  PASS      >= 3 valid TEST trials, REF valid >= 2 and bit-equal among themselves, SREF and RREF stable, every valid TEST: L bit-equal to REF, S bit-equal to SREF, R bit-equal to RREF, leak 0.
+  FAIL      all of the above hold except that a valid TEST's L, S or R differs (while the references are stable) or a leak string appears.
+  INCONCLUSIVE(BASELINE...)      references < 2 valid or not bit-equal.   INCONCLUSIVE(NOT_REALIZED)   < 3 valid TEST trials in a condition.
+  Overall = FAIL if any condition FAIL; else INCONCLUSIVE if any; else PASS.
+
+6. COST (descriptive [측정], A100x1, Nano, closed batch): resume iteration = prefill line index 2 (L2); duration = stamp(line 2) - stamp(line 1) (Prefill lines are written after the forward);
+  unforced resume cost := that duration - median of the REF trials' line-1 duration (chunk 2: same offset 8192, same size, same D, same boot).  Event wall time must lie between lines 1 and 2 (+- 5 ms)
+  else the trial has no cost.  Also the next chunk (line 3 vs REF line 2) and dwell_s, position.  n per D, median, IQR, per-trial values.  Compare with the forced result of the 2026-12-14 Job
+  (median 0.0 ms, pooled CI [-0.25, 0.0] ms, worst cell +1.5 ms): descriptive, no test.
+
+7. EXPECTED VALUES AT SUBMISSION (what a deviation means)
+  PASS for both D.  FAIL in L => the state of a parked request is damaged when it is resumed through the admission loop (KV / conv / temporal, or radix lock / position bookkeeping of add_chunked_req
+  from the loop).  FAIL in S or R only => the parked request's reservation or ordering changed another request's batch.  INCONCLUSIVE(NOT_REALIZED) with discards for "no unforced resume" => the scheduler
+  order differs from the CPU-tested model (engine-porter to read the events); it is not a pass.
+  Unforced resume cost: |median| < 0.02 s, like the forced one (same chunk, same state, no copy); the loop path only adds a few host operations.  >= 0.05 s would mean hidden work on that path.
+  Dwell of the parked L: ~0.89 s (one S iteration) +- 10 ms; position 0 in the resume event.
+  Runtime estimate (proposal, unmeasured): setup ~6-10 min, boot ~1.5 min, warm-up ~1.5 min, 2 x (5 REF + 5 TEST) + 6 solo trials ~ 8 min => ~15-20 min of Job runtime; hard cap 40 min (timeout).
