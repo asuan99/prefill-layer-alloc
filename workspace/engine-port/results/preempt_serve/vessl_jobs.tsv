@@ -1,2 +1,2 @@
 submitted_utc	job_name	commit	spec	rate_usd_h	image	target	array	fetched
-2026-12-16T00:07:22Z	pdmux-preempt-serve-ee88f67-20261216000711	ee88f677f86b9b34b857fc17cc45af31d5cb1256	resourcespec-a100x1	1.48	ghcr.io/asuan99/sglang-py312-runtime@sha256:4414b5f98e43325848f3e15cfe40f05ba3d95d30463c3f30b9a8a557ded94a82	workspace/engine-port/results/preempt_engine/sv_job.sh		no
+2026-12-16T00:07:22Z	pdmux-preempt-serve-ee88f67-20261216000711	ee88f677f86b9b34b857fc17cc45af31d5cb1256	resourcespec-a100x1	1.48	ghcr.io/asuan99/sglang-py312-runtime@sha256:4414b5f98e43325848f3e15cfe40f05ba3d95d30463c3f30b9a8a557ded94a82	workspace/engine-port/results/preempt_engine/sv_job.sh		yes

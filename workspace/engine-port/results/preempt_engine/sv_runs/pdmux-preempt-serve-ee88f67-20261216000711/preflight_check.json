@@ -1,0 +1,18 @@
+{
+ "job": "A",
+ "problems": [],
+ "config_sha256": "3358f614754bbc88b70a22223418d8d362107b57eb628346600d70e371ff4245",
+ "trace_sha256": "b8cbb061a85206d729d91cdc2981f43c9e0d99209dce588d3af5f7934408b9df",
+ "windows": {
+  "0": {
+   "trace_hash": "e41360b20ee4d3b5f06a3ba9189fbfdd99c09d5edbff6236dd9eb3c973dc8d7d",
+   "n_requests": 217,
+   "excluded": 0
+  },
+  "8": {
+   "trace_hash": "7312b5f92d932cc373dd6662edd71aca1c8481936e046bbaa81475c6789ddb5c",
+   "n_requests": 252,
+   "excluded": 0
+  }
+ }
+}
