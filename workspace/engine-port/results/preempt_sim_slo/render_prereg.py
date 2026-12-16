@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes PREREG_SLO_rev0_DRAFT_2026-12-16.html; every number in tables comes from the JSON files.  CPU 재분석·미감사·인용 불가."""
+"""Writes PREREG_SLO_rev1_2026-12-16.html; every number in tables comes from the JSON files.  CPU 재분석·미감사·인용 불가."""
 import json
 import os
 from pathlib import Path
@@ -32,11 +32,12 @@ b0 = [v for k, v in m.items() if k.startswith("PF_n_on_b0")]
 nb, tb = sum(v["n"] for v in b0), p["full_hit_trace_bound"]
 s = ", ".join(f"{c['s_k_s'][k]:.3f}" for k in K)
 
-html = f"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>선점 재생의 TTFT 기준 확인과 선행 규칙 비교: 사전등록 rev0 초안</title><style>
+STATUS = "감사 전, 미봉인, 평가 창 미실행 (2026-12-16)."
+html = f"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>선점 재생의 TTFT 기준 확인과 선행 규칙 비교: 사전등록 rev1</title><style>
 body{{font:15px/1.65 system-ui,sans-serif;max-width:1080px;margin:2em auto;padding:0 1em;color:#191919;background:#fff}}table{{border-collapse:collapse;font-size:13.5px;margin:1em 0}}
 td,th{{border:1px solid #ccc;padding:5px 8px;text-align:right;vertical-align:top}}th,.l td,td:first-child{{text-align:left}}.n{{background:#f4f4f4;padding:.6em 1em}}.s{{overflow-x:auto}}h2{{margin-top:1.8em}}</style></head><body>
-<h1>선점 재생의 TTFT 기준 확인과 선행 규칙 비교: 사전등록 rev0 초안</h1>
-<p class="n"><b>상태: 초안, 미감사·미봉인·미실행</b> (2026-12-16). 모든 값은 CPU 재분석·미감사·인용 불가. GPU 0. 기준 커밋 14a33afc, branch preempt-sim-slocheck. 봉인된 재생 관문(PREREG rev1)의 파일과 판정은 바꾸지 않는다. 기준의 이름은 slowdown 기준 SLO (k × floor)다.</p>
+<h1>선점 재생의 TTFT 기준 확인과 선행 규칙 비교: 사전등록 rev1</h1>
+<p class="n"><b>상태: {STATUS}</b> rev0 초안에 사용자가 승인한 항목(2026-12-16: 4.5절의 주차 1개 제한 형태)을 더했다. 모든 값은 CPU 재분석·미감사·인용 불가. GPU 0. 기준 커밋 14a33afc, branch preempt-sim-slocheck. 봉인된 재생 관문(PREREG rev1)의 파일과 판정은 바꾸지 않는다. 기준의 이름은 slowdown 기준 SLO (k × floor)다.</p>
 
 <h2>1. 질문과 실험 개요</h2>
 <ol><li><b>기준 질문:</b> TTFT 임계를 덧셈식으로 바꿔 정책과 채점을 함께 다시 돌려도 선점 최선 P*가 비선점 최선 N*보다 높은가?</li>
@@ -70,7 +71,7 @@ td,th{{border:1px solid #ccc;padding:5px 8px;text-align:right;vertical-align:top
 ["Bullet형<br>(2504.19516, 3.3.2절)", "대기열을 예측 prefill 시간의 오름차순으로 정렬한다. 그 순서로 차례로 처리한다고 예측했을 때, 도착순에서는 임계를 지킬 대기 요청이 하나라도 새로 위반하면 이번에는 도착순을 쓴다. 실행 중인 prefill은 멈추지 않는다.", "본문은 조건부 정렬이고 Algorithm 1의 5행은 조건 없이 정렬한다. 본문을 따른다. SM 분할 조정은 넣지 않는다. 예측에 decode step과 이후 도착은 넣지 않는다. 기존 N1은 조건 없는 길이순, N1t는 늦은 요청만 뒤로 보내므로 중복이 아니다.", "끼워 넣기 끔·켬"],
 ["MuxWise형<br>(2504.14489, 3.4.2절)", "대기열은 도착순. 진행 중 prefill i가 끝나기를 기다리면 j가 임계를 어기고, 지금 시작하면 지킬 수 있고, i가 j를 먼저 보내도 자기 임계를 지키면 chunk 경계에서 i를 멈춘다. 그런 j가 여럿이면 가장 먼저 온 것. 순서는 j, i, 나머지. 정지 중인 요청은 하나뿐이고 j는 다시 멈추지 않는다. i는 재개된 뒤 같은 조건이면 다시 멈출 수 있다.", "원문의 선점 단위는 layer 경계이고 여기서는 chunk 경계(최대 8,192 토큰, 약 0.9 s)다. 원문보다 늦게 반응하므로 원문 규칙의 이득을 작게 볼 수 있다. prefill과 decode의 동시 실행은 없다. 대기열 순서와 “지금 시작하면 지킬 수 있음” 조건은 원문에 명시가 없어 우리가 정했다.", "끼워 넣기 끔·켬"],
 ["Premix형<br>(2612.17776, 4.3절·Algorithm 3)", "재계산이 필요한 요청이 full hit 요청에게 chunk 경계에서 양보한다. 단, 대기열의 최대 예측 TTFT가 도착순일 때를 넘지 않아야 한다.", "<b>구현하지 않고 F0 값으로 보고한다(FCFS로 퇴화).</b> 근거는 4.3절.", "없음"],
-["MuxWise형 정지 + P* 대기열<br>(기술값)", "정지 규칙은 MuxWise형, 대기열은 P*와 같은 여유순과 포기 규칙", "선행 규칙이 아니다. P*와 MuxWise형의 차이가 정지 규칙에서 오는지 대기열 순서에서 오는지 가르는 용도이며, 선행형 최선의 후보가 아니다.", "τ ∈ {∞, 0, 1, 5 s} × 끼워 넣기"]])}
+["MuxWise형 정지 + P* 대기열<br>(기술값)", "정지 규칙은 MuxWise형, 대기열은 P*와 같은 여유순과 포기 규칙. j가 여럿이면 여유가 가장 작은 것", "선행 규칙이 아니다. P*와 MuxWise형의 차이가 정지 규칙에서 오는지 대기열 순서에서 오는지 가르는 용도이며, 선행형 최선의 후보가 아니다.", "τ ∈ {∞, 0, 1, 5 s} × 끼워 넣기"]])}
 <h3>4.3 full hit 요청 수</h3>
 <p>같은 부하의 실측 두 칸(요청 {nb}건, 두 부팅의 값이 같음)에서 캐시 적중은 모두 trace 전체가 공유하는 첫 512토큰 블록 안에 있었다(최대 {max(v['cached_max'] for v in m.values())} 토큰). 그보다 긴 문맥을 재사용한 요청은 <b>0건</b>이다. 캐시가 무한하다고 놓아도 평가 창 {tb['n']:,}건 중 마지막 블록만 빼고 앞부분이 전부 재사용 가능한 요청은 {tb['all_but_last_block']}건({100 * tb['all_but_last_block'] / tb['n']:.1f} %)이다. 재생 엔진은 캐시 적중을 모형화하지 않는다. 따라서 이 trace는 Premix의 규칙을 시험하지 못하며, 이 결과로 Premix의 효과를 평가하지 않는다.</p>
 <h3>4.4 Pb 규칙과 MuxWise형의 조건 차이</h3>
@@ -82,6 +83,9 @@ td,th{{border:1px solid #ccc;padding:5px 8px;text-align:right;vertical-align:top
 ["선점한 요청을 다시 선점", "허용", "허용하지 않음"],
 ["대기열 순서", "여유순, 늦은 요청은 뒤로", "도착순"],
 ["decode 이유의 정지", "P*가 Pd면 있음(관문에서 1,033회 중 24회)", "없음"]])}
+
+<h3>4.5 엔진에 넣는 형태: 동시 주차 1개 제한 (기술값)</h3>
+<p>Pb 엔진 구현의 제약을 넣은 기존 재튜닝 코드(posthoc_engine_retune.py: 동시 주차 1개, 자리 여유 확인, 강제 재개, 예약, 끼워 넣기 끔, 정지 1 ms)를 그대로 쓰고 임계 식만 바꾼다. 아홉 칸 모두에서 그 코드의 격자 117개를 튜닝 창에서 다시 고르고 평가 창에서 Δ(P* − N6)와 Δ(P* − MuxWise형)을 낸다. 5.1의 표로 읽되 기술값이며, 주 판독을 바꾸지 않는다. MuxWise형은 제약 없는 엔진에서 돈 값이므로 뒤의 비교는 조건이 완전히 같지 않다.</p>
 
 <h2>5. 판정 규칙</h2>
 <p>칸마다 전체 Δ TTFT의 95 % 구간(창 단위 짝지은 재표집 10,000회, seed 20261214)으로 <b>양</b>(하한 &gt; 0), <b>음</b>(상한 &lt; 0), <b>구별 안 됨</b>(0 포함)을 붙인다. 세 k가 모두 맞아야 결론을 내리는 규칙이므로 다중 비교 보정은 하지 않는다. 10-04 감사의 P-3은 Holm 보정을 적었으므로 98.3 % 구간을 기술값으로 병기한다.</p>
@@ -113,11 +117,11 @@ td,th{{border:1px solid #ccc;padding:5px 8px;text-align:right;vertical-align:top
 <li>MuxWise형은 F0보다 높고 P*보다 낮을 것이다. 차이의 상당 부분은 대기열 순서와 포기 규칙에서 올 것이다.</li></ul>
 
 <h2>7. 절차</h2>
-<ol><li><b>구현:</b> 새 모듈 ps_policy_slo.py(정책), slo_run.py(임계 식·실행), slo_gate.py(선택·판정), 시험. 기존 파일은 import만 한다. ps_run.py는 모르는 정책에 오류를 내고 94행에 곱셈식이 고정돼 있어 별도 실행기가 필요하다. 기존 파일 수정은 없다.</li>
-<li><b>합격 조건(봉인 전, 튜닝 창만):</b> 새 실행기가 곱셈식 k = 3, 5, 10에서 봉인된 TUNED의 선택과 건수를 정확히 재현한다. 대조 식이 짧은 요청에서 곱셈식과 같고 긴 요청에서 덧셈식과 같다. MuxWise형의 정지 1개 제한과 재선점 금지, Bullet형의 도착순 복귀는 되돌린 변이에서 실패하는 시험으로 확인한다.</li>
+<ol><li><b>구현:</b> 새 모듈 ps_policy_slo.py(정책), slo_run.py(임계 식·실행), slo_gate.py(선택·판정), tests/test_preempt_slo.py(시험 11개). 완료. 기존 파일은 import만 한다. ps_run.py는 모르는 정책에 오류를 내고 94행에 곱셈식이 고정돼 있어 별도 실행기가 필요하다. 기존 파일 수정은 없다.</li>
+<li><b>합격 조건(봉인 전, 튜닝 창만):</b> 새 실행기가 곱셈식 k = 3, 5, 10에서 봉인된 TUNED의 선택과 건수를 정확히 재현한다. <b>통과:</b> 설정 843개(281 × 3)와 주차 1개 제한 형태의 2026-12-15 튜닝 117개에서 차이 0. 대조 식이 짧은 요청에서 곱셈식과 같고 긴 요청에서 덧셈식과 같다. MuxWise형의 정지 1개 제한과 재선점 금지, Bullet형의 도착순 복귀는 되돌린 변이에서 실패하는 시험으로 확인한다.</li>
 <li><b>감사:</b> claims-auditor 하네스 감사 r1, 필요하면 수리 확인 r2(최대 2회).</li>
 <li><b>봉인:</b> 이 문서와 새 모듈의 sha256, 기존 digest 853ae5bf를 묶어 커밋.</li>
-<li><b>실행:</b> 튜닝 → TUNED 커밋 → 평가 창 1회. 평가 때 곱셈식의 F0·N*·P*가 봉인된 EVAL과 다르면 중단한다. 병렬 프로세스 8개(코어 28개).</li>
+<li><b>실행:</b> 아홉 칸 튜닝 → TUNED 9개 커밋 → 평가 창 1회(모든 칸의 선택이 커밋되기 전에는 코드가 평가를 거부한다). 평가 때 곱셈식의 F0·N*·P*가 봉인된 EVAL과 다르면 중단한다. 병렬 프로세스 8개(코어 28개).</li>
 <li><b>보고:</b> 결과 보고서와 결과 감사. 판정서 형식은 저장소 규칙을 따른다.</li></ol>
 
 <h2>8. 한계와 해석 범위</h2>
@@ -127,4 +131,4 @@ td,th{{border:1px solid #ccc;padding:5px 8px;text-align:right;vertical-align:top
 <li>P*의 TTFT p99는 관문에서 FCFS보다 나빴다(35.0 s 대 20.6 s). 꼬리에 관한 이득 문장은 쓰지 않는다.</li>
 <li>쓰지 않는 표현: “사용자 SLO를 만족”, “업계 기준”, “문헌 최빈값 5×”, “길이 정규화”, “선점이 TTFT 꼬리를 줄인다”, “hybrid라서 선점이 유리하다”. PREREG rev1 8절의 금지 문장도 그대로 적용한다.</li></ul>
 </body></html>"""
-(H / "PREREG_SLO_rev0_DRAFT_2026-12-16.html").write_text(html)
+(H / "PREREG_SLO_rev1_2026-12-16.html").write_text(html)
