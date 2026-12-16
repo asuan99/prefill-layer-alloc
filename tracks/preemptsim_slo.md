@@ -10,8 +10,10 @@
 - 사용자 결정(2026-12-16 "권고대로 진행"): s_k = (k − 1) × floor(L_p50) · 긴 요청만 조이는 대조 · Premix형은 FCFS 퇴화로만 보고.
 - 하네스 감사 r1(1/2) = GO-with-fixes, BLOCKER 3·MAJOR 6·MINOR 8 (`workspace/engine-port/results/preempt_sim_slo/AUDIT_harness_r1_2026-12-16.md`). BLOCKER 3건 재현 확인. 설계와 무관한 수리 완료: 봉인·1회 실행 가드(M6), 시험(M2, 판독 함수 시험 제외), 비교 항목 Pb−N*·P*−Pb·P*−F0. 감사자가 덧셈식·대조 칸의 튜닝 창 값을 먼저 봤으므로 사전등록 6절 예측은 고치지 않는다.
 - 평가 창에서 임계를 읽는 새 정책 실행 0건. 미봉인.
+- 사용자 결정(2026-12-16 "진행", 감사 r1 뒤): 판독 규칙 교체 · 더 강한 MuxWise형 2종 · 작은 chunk 기술값 · 짧은 요청만 푸는 식. 모두 반영.
+- 하네스 감사 r2(2/2, 마지막) = GO-after-listed-fixes, BLOCKER 0 (`AUDIT_harness_r2_2026-12-16.md`). 지적 문장·시험 반영, 실행 코드는 감사 대상 커밋과 동일. 봉인 `SEAL_NOTE_PREEMPT_SLO.txt`.
 ## 다음 행동
-결정 반영 → 판독 함수·시험 → 감사 r2(마지막) → 봉인 → 튜닝 → 평가 1회.
+12칸 튜닝 → TUNED 커밋 → 평가 1회 → 결과 보고 → 결과 감사.
 ## 사용자 결정 대기
-- 판독 규칙 교체(B1·B2·B3), MuxWise형 변형 추가와 chunk 크기 기술값(M1), 짧은 요청만 푸는 식 추가(M5).
+- 없음
 - promote 필요: 아니오

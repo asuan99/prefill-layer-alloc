@@ -118,6 +118,11 @@ class TestPolicies(unittest.TestCase):
         p.preempt_prefill(view("i", 0.9, 100000, 50.0, 10000, "prefilling"), [w, j], 1.0)
         self.assertEqual(p.order([w, j, view("i", 0.9, 100000, 50.0, 10000, "paused_p")], 1.0), ["j", "i", "w"])
 
+    def test_stronger_mux_queues(self):
+        a, b, c = view("a", 0.0, 30000, 1.0), view("b", 0.1, 20000, 50.0), view("c", 0.2, 10000, 50.0)           # a is already late
+        got = {n: S.make_policy({"arm": n, "mixed": False}, 0.07).order([c, b, a], 1.0) for n in ("X", "XT", "XS")}
+        self.assertEqual(got, {"X": ["a", "b", "c"], "XT": ["b", "c", "a"], "XS": ["c", "b", "a"]})
+
     def test_engine_run(self):
         rng = random.Random(1)
         rows, t = [], 0.0
@@ -268,6 +273,23 @@ class TestWiring(unittest.TestCase):
                 n.setdefault(m, []).append(o.call_args[0][0].stats["prefill_iters"])
         self.assertEqual(n["full"][0], n["full"][1])
         self.assertGreater(n["c1024"][0], 3 * n["full"][0])
+
+    def test_chunk_mode_reaches_every_run(self):
+        self.assertEqual(S.CHUNKS, {"full": 8192, "k1": 8192, "c2048": 2048, "c1024": 1024})
+        calls = []
+
+        def run(specs, c, w, mode="full"):
+            calls.append((mode, tuple(sorted({s["arm"] for s in specs}))))
+            return {SG.key(s): {x: res(40) for x in w} for s in specs}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(SG, "OUT", Path(d)), mock.patch.object(SG, "digest", lambda: {"digest": "x"}), \
+                mock.patch.object(SG, "check_sealed", lambda *a: None), mock.patch.object(SG.S, "run_many", run):
+            SG.tune("mult_k5")
+            tuned = [m for m, a in calls if "Pd" in a]
+            self.assertEqual(tuned, ["k1", "c2048", "c1024"])
+            self.assertEqual([m for m, a in calls if "XT" in a], ["full", "c2048", "c1024"])
+            calls.clear()
+            SG.evaluate("mult_k5")
+            self.assertEqual([m for m, a in calls], ["full", "k1", "c2048", "c1024"])
 
     def test_sealed_mismatch_stops(self):
         ref = json.loads((SG.SIM / "out_2026-12-14" / "EVAL_main.json").read_text())["summary"]
