@@ -269,11 +269,12 @@ def experiment(load):
     by_router = {f"{g}|{r}|{m}": pick(tr, [k for k in cand[g] if json.loads(k)[1] == r and json.loads(k)[2] == m], floor if g == "P" else None)
                  for g in ("F0", "N6", "P") for r in ROUTERS for m in ("none", "steal")}
     er = run(sorted(set(best.values()) | set(by_router.values())), ev, rate, n_win)
-    w1 = [w for w in range(32) if w % 2], [w for w in range(32) if w % 2 == 0]
-    t1 = run(sorted({k for v in one.values() for k in v}), w1[0], rate, 32, 1)
+    n1 = 32 if load != "0.90" else 16                   # 32 windows at 0.6592 req/s run past the end of the trace (found after the rules commit; descriptive load, one-GPU reference only)
+    w1 = [w for w in range(n1) if w % 2], [w for w in range(n1) if w % 2 == 0]
+    t1 = run(sorted({k for v in one.values() for k in v}), w1[0], rate, n1, 1)
     b1 = {"F0": one["F0"][0], "N6": pick(t1, one["N6"], None)}
     b1["P"] = pick(t1, one["P"], att(t1[b1["N6"]], "ok_dec") - G.THRESH)
-    e1 = run(sorted(set(b1.values())), w1[1], rate, 32, 1)
+    e1 = run(sorted(set(b1.values())), w1[1], rate, n1, 1)
     A = {g: er[k] for g, k in best.items()}
     out = {"label": LABEL, "load_per_gpu": load, "rate_per_gpu": rate, "eval_windows": ev, "best": best, "arms": {g: summ(v) for g, v in A.items()},
            "Q1_P_vs_N6": cmp(A["P"], A["N6"], ev), "Q2_move_vs_P": cmp(A["P+move"], A["P"], ev), "Q2_move_tcp_vs_P": cmp(A["P+move(tcp)"], A["P"], ev),
@@ -288,7 +289,7 @@ def experiment(load):
 def main():
     d = PR.HERE / "out_2026-12-16"
     d.mkdir(exist_ok=True)
-    for load in LOADS:
+    for load in (sys.argv[1:] or LOADS):
         o = experiment(load)
         (d / f"TWOGPU_{load}.json").write_text(json.dumps(o, indent=1, ensure_ascii=False))
         print(load, o["labels"], flush=True)
