@@ -33,7 +33,7 @@
 ## 사용자 결정 대기
 - **무엇**: 선점을 논문 중심으로 두는 2026-12-13 결정을 유지할지, 첫 토큰 기한만으로 중심 주장을 세울지.
   **왜 지금**: CPU 계산 5건에 GAIN이 없고 Premix가 조합을 먼저 구현함(2대는 서빙 미실측), 1대 서빙도 미결.
-  **선택지 + 권고**: (a) 중심에서 내리고 방향 후보 비교 [권고] (b) 1대 결과까지만 논문 일부로 (c) 유지. 논의용 프롬프트 `workspace/engine-port/results/preempt_sim/PROMPT_claude_web_2026-12-16.txt`.
+  **선택지 + 권고**: (a) 중심에서 내리고 방향 후보 비교 [권고] (b) 1대 결과까지만 논문 일부로 (c) 유지. 논의용 프롬프트 `workspace/engine-port/results/preempt_sim/PROMPT_claude_web_2026-12-17.txt`.
 ## 실행 중·미회수 Job
 - 없음. Job A·B 회수 완료, 원장 `workspace/engine-port/results/preempt_serve/vessl_jobs.tsv`.
 ## 금지 서술 (링크만)
