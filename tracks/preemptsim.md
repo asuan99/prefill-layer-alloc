@@ -34,7 +34,7 @@
   **선택지 + 권고**: (a) 중심에서 내리고 방향 후보 비교 [권고, Job A·B 결과와 함께 확정] (b) 1대 결과까지만 논문 일부로 (c) 유지. 논의용 프롬프트 `workspace/engine-port/results/preempt_sim/PROMPT_claude_web_2026-12-16.txt`.
 ## 실행 중·미회수 Job
 - Job A `pdmux-preempt-serve-ee88f67-20261216000711`: 회수 완료, **유효**(2라운드 × 4정책 모두, 107.8분). 컨테이너에서 dmesg를 읽지 못해(rc 1) P 오류가 나면 하드웨어 면책은 불가(등록 규칙대로). 정책 비교값은 계산하지 않음.
-- Job B: Job A가 유효해 승인된 조건대로 제출. 원장 `workspace/engine-port/results/preempt_serve/vessl_jobs.tsv`.
+- Job B `pdmux-preempt-serve-7b62f98-20261216061536`(slug `job-rvmmttsn2sri`, 제출 2026-12-16 06:15 UTC). 원장 `workspace/engine-port/results/preempt_serve/vessl_jobs.tsv`.
 ## 금지 서술 (링크만)
 `VERDICT_mismatch_cpu_r1_2026-12-14.html` 인용 금지 문장 · PREREG rev1 11절 · 시뮬레이터 값을 서빙 이득으로 인용 금지
 ## 최근 로그 (최근 5개)
