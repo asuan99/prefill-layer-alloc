@@ -26,8 +26,10 @@ SEAL, DIG = HERE / "SEAL_NOTE_PREEMPT_SLO.txt", HERE / "HARNESS_DIGEST_PREEMPT_S
 PREREG = HERE / "PREREG_SLO_rev1_2026-12-16.html"
 SEALED_DIGEST = "853ae5bfa11b25b626a6aea2711f82359518194100e711512fd147f02e54a156"       # sealed gate harness (HARNESS_DIGEST_PREEMPT_SIM.txt)
 SEALED = {"mult_k3": "k3", "mult_k5": "main", "mult_k10": "k10"}
-B_SPECS = [{"arm": "B", "mixed": m} for m in G.MIXED]
-X_SPECS = [{"arm": "X", "mixed": m} for m in G.MIXED]
+PRIOR = ("F0", "B", "X", "XT", "XS")                                                    # F0 also stands for the Premix-style rule (PREREG_SLO sec 4.3)
+PRIOR_SPECS = [{"arm": a, "mixed": m} for a in PRIOR[1:] for m in G.MIXED]
+ROOM = 0.90                                                                             # N* at or above this: little room left for a gain
+CHUNK_MODES = ("c2048", "c1024")
 XQ_SPECS = [{"arm": "XQ", "tau": t, "mixed": m} for t, m in itertools.product(G.TAUS, G.MIXED)]
 F0 = {"arm": "F0"}
 key = G._key
@@ -35,9 +37,8 @@ key = G._key
 
 # ------------------------------------------------------------------ selection (tuning windows)
 def select_prior(summ):
-    """Best setting per prior-style arm, then the best arm; ties -> F0, B, X and grid order."""
-    best = lambda specs: max((key(s) for s in specs), key=lambda k: summ[k]["ttft"]["attain"])  # noqa: E731  (max keeps the first of ties)
-    d = {"F0": key(F0), "B": best(B_SPECS), "X": best(X_SPECS)}
+    """Best setting per prior-style arm, then the best arm; ties -> order of PRIOR and of the grid (max keeps the first)."""
+    d = {"F0": key(F0)} | {a: max((key(s) for s in PRIOR_SPECS if s["arm"] == a), key=lambda k: summ[k]["ttft"]["attain"]) for a in PRIOR[1:]}
     return d, max(d, key=lambda a: summ[d[a]]["ttft"]["attain"])
 
 
@@ -47,16 +48,16 @@ def k1_select(per):
     return K1.select({k: {"ttft_attain": v["ttft"]["attain"], "dec_attain": v["dec"]["attain"]} for k, v in per.items()}, specs)
 
 
-def base_table(cond):
+def base_table(cond, mode="full"):
     """The sealed selection procedure (ps_gate.tune) under this threshold formula."""
     specs = G.nonpre_specs() + G.pre_specs_stage1()
-    summ = {k: G.summarize(v) for k, v in S.run_many(specs, cond, S.TUNE).items()}
+    summ = {k: G.summarize(v) for k, v in S.run_many(specs, cond, S.TUNE, mode).items()}
     gi = {key(s): i for i, s in enumerate(specs)}
     pb = G.select_best([key(s) for s in specs if s["arm"] == "Pb"], summ, gi)
     pcs = G.pc_specs(json.loads(pb))
     for i, s in enumerate(pcs):
         gi[key(s)] = len(specs) + i
-    summ.update({k: G.summarize(v) for k, v in S.run_many(pcs, cond, S.TUNE).items()})
+    summ.update({k: G.summarize(v) for k, v in S.run_many(pcs, cond, S.TUNE, mode).items()})
     n, p = G.select_stars(summ, gi)
     n3 = G.select_best([key(s) for s in specs if s["arm"] == "N3"], summ, gi)
     return summ, n, p, {"N3": n3, "Pb": pb}
@@ -68,12 +69,17 @@ def tune(cond):
         summ, n, p, comp = {}, t["N_star"], t["P_star"], {c: t["components"][c] for c in ("N3", "Pb")}
     else:
         summ, n, p, comp = base_table(cond)
-    px = {k: G.summarize(v) for k, v in S.run_many([F0] + B_SPECS + X_SPECS + XQ_SPECS, cond, S.TUNE).items()}
+    px = {k: G.summarize(v) for k, v in S.run_many([F0] + PRIOR_SPECS + XQ_SPECS, cond, S.TUNE).items()}
     prior, best = select_prior(px)
     xq = max((key(s) for s in XQ_SPECS), key=lambda k: px[k]["ttft"]["attain"])
     k1 = {k: G.summarize(v) for k, v in S.run_many(K1.specs(), cond, S.TUNE, "k1").items()}
+    chunk = {}
+    for m in CHUNK_MODES if cond in SEALED else ():                  # descriptive: every arm is tuned again for the smaller chunk
+        cs, cn, cp, cc = base_table(cond, m)
+        cx = {k: G.summarize(v) for k, v in S.run_many([F0] + PRIOR_SPECS, cond, S.TUNE, m).items()}
+        chunk[m] = {"arms": {"N*": cn, "P*": cp, "Pb": cc["Pb"], **select_prior(cx)[0]}, "summary": cs, "summary_prior": cx}
     out = {"label": "CPU 재분석·미감사·인용 불가 — tuning windows only", "cond": cond, "windows": S.TUNE, "digest": digest()["digest"], "N_star": n, "P_star": p,
-           "components": comp, "prior": prior, "prior_best": best, "XQ": xq, "k1": k1_select(k1), "summary": summ, "summary_prior": px, "summary_k1": k1}
+           "components": comp, "prior": prior, "prior_best": best, "XQ": xq, "k1": k1_select(k1), "chunk": chunk, "summary": summ, "summary_prior": px, "summary_k1": k1}
     (OUT / f"TUNED_SLO_{cond}.json").write_text(json.dumps(out, indent=1, ensure_ascii=False))
     return out
 
@@ -127,7 +133,7 @@ def evaluate(cond):
     with open(OUT / f"EVAL_SLO_{cond}.started", "x") as fh:
         fh.write(digest()["digest"] + "\n")
     t = json.loads((OUT / f"TUNED_SLO_{cond}.json").read_text())
-    arms = {"F0": key(F0), "N*": t["N_star"], "P*": t["P_star"], "N3": t["components"]["N3"], "Pb": t["components"]["Pb"], "B": t["prior"]["B"], "X": t["prior"]["X"], "XQ": t["XQ"]}
+    arms = {"F0": key(F0), "N*": t["N_star"], "P*": t["P_star"], "N3": t["components"]["N3"], "Pb": t["components"]["Pb"], **{a: t["prior"][a] for a in PRIOR[1:]}, "XQ": t["XQ"]}
     arms = {a: k for a, k in arms.items() if k}
     res = S.run_many([json.loads(k) for k in sorted(set(arms.values()))], cond, S.EVAL)
     pw = {a: res[k] for a, k in arms.items()}
@@ -140,53 +146,97 @@ def evaluate(cond):
     f0 = summ["F0"]["ttft"]["attain"]
     out = {"label": "CPU 재분석·미감사·인용 불가", "cond": cond, "digest": digest()["digest"], "windows": S.EVAL, "arms": arms, "arms_k1": k1a, "prior_best": t["prior_best"], "summary": summ,
            "summary_k1": {a: describe(v) for a, v in p1.items()}, "degenerate": not (G.DEGEN[0] <= f0 <= G.DEGEN[1]), "cmp": {}, "cmp_k1": {}}
-    ev_best = max(("F0", "B", "X"), key=lambda a: summ[a]["ttft"]["attain"])
+    ev_best = max(PRIOR, key=lambda a: summ[a]["ttft"]["attain"])
     out["prior_best_on_eval"] = ev_best
-    pairs = {"X-N*": ("X", "N*"), "B-N*": ("B", "N*"), "Pb-N*": ("Pb", "N*")}
+    pairs = {f"{a}-N*": (a, "N*") for a in PRIOR} | {"Pb-N*": ("Pb", "N*")}
     if "P*" in pw:
-        pairs |= {"P*-N*": ("P*", "N*"), "P*-prior_best": ("P*", t["prior_best"]), "P*-eval_best": ("P*", ev_best), "P*-X": ("P*", "X"), "P*-XQ": ("P*", "XQ"), "P*-B": ("P*", "B"), "P*-F0": ("P*", "F0"), "P*-Pb": ("P*", "Pb")}
+        pairs |= {"P*-N*": ("P*", "N*"), "P*-prior_best": ("P*", t["prior_best"]), "P*-eval_best": ("P*", ev_best), "P*-XQ": ("P*", "XQ"), "P*-Pb": ("P*", "Pb")} | {f"P*-{a}": ("P*", a) for a in PRIOR}
     out["cmp"] = {n: compare(pw[a], pw[b], S.EVAL) for n, (a, b) in pairs.items()}
     if "P*" in p1:
         out["cmp_k1"] = {"P*-N6": compare(p1["P*"], p1["N6"], S.EVAL), "P*-X": compare(p1["P*"], pw["X"], S.EVAL)}
+    out["summary_chunk"], out["cmp_chunk"] = {}, {}
+    for m, c in t["chunk"].items():
+        ca = {a: k for a, k in c["arms"].items() if k}
+        rc = S.run_many([json.loads(k) for k in sorted(set(ca.values()))], cond, S.EVAL, m)
+        pc = {a: rc[k] for a, k in ca.items()}
+        out["summary_chunk"][m] = {a: describe(v) for a, v in pc.items()}
+        out["cmp_chunk"][m] = {f"P*-{a}": compare(pc["P*"], pc[a], S.EVAL) for a in pc if a != "P*"} if "P*" in pc else {}
+        out["cmp_chunk"][m] |= {f"{a}(this chunk)-P*(8192)": compare(pc[a], pw["P*"], S.EVAL) for a in PRIOR if "P*" in pw}
+    out["ok_ttft"] = {a: {str(w): [r["ok_ttft"], r["n"]] for w, r in v.items()} for a, v in pw.items()}
     (OUT / f"EVAL_SLO_{cond}.json").write_text(json.dumps(out, indent=1, ensure_ascii=False))
     return out
 
 
 # ------------------------------------------------------------------ reading rules (PREREG_SLO sec 5), pure functions
-def read_formula(add, lon):
-    """add / lon: three (sign, ci_upper) in k order; sign in '+', '-', '0', or 'none' (no P* inside the guardrail).  Returns the row of sec 5.1."""
-    a = all(s == "+" for s, _ in add)
-    b = all(s == "+" for s, _ in lon)
-    if a and b:
+def drop_ci(m, o, hi, lo):
+    """95 % window-paired interval of [hi - lo](formula m) - [hi - lo](formula o); m, o = the ok_ttft tables of two EVAL files (same windows, same requests)."""
+    ws = sorted(m[hi], key=int)
+    d = {w: (m[hi][w][0] - m[lo][w][0]) - (o[hi][w][0] - o[lo][w][0]) for w in ws}
+    rng, v = random.Random(G.BOOT_SEED), []
+    for _ in range(G.N_BOOT):
+        x = [rng.choice(ws) for _ in ws]
+        v.append(sum(d[w] for w in x) / sum(m[hi][w][1] for w in x))
+    v.sort()
+    return [M.percentile(v, 2.5), M.percentile(v, 97.5)]
+
+
+def read_k(add, lon):
+    """One k.  add / lon = {"sign": '+', '-', '0' or 'none', "n_star": attainment of N*, "drop": lower bound of the 95 % interval of gain(multiplicative) - gain(this)}."""
+    if add["sign"] == "+":
         return "kept"
-    if a:
-        return "kept_but_not_long_only"
-    if b:
-        return "lost_not_attributed"
-    if any(s == "-" or (s == "0" and hi < G.THRESH) for s, hi in lon):
+    if add["sign"] == "none":
+        return "no_candidate"                                        # no preemptive setting inside the decode guardrail: nothing to judge
+    if add["sign"] == "0" and add["n_star"] >= ROOM:                 # a measurable loss is never explained away by little room
+        return "little_room"
+    if lon["sign"] == "+":
+        return "lost_but_kept_when_only_long_tightened"
+    if (lon["sign"] == "-" or (lon["sign"] == "0" and lon["n_star"] < ROOM)) and add["drop"] > 0 and lon["drop"] > 0:
         return "depends_on_length_proportional_room"
     return "lost_cause_unresolved"
 
 
-def read_prior(best_signs, x_signs):
-    """Signs in k order (3, 5, 10) of P*-prior_best and P*-MuxWise-style."""
-    return {"higher_than_prior_all_k": all(s == "+" for s in best_signs), "not_distinguished_from_muxwise_k": [k for k, s in zip(S.KS, x_signs) if s == "0"],
-            "lower_than_prior_k": [k for k, s in zip(S.KS, best_signs) if s == "-"]}
+def read_formula(add, lon):
+    """Three cells each, in k order.  The headline "kept" needs all three additive cells to be '+'."""
+    per = {str(k): read_k(a, b) for k, a, b in zip(S.KS, add, lon)}
+    return {"kept_all_k": all(v == "kept" for v in per.values()), "per_k": per, "long_only_not_plus_k": [k for k, b in zip(S.KS, lon) if b["sign"] != "+"]}
+
+
+def read_prior(signs):
+    """signs = {prior-style arm: signs of P* - arm in k order}.  "higher" only when every comparison with every arm is '+'."""
+    at = lambda x: {a: [k for k, s in zip(S.KS, v) if s == x] for a, v in signs.items() if x in v}  # noqa: E731
+    return {"higher_than_every_prior_arm_all_k": all(s == "+" for v in signs.values() for s in v), "not_distinguished": at("0"), "lower": at("-"), "no_candidate": at("none")}
+
+
+def facts(c):
+    """What every sentence must carry next to the sign (audit r1 M3)."""
+    return {"d_ttft": c["d_ttft"], "ci95": c["ci95"], "below_3pp": c["d_ttft"] < G.THRESH, "rev1_label": c["rev1_label"], "negative_classes": [x for x, v in c["class"].items() if v["sign"] == "-"]}
+
+
+def load_evals():
+    ev, want = {c: json.loads((OUT / f"EVAL_SLO_{c}.json").read_text()) for c in S.CONDS}, digest()["digest"]
+    if any(e["digest"] != want for e in ev.values()):
+        raise SystemExit("an evaluation file comes from another harness")
+    if any(e["degenerate"] for e in ev.values()):
+        raise SystemExit("a degenerate cell: no reading")
+    return ev
 
 
 def readout():
-    ev = {c: json.loads((OUT / f"EVAL_SLO_{c}.json").read_text()) for c in S.CONDS}
-    want = digest()["digest"]
-    if any(e["digest"] != want for e in ev.values()):
-        raise SystemExit("an evaluation file comes from another harness")
-    one = lambda c, f="cmp", n="P*-N*": (ev[c][f][n]["sign"], ev[c][f][n]["ci95"][1]) if n in ev[c][f] else ("none", None)  # noqa: E731
-    if any(e["degenerate"] for e in ev.values()):
-        raise SystemExit("a degenerate cell: no reading")
-    tri = lambda form, f="cmp", n="P*-N*": [one(f"{form}_k{k}", f, n) for k in S.KS]  # noqa: E731
-    out = {"label": "CPU 재분석·미감사·인용 불가", "formula": read_formula(tri("add"), tri("long_only")),
-           "formula_k1_descriptive": read_formula(tri("add", "cmp_k1", "P*-N6"), tri("long_only", "cmp_k1", "P*-N6")),
-           "prior": read_prior([s for s, _ in tri("mult", "cmp", "P*-prior_best")], [s for s, _ in tri("mult", "cmp", "P*-X")]),
-           "signs": {f: {n: [s for s, _ in tri(f, g, n)] for g, n in (("cmp", "P*-N*"), ("cmp", "P*-prior_best"), ("cmp", "P*-X"), ("cmp", "P*-XQ"), ("cmp_k1", "P*-N6"))} for f in S.FORMS}}
+    ev = load_evals()
+
+    def cell(form, k, hi):
+        e = ev[f"{form}_k{k}"]
+        n = e["summary"]["N*"]["ttft"]["attain"]
+        if f"{hi}-N*" not in e["cmp"]:
+            return {"sign": "none", "n_star": n, "drop": None}
+        return {"sign": e["cmp"][f"{hi}-N*"]["sign"], "n_star": n, "drop": drop_ci(ev[f"mult_k{k}"]["ok_ttft"], e["ok_ttft"], hi, "N*")[0]}
+    row = lambda form, hi: [cell(form, k, hi) for k in S.KS]  # noqa: E731
+    sg = lambda f, g, n: [ev[f"{f}_k{k}"][g][n]["sign"] if n in ev[f"{f}_k{k}"][g] else "none" for k in S.KS]  # noqa: E731
+    out = {"label": "CPU 재분석·미감사·인용 불가", "digest": digest()["digest"], "formula": {hi: read_formula(row("add", hi), row("long_only", hi)) for hi in ("P*", "Pb")},
+           "cells": {f: {hi: row(f, hi) for hi in ("P*", "Pb")} for f in S.FORMS}, "prior": read_prior({a: sg("mult", "cmp", f"P*-{a}") for a in PRIOR}),
+           "facts": {c: {n: facts(v) for n, v in e["cmp"].items()} for c, e in ev.items()},
+           "pause_for_decode": {c: {a: [e["summary"][a]["acts"]["pause_p_for_decode"], e["summary"][a]["acts"]["pause_p"]] for a in ("P*", "Pb") if a in e["summary"]} for c, e in ev.items()},
+           "signs_k1": {f: sg(f, "cmp_k1", "P*-N6") for f in S.FORMS}}
     (OUT / "READOUT_SLO.json").write_text(json.dumps(out, indent=1, ensure_ascii=False))
     return out
 

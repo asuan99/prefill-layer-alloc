@@ -2,7 +2,7 @@
 """Replay runner with a selectable TTFT threshold formula (PREREG_SLO sec 3-4).  CPU 재분석·미감사·인용 불가.
 
 The sealed ../preempt_sim modules are imported, never edited.  The same T(L) sets the deadline the policy reads and the score.
-cond = "<mult|add|long_only>_k<3|5|10>"; mode = "full" (sealed engine) | "k1" (engine-patch constraints: at most one parked prefill, posthoc_engine_retune.py).
+cond = "<mult|add|long_only|short_only>_k<3|5|10>"; mode = "full" (sealed engine) | "c2048" | "c1024" (same engine, smaller prefill chunk) | "k1" (engine-patch constraints: at most one parked prefill, posthoc_engine_retune.py).
 """
 from __future__ import annotations
 
@@ -26,7 +26,8 @@ import ps_views as V  # noqa: E402
 
 RATE, N_WIN, TPOT_MULT, PROCS = 0.4394, 32, 5, 8
 KS = (3, 5, 10)
-FORMS = ("mult", "add", "long_only")
+FORMS = ("mult", "add", "long_only", "short_only")
+CHUNKS = {"full": 8192, "k1": 8192, "c2048": 2048, "c1024": 1024}
 CONDS = [f"{f}_k{k}" for f in FORMS for k in KS]
 TMIN = R.CFG["slo"]["t_min_s"]
 S_K = {int(k): v for k, v in json.loads((HERE / "out_2026-12-16" / "S3_coords.json").read_text())["s_k_s"].items()}     # frozen seconds
@@ -43,6 +44,8 @@ def threshold(cond: str, L: int) -> float:
         return max(TMIN, f + S_K[k])
     if form == "long_only":
         return max(TMIN, min(k * f, f + S_K[k]))
+    if form == "short_only":
+        return max(TMIN, k * f, f + S_K[k])
     raise ValueError(cond)
 
 
@@ -77,12 +80,15 @@ class Counted:
         return d
 
 
+PRIOR_CLS = {"B": PX.BulletForm, "X": PX.MuxWiseForm, "XT": PX.MuxWiseLateLast, "XS": PX.MuxWiseShort, "XQ": PX.MuxWiseQueue}
+
+
 def make_policy(spec, tpot):
     arm = spec["arm"]
     p = R.COEFFS["prefill"]
     a = (p["b1_s_per_tok"], p["b2_s_per_tok2"], tpot, spec.get("mixed", False))
-    if arm in ("B", "X", "XQ"):
-        pol = PX.BulletForm(*a) if arm == "B" else (PX.MuxWiseForm(*a) if arm == "X" else PX.MuxWiseQueue(*a, spec["tau"]))
+    if arm in PRIOR_CLS:
+        pol = PRIOR_CLS[arm](*a, *([spec["tau"]] if arm == "XQ" else []))
         pol.c0 = p["c0_s"]
         return pol
     pol = R.make_policy(spec, tpot)
@@ -90,6 +96,7 @@ def make_policy(spec, tpot):
 
 
 def simulate(spec, cond, win, mode="full"):
+    E.CHUNK = CHUNKS[mode]                                            # module constant of the sealed engine, read at run time; set on every call
     tpot = TPOT_MULT * R.idle_step()
     reqs = [E.Req(request_id=i, send_s=a, input_len=L, output_len=o, max_new=o) for i, a, L, o in R.window(RATE, win, N_WIN)]
     for r in reqs:

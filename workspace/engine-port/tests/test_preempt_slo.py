@@ -64,10 +64,11 @@ class TestThreshold(unittest.TestCase):
     def test_formulas(self):
         p50 = json.loads((D / "out_2026-12-16" / "S3_coords.json").read_text())["L_p50"]
         for k in S.KS:
-            m, a, lo = (lambda L, f=f: S.threshold(f"{f}_k{k}", L) for f in S.FORMS)
+            m, a, lo, so = (lambda L, f=f: S.threshold(f"{f}_k{k}", L) for f in S.FORMS)
             self.assertAlmostEqual(m(p50), a(p50), places=9)
             for L in range(200, 126000, 611):
                 self.assertEqual(lo(L), m(L) if L <= p50 else a(L))
+                self.assertEqual(so(L), a(L) if L <= p50 else m(L))
                 self.assertGreaterEqual(min(m(L), a(L), lo(L)), 0.5)
                 self.assertEqual(m(L), M.ttft_deadline(L, k, R.floor_fn(), 0.5))
 
@@ -140,27 +141,39 @@ class TestPolicies(unittest.TestCase):
 
 
 class TestRules(unittest.TestCase):
-    def test_formula_reading(self):
-        P, Z, z, N, none = ("+", 0.05), ("0", 0.04), ("0", 0.02), ("-", -0.01), ("none", None)
-        r = SG.read_formula
-        self.assertEqual(r([P] * 3, [P] * 3), "kept")
-        self.assertEqual(r([P] * 3, [P, N, P]), "kept_but_not_long_only")
-        self.assertEqual(r([P, z, P], [P] * 3), "lost_not_attributed")
-        self.assertEqual(r([P, z, P], [P, N, P]), "depends_on_length_proportional_room")
-        self.assertEqual(r([N, P, P], [P, z, P]), "depends_on_length_proportional_room")
-        self.assertEqual(r([Z, P, P], [P, Z, P]), "lost_cause_unresolved")
-        self.assertEqual(r([none, P, P], [none, P, P]), "lost_cause_unresolved")
+    def test_reading_per_k(self):
+        c = lambda s, n=0.8, d=0.01: {"sign": s, "n_star": n, "drop": d}  # noqa: E731
+        r = SG.read_k
+        self.assertEqual(r(c("+"), c("-")), "kept")
+        self.assertEqual(r(c("none", d=None), c("none", d=None)), "no_candidate")
+        self.assertEqual(r(c("0", 0.93), c("0")), "little_room")
+        self.assertEqual(r(c("-", 0.93), c("-", 0.93)), "depends_on_length_proportional_room")
+        self.assertEqual(r(c("0"), c("+")), "lost_but_kept_when_only_long_tightened")
+        self.assertEqual(r(c("0"), c("0")), "depends_on_length_proportional_room")
+        self.assertEqual(r(c("0"), c("0", d=-0.01)), "lost_cause_unresolved")                            # the gain did not shrink measurably
+        self.assertEqual(r(c("0", d=0.0), c("0")), "lost_cause_unresolved")
+        self.assertEqual(r(c("0"), c("none", d=None)), "lost_cause_unresolved")
+        self.assertEqual(r(c("0"), c("0", 0.95)), "lost_cause_unresolved")
+        f = SG.read_formula([c("0"), c("+"), c("+")], [c("+"), c("+"), c("0")])                           # failures at different k are never merged (audit r1 B2)
+        self.assertNotIn("depends_on_length_proportional_room", f["per_k"].values())
+        self.assertEqual((f["kept_all_k"], f["long_only_not_plus_k"]), (False, [10]))
 
-    def test_prior_reading(self):
-        self.assertEqual(SG.read_prior("+++", "+0+"), {"higher_than_prior_all_k": True, "not_distinguished_from_muxwise_k": [5], "lower_than_prior_k": []})
-        self.assertEqual(SG.read_prior("+0-", "+++")["lower_than_prior_k"], [10])
+    def test_reading_prior(self):
+        a = {x: "+++" for x in SG.PRIOR}
+        self.assertTrue(SG.read_prior(a)["higher_than_every_prior_arm_all_k"])
+        for bad, field in (("+0+", "not_distinguished"), ("-++", "lower")):                              # audit r1 B1: never "higher" together with an exception
+            for x in SG.PRIOR:
+                q = SG.read_prior(dict(a, **{x: bad}))
+                self.assertFalse(q["higher_than_every_prior_arm_all_k"])
+                self.assertEqual(q[field], {x: [5 if "0" in bad else 3]})
 
     def test_select_prior_uses_best_and_simple_on_tie(self):
-        s = {SG.key(x): {"ttft": {"attain": 0.5}} for x in [SG.F0] + SG.B_SPECS + SG.X_SPECS}
+        s = {SG.key(x): {"ttft": {"attain": 0.5}} for x in [SG.F0] + SG.PRIOR_SPECS}
         self.assertEqual(SG.select_prior(s)[1], "F0")
-        s[SG.key(SG.X_SPECS[1])]["ttft"]["attain"] = 0.6
+        want = {"arm": "XS", "mixed": True}
+        s[SG.key(want)]["ttft"]["attain"] = 0.6
         d, best = SG.select_prior(s)
-        self.assertEqual((best, d["X"]), ("X", SG.key(SG.X_SPECS[1])))
+        self.assertEqual((best, d["XS"], set(d)), ("XS", SG.key(want), set(SG.PRIOR)))
 
     def test_interval_levels_share_draws(self):
         rng = random.Random(3)
@@ -197,26 +210,64 @@ class TestWiring(unittest.TestCase):
             form, k = cond.rsplit("_k", 1)
             f = {L: R.floor_fn()(L) for _, _, L, _ in rows}
             s = (int(k) - 1) * R.floor_fn()(7033)
-            T = {"mult": lambda L: int(k) * f[L], "add": lambda L: f[L] + s, "long_only": lambda L: min(int(k) * f[L], f[L] + s)}[form]
+            T = {"mult": lambda L: int(k) * f[L], "add": lambda L: f[L] + s, "long_only": lambda L: min(int(k) * f[L], f[L] + s), "short_only": lambda L: max(int(k) * f[L], f[L] + s)}[form]
             for i, _, L, _ in rows:
                 self.assertAlmostEqual(got[i], max(0.5, T(L)), places=9)
             self.assertEqual(r["ok_ttft"], sum(t <= max(0.5, T(L)) for t, (_, _, L, _) in zip(r["ttft_vals"], rows)))
 
     def test_evaluate_pairs(self):
-        ok = {"F0": 20, "N6": 40, "Pd": 80, "N3": 32, "Pb": 72, "B": 52, "X": 60, "XQ": 64}
+        ok = {"F0": 20, "N6": 40, "Pd": 80, "N3": 32, "Pb": 72, "B": 52, "X": 60, "XT": 56, "XS": 68, "XQ": 64}
         sp = lambda a: json.dumps({"arm": a})  # noqa: E731
-        tuned = {"N_star": sp("N6"), "P_star": sp("Pd"), "components": {"N3": sp("N3"), "Pb": sp("Pb")}, "prior": {"F0": SG.key(SG.F0), "B": sp("B"), "X": sp("X")}, "prior_best": "X",
+        tuned = {"N_star": sp("N6"), "P_star": sp("Pd"), "components": {"N3": sp("N3"), "Pb": sp("Pb")}, "prior": {"F0": SG.key(SG.F0), **{a: sp(a) for a in SG.PRIOR[1:]}}, "prior_best": "X", "chunk": {"c1024": {"arms": {"P*": sp("Pb"), "X": sp("X"), **{a: sp("B") for a in ("F0", "B", "XT", "XS")}}}},
                  "XQ": sp("XQ"), "k1": {"F0": sp("F0"), "N6": sp("N6"), "P*": sp("Pb")}}
         with tempfile.TemporaryDirectory() as d, mock.patch.object(SG, "OUT", Path(d)), mock.patch.object(SG, "digest", lambda: {"digest": "x"}), \
                 mock.patch.object(SG.S, "run_many", lambda specs, c, w, mode="full": {SG.key(s): {x: res(ok[s["arm"]]) for x in w} for s in specs}):
             (Path(d) / "TUNED_SLO_add_k5.json").write_text(json.dumps(tuned))
             e = SG.evaluate("add_k5")
-            want = {"P*-N*": 40, "P*-prior_best": 20, "P*-eval_best": 20, "P*-X": 20, "P*-XQ": 16, "P*-B": 28, "P*-F0": 60, "P*-Pb": 8, "Pb-N*": 32, "X-N*": 20, "B-N*": 12}
+            want = {"P*-N*": 40, "P*-prior_best": 20, "P*-eval_best": 12, "P*-XT": 24, "P*-XS": 12, "F0-N*": -20, "XT-N*": 16, "XS-N*": 28, "P*-X": 20, "P*-XQ": 16, "P*-B": 28, "P*-F0": 60, "P*-Pb": 8, "Pb-N*": 32, "X-N*": 20, "B-N*": 12}
             self.assertEqual({n: round(100 * v["d_ttft"]) for n, v in e["cmp"].items()}, want)
             self.assertEqual({n: round(100 * v["d_ttft"]) for n, v in e["cmp_k1"].items()}, {"P*-N6": 32, "P*-X": 12})
+            ch = {n: round(100 * v["d_ttft"]) for n, v in e["cmp_chunk"]["c1024"].items()}
+            self.assertEqual((ch["P*-X"], ch["P*-B"], ch["X(this chunk)-P*(8192)"]), (12, 20, -20))
+            self.assertEqual(e["ok_ttft"]["Pb"]["0"], [72, 100])
             with self.assertRaises(FileExistsError):                                                   # one run only, also after a deleted result file
                 (Path(d) / "EVAL_SLO_add_k5.json").unlink()
                 SG.evaluate("add_k5")
+
+    def test_readout_reads_the_right_cells(self):
+        def ev(form, k):
+            ok = {"N*": 60, "P*": 80, "Pb": 76}
+            if form in ("add", "long_only") and k == 3:
+                ok["P*"] = ok["Pb"] = 60                                                               # both fail at the same k, gain clearly smaller than multiplicative
+            if form == "add" and k == 10:
+                ok["Pb"] = 60
+            pw = {a: {w: res(n) for w in S.EVAL} for a, n in ok.items()}
+            cmp = {f"{a}-N*": SG.compare(pw[a], pw["N*"], S.EVAL) for a in ("P*", "Pb")}
+            cmp |= {f"P*-{a}": dict(cmp["P*-N*"], sign="0" if (a, k, form) == ("XT", 5, "mult") else "+") for a in SG.PRIOR}
+            return {"digest": "x", "degenerate": False, "summary": {a: SG.describe({w: dict(r, disp={"pause_p": 3, "pause_p_for_decode": 1}) for w, r in v.items()}) for a, v in pw.items()},
+                    "cmp": cmp, "cmp_k1": {"P*-N6": cmp["P*-N*"]}, "ok_ttft": {a: {str(w): [r["ok_ttft"], r["n"]] for w, r in v.items()} for a, v in pw.items()}}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(SG, "OUT", Path(d)), mock.patch.object(SG, "digest", lambda: {"digest": "x"}), mock.patch.object(SG.G, "N_BOOT", 200):
+            for f in S.FORMS:
+                for k in S.KS:
+                    (Path(d) / f"EVAL_SLO_{f}_k{k}.json").write_text(json.dumps(ev(f, k)))
+            o = SG.readout()
+            self.assertEqual(o["formula"]["P*"]["per_k"], {"3": "depends_on_length_proportional_room", "5": "kept", "10": "kept"})
+            self.assertEqual(o["formula"]["Pb"]["per_k"], {"3": "depends_on_length_proportional_room", "5": "kept", "10": "lost_but_kept_when_only_long_tightened"})
+            self.assertEqual((o["prior"]["higher_than_every_prior_arm_all_k"], o["prior"]["not_distinguished"]), (False, {"XT": [5]}))
+            self.assertAlmostEqual(o["cells"]["add"]["P*"][0]["drop"], 0.20)
+            e = ev("add", 3)
+            (Path(d) / "EVAL_SLO_add_k3.json").write_text(json.dumps(dict(e, digest="y")))
+            with self.assertRaises(SystemExit):
+                SG.readout()
+
+    def test_chunk_mode_changes_the_engine_and_is_reset(self):
+        n = {}
+        for m in ("full", "c1024", "full"):
+            with mock.patch.object(S.E.Engine, "outcomes", autospec=True, side_effect=S.E.Engine.outcomes) as o:
+                S.simulate({"arm": "X", "mixed": False}, "mult_k5", 1, m)
+                n.setdefault(m, []).append(o.call_args[0][0].stats["prefill_iters"])
+        self.assertEqual(n["full"][0], n["full"][1])
+        self.assertGreater(n["c1024"][0], 3 * n["full"][0])
 
     def test_sealed_mismatch_stops(self):
         ref = json.loads((SG.SIM / "out_2026-12-14" / "EVAL_main.json").read_text())["summary"]
@@ -260,7 +311,7 @@ class TestWiring(unittest.TestCase):
     def test_counts_match_engine_pauses(self):
         spec = {"arm": "Pd", "mixed": False, "tau": 0.0, "theta_g": 0.1, "theta_p": 4.0}
         for c in ("mult_k5", "add_k5"):
-            for sp in (spec, SG.X_SPECS[0]):
+            for sp in (spec, {"arm": "X", "mixed": False}):
                 r = S.simulate(sp, c, 1)
                 self.assertEqual(sum(r["holds"].values()), r["disp"]["pause_p"] - r["disp"]["pause_p_for_decode"])
                 self.assertGreater(sum(r["checks"].values()), sum(r["holds"].values()))
