@@ -1,0 +1,22 @@
+{
+ "1 GPU | every chunk end + prompt end + answer end | 116 states": 0.09880750970755608,
+ "1 GPU | every chunk end + prompt end + answer end | 160 states": 0.1463077093484663,
+ "1 GPU | every chunk end + prompt end + answer end | 200 states": 0.17512970466661099,
+ "1 GPU | every chunk end + prompt end + answer end | 240 states": 0.15484846326039156,
+ "1 GPU | every chunk end + prompt end + answer end | 280 states": 0.04435041667198414,
+ "1 GPU | answer end only | 116 states": 0.2115117633593693,
+ "1 GPU | answer end only | 160 states": 0.22941434995708057,
+ "1 GPU | answer end only | 200 states": 0.19829163786479698,
+ "1 GPU | answer end only | 240 states": 0.13836538680554242,
+ "1 GPU | answer end only | 280 states": 0.03170426215977379,
+ "2 GPU | every chunk end + prompt end + answer end | 116 states": 0.09617161923522646,
+ "2 GPU | every chunk end + prompt end + answer end | 160 states": 0.13597537556936037,
+ "2 GPU | every chunk end + prompt end + answer end | 200 states": 0.16609372153345037,
+ "2 GPU | every chunk end + prompt end + answer end | 240 states": 0.14364640841307738,
+ "2 GPU | every chunk end + prompt end + answer end | 280 states": 0.037267092362618916,
+ "2 GPU | answer end only | 116 states": 0.20234929001135443,
+ "2 GPU | answer end only | 160 states": 0.22267848826218828,
+ "2 GPU | answer end only | 200 states": 0.1913938569245684,
+ "2 GPU | answer end only | 240 states": 0.13065668511925202,
+ "2 GPU | answer end only | 280 states": 0.030317842146404306
+}
