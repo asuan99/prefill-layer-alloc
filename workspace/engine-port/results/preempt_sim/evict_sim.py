@@ -117,7 +117,7 @@ def simulate(arm, cell, seed):
     cn = tt["class_n"]
     dec = [M.cumulative_ok(q, tpot) for q in outs]
     return {"n": len(outs), "ok_ttft": round(tt["all"] * len(outs)), "class_n": cn, "class_ok_ttft": {k: round((tt["class"][k] or 0) * cn[k]) for k in cn}, "ok_dec": sum(dec),
-            "ok_goodput": round(M.attainment(outs, 5, fl, tmin, tpot, "itl")["all"] * len(outs)), "ttft_vals": [M.ttft(q) for q in outs], "evict": e.stats["evict"], "end_p95": M.percentile([q["end_s"] - q["send_s"] for q in outs], 95)}
+            "ok_goodput": round(M.attainment(outs, 5, fl, tmin, tpot, "itl")["all"] * len(outs)), "ttft_vals": [M.ttft(q) for q in outs], "pause_p": 0, "steal": 0, "move": 0, "move_s": 0.0, "evict": e.stats["evict"], "end_p95": M.percentile([q["end_s"] - q["send_s"] for q in outs], 95)}
 
 
 def _job(a):
