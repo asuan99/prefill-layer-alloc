@@ -8,11 +8,14 @@
 ## cost model 기여
 - 채우는 칸: CM-7(대화 상태 재사용) 후보, 선점 처분 비용은 칸 없음(promote 때 제안)
 - 이번에 알게 된 것: 정지 +1.0 ms·재개 중앙값 0 ms[측정, 닫힌 배치, 1 GPU]. 시간을 늘린 재생은 대화 재사용을 거의 없앤다(Job 3에서 512토큰 초과 재사용 0건[측정]).
-- promote 필요: 예 (결정·감사) — 결정 원문은 아래 "결정", 감사 = `AUDIT_harness_r1/r2`·`AUDIT_result_r1`(preempt_sim), `AUDIT_serve_harness_r1/r2`(preempt_engine), `VERDICT_mismatch_cpu_r1`. 메모리 색인에 `no-job-time-limit.md` 한 줄 추가 필요.
-## 현재 상태 (2026-12-16)
+- promote 필요: 예 (결정·감사) — 결정 원문은 아래 "결정", 감사 = `AUDIT_harness_r1/r2`·`AUDIT_result_r1`(preempt_sim), `AUDIT_serve_harness_r1/r2`·`VERDICT_serve_result_r1_2026-12-17.md`(preempt_engine), `VERDICT_mismatch_cpu_r1`. claim 등급 변경 없음. 메모리 색인에 `no-job-time-limit.md` 한 줄 추가 필요.
+## 현재 상태 (2026-12-17)
 - **1대 재생 관문 통과**(감사 r1): P − N6 +6.4 %p, 엔진 제약을 넣으면 +5.0 %p [유도]. 투자 관문이며 서빙 이득 아님. `workspace/engine-port/results/preempt_sim/RESULT_PREEMPT_SIM_2026-12-14.html`
 - **엔진 구현·GPU 정확성 시험 완료**(엔진 `8a1443fc`): G2/G3 등록 라벨 INCONCLUSIVE(규칙 오류), 일반 재개 경로 새 칸 PASS. `workspace/engine-port/results/preempt_engine/GATE_RESULT_*.txt`
-- **1대 서빙 비교(F0·N3·N6·P) 봉인**: `workspace/engine-port/results/preempt_engine/PREREG_SERVE_pb_vs_n6_rev1_2026-12-16.html` + `SV_HARNESS_SHA256`. 주장 범위 = 첫 토큰 기한, 프롬프트 892~120,633(중앙 7.7k), 32k 이상 63건뿐이라 long-context 주장 불가.
+- **1대 서빙 비교 완료: 등록 판정 UNRESOLVED(미결)** [측정, 감사 r1 라벨 CONFIRMED]. P−N6 첫 토큰 기한 +4.78 %p, t 구간 [−0.65, +10.20], 손해 조건·엔진 오류 없음. `workspace/engine-port/results/preempt_engine/RESULT_SERVE_pb_vs_n6_2026-12-17.html`, 인용은 `VERDICT_serve_result_r1_2026-12-17.md` 5절만.
+  - 사후: 새로 지킨 64건 중 누적 출력 기한까지 지킨 것 1건. goodput F0 73.2·N3 80.5·N6 70.9·P 71.5. 단 gate는 긴 멈춤을 짧게 나눔(최대 멈춤 p95 N3 61 s → N6 14 s → P 10 s)이고 이 goodput은 멈춤 횟수에 민감.
+  - 시뮬레이터: 첫 토큰은 ±5 %p 안, goodput은 전이 안 됨(N6 5.8 %p 과대).
+  - 프롬프트 892~120,633(중앙 7.7k), 32k 이상 63건뿐이라 long-context 주장 불가.
 - **2대 CPU 계산 5건, 모두 [유도]·미감사·기준 선커밋, GAIN 0건** (`workspace/engine-port/results/preempt_sim/out_2026-12-16/`)
   - 독립 요청: P−N6 +1.1 %p(`RESULT_TWOGPU`) · 대화 재사용 +0.7~0.8, 상태 복사·정지 요청 이동·응답 끝 저장 이득 없음(`CONV_*.json`)
   - 자리 부족·출력 중 요청 축출 이득 없음(`RESULT_SEATS_EVICT`; 평가 표본에 부족이 거의 없던 약점)
@@ -23,21 +26,20 @@
 ### 결정 (사용자)
 - 2026-12-14 엔진 착수·관문 결과는 claim 미반영: `workspace/engine-port/results/preempt_sim/DECISION_2026-12-14_engine_start.md`
 - 2026-12-15 서빙 설계 4건, 주장 = 첫 토큰 기한, 판정 규칙 5건 변경 · 2026-12-16 Job 시간 제한 없음, P 면책 = 창 안 이 GPU의 하드웨어 Xid 8종만, 끊긴 Job의 온전한 P 오류는 불합격: 모두 PREREG rev1 0·0-1절
-- 2026-12-16 Job A 제출 승인, A가 유효하면 B도 승인.
+- 2026-12-16 Job A 제출 승인, A가 유효하면 B도 승인(둘 다 유효하게 종료).
 ## 다음 행동
-1. Job B 종료 확인 → `PDMUX_VESSL_ENV=workspace/engine-port/scripts/vessl/vessl.sg312.env workspace/engine-port/scripts/vessl/fetch.sh preempt_serve <job>` → `JOB_CHECK.json` 유효성 확인.
-2. 두 Job이 끝난 뒤 `sv_analyze.py compare` → 결과 분석 → 감사. 시뮬레이터 전이 점검(PREREG 8절)이 깨지면 위 2대 계산의 근거도 약해진다.
-3. 새 선점 실험·엔진 작업은 아래 결정 전까지 하지 않는다.
+1. 아래 방향 결정을 받는다. 그 전에는 새 선점 실험·엔진 작업을 하지 않는다.
+2. 라운드 추가는 새 사전등록 + 사용자 결정으로만(같은 자료 재판정·재튜닝, 이번 네 창과의 합산 금지).
 ## 사용자 결정 대기
-- **무엇**: 선점을 논문 중심으로 두는 2026-12-13 결정을 유지할지.
-  **왜 지금**: CPU 계산 5건에 GAIN이 없고 Premix가 조합을 먼저 구현함(단 정책·2대는 서빙 미실측).
-  **선택지 + 권고**: (a) 중심에서 내리고 방향 후보 비교 [권고, Job A·B 결과와 함께 확정] (b) 1대 결과까지만 논문 일부로 (c) 유지. 논의용 프롬프트 `workspace/engine-port/results/preempt_sim/PROMPT_claude_web_2026-12-16.txt`.
+- **무엇**: 선점을 논문 중심으로 두는 2026-12-13 결정을 유지할지, 첫 토큰 기한만으로 중심 주장을 세울지.
+  **왜 지금**: CPU 계산 5건에 GAIN이 없고 Premix가 조합을 먼저 구현함(2대는 서빙 미실측), 1대 서빙도 미결.
+  **선택지 + 권고**: (a) 중심에서 내리고 방향 후보 비교 [권고] (b) 1대 결과까지만 논문 일부로 (c) 유지. 논의용 프롬프트 `workspace/engine-port/results/preempt_sim/PROMPT_claude_web_2026-12-16.txt`.
 ## 실행 중·미회수 Job
-- Job A `pdmux-preempt-serve-ee88f67-20261216000711`: 회수 완료, **유효**(2라운드 × 4정책 모두, 107.8분). 컨테이너에서 dmesg를 읽지 못해(rc 1) P 오류가 나면 하드웨어 면책은 불가(등록 규칙대로). 정책 비교값은 계산하지 않음.
-- Job B `pdmux-preempt-serve-7b62f98-20261216061536`(slug `job-rvmmttsn2sri`, 제출 2026-12-16 06:15 UTC). 원장 `workspace/engine-port/results/preempt_serve/vessl_jobs.tsv`.
+- 없음. Job A·B 회수 완료, 원장 `workspace/engine-port/results/preempt_serve/vessl_jobs.tsv`.
 ## 금지 서술 (링크만)
 `VERDICT_mismatch_cpu_r1_2026-12-14.html` 인용 금지 문장 · PREREG rev1 11절 · 시뮬레이터 값을 서빙 이득으로 인용 금지
 ## 최근 로그 (최근 5개)
+- 2026-12-17: Job A·B 회수(유효), 등록 판정 UNRESOLVED, 결과 감사 r1 반영.
 - 2026-12-16: rev1 봉인, Job A 제출, 2대 CPU 계산 5건, Premix 대조, 방향 결정 대기.
 - 2026-12-15: GPU 정확성 시험 Job 2개 회수, 엔진 제약 재튜닝, 서빙 비교 설계 결정.
 - 2026-12-14(2): 관문 봉인·평가 1회(통과), 결과 감사 r1, 엔진 착수 결정.

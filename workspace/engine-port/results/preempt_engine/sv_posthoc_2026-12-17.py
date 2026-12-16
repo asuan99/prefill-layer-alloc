@@ -37,3 +37,29 @@ for m in ("ttft", "joint_strict", "goodput"):
 for e in out["rounds"]:
     d = e.pop("P_loss_vs_N6_detail"); print(json.dumps(e)); print("  losses", [tuple(x.values()) for x in d])
 for k, v in out["pairs"].items(): print(k, json.dumps(v))
+
+# ---- added after result audit r1 (M-1..M-4): stall length next to stall count, what the newly met requests kept, window-aligned power cap not included
+import math
+iv = lambda q: [b - a for a, b in zip(q["tok_t"], q["tok_t"][1:])]
+nr = lambda v, p: sorted(v)[max(0, math.ceil(p / 100 * len(v)) - 1)]
+key = lambda i: i.split(".", 1)[-1]
+ex = {"stall": {}, "ttft_pooled_s": {}}
+for a in V.ARMS:
+    rq = [q for R in rounds for q in R["reqs"][a]]
+    mx = [max(iv(q) or [0]) for q in rq]
+    ex["stall"][a] = {"max_gap_p50_s": round(nr(mx, 50), 2), "max_gap_p95_s": round(nr(mx, 95), 1), "n_req_gap_gt_10s": sum(m > 10 for m in mx),
+                      "n_gaps_gt_tpot": sum(sum(g * 1000 > 69 for g in iv(q)) for q in rq), "sum_gaps_gt_tpot_s": round(sum(sum(g for g in iv(q) if g * 1000 > 69) for q in rq))}
+    ex["ttft_pooled_s"][a] = M.pctl([M.ttft(q) for q in rq])
+g = {"new": 0, "joint": 0, "goodput": 0}
+for R in rounds:
+    n = {key(q["request_id"]): A.request_flags(q, sp) for q in R["reqs"]["N6"]}
+    for q in R["reqs"]["P"]:
+        f = A.request_flags(q, sp)
+        if f["ttft"] and not n[key(q["request_id"])]["ttft"]:
+            g["new"] += 1; g["joint"] += f["joint_strict"]; g["goodput"] += f["goodput"]
+ex["newly_met_by_P_vs_N6"] = g
+ex["P_parks"] = {k: sum(R["counters"]["P"][k] for R in rounds) for k in ("park_urgent", "park_decode", "resume_parked_forced", "resume_parked_unforced", "resume_yield", "resume_parked_shared_batch", "refuse_max_parked")}
+ex["P_dwell_per_round_s"] = {R["round"]: R["counters"]["P"]["dwell_s"] for R in rounds}
+out["after_audit_r1"] = ex
+(H / "SV_POSTHOC_2026-12-17.json").write_text(json.dumps(out, indent=1, default=str))
+print(json.dumps(ex, indent=1, default=str))
