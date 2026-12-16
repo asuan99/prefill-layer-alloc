@@ -24,6 +24,7 @@ import ps_gate as G  # noqa: E402
 OUT = HERE / "out_2026-12-16"
 SEAL, DIG = HERE / "SEAL_NOTE_PREEMPT_SLO.txt", HERE / "HARNESS_DIGEST_PREEMPT_SLO.txt"
 PREREG = HERE / "PREREG_SLO_rev1_2026-12-16.html"
+SEALED_DIGEST = "853ae5bfa11b25b626a6aea2711f82359518194100e711512fd147f02e54a156"       # sealed gate harness (HARNESS_DIGEST_PREEMPT_SIM.txt)
 SEALED = {"mult_k3": "k3", "mult_k5": "main", "mult_k10": "k10"}
 B_SPECS = [{"arm": "B", "mixed": m} for m in G.MIXED]
 X_SPECS = [{"arm": "X", "mixed": m} for m in G.MIXED]
@@ -97,7 +98,7 @@ def sign(ci):
 
 def compare(a, b, wins):
     j = G.judge(a, b, wins)
-    return {"d_ttft": j["delta_ttft"], "ci95": j["ci_ttft"], "ci98_3": boot_ci(a, b, "ok_ttft", wins, level=100 - 5 / 3), "sign": sign(j["ci_ttft"]), "d_dec": j["delta_dec"],
+    return {"d_ttft": j["delta_ttft"], "ci95": j["ci_ttft"], "ci98_3": boot_ci(a, b, "ok_ttft", wins, level=100 - 5 / 3), "t_interval": j["t_interval_ttft_descriptive"], "sign": sign(j["ci_ttft"]), "d_dec": j["delta_dec"],
             "class": {c: dict(v, sign=sign(v["ci_ttft"])) for c, v in j["class"].items()}, "rev1_criteria": j["criteria"], "rev1_label": j["label_gate"],
             "d_joint": (sum(a[w]["ok"] for w in wins) - sum(b[w]["ok"] for w in wins)) / sum(a[w]["n"] for w in wins)}
 
@@ -122,6 +123,9 @@ def check_sealed(cond, summ):
 
 
 def evaluate(cond):
+    """Writes a start marker first, so an interrupted or stopped evaluation still counts as the one run (audit r1 M6)."""
+    with open(OUT / f"EVAL_SLO_{cond}.started", "x") as fh:
+        fh.write(digest()["digest"] + "\n")
     t = json.loads((OUT / f"TUNED_SLO_{cond}.json").read_text())
     arms = {"F0": key(F0), "N*": t["N_star"], "P*": t["P_star"], "N3": t["components"]["N3"], "Pb": t["components"]["Pb"], "B": t["prior"]["B"], "X": t["prior"]["X"], "XQ": t["XQ"]}
     arms = {a: k for a, k in arms.items() if k}
@@ -134,13 +138,13 @@ def evaluate(cond):
     if cond in SEALED:
         check_sealed(cond, {a: G.summarize(pw[a]) for a in ("F0", "N*", "P*")})
     f0 = summ["F0"]["ttft"]["attain"]
-    out = {"label": "CPU 재분석·미감사·인용 불가", "cond": cond, "windows": S.EVAL, "arms": arms, "arms_k1": k1a, "prior_best": t["prior_best"], "summary": summ,
+    out = {"label": "CPU 재분석·미감사·인용 불가", "cond": cond, "digest": digest()["digest"], "windows": S.EVAL, "arms": arms, "arms_k1": k1a, "prior_best": t["prior_best"], "summary": summ,
            "summary_k1": {a: describe(v) for a, v in p1.items()}, "degenerate": not (G.DEGEN[0] <= f0 <= G.DEGEN[1]), "cmp": {}, "cmp_k1": {}}
     ev_best = max(("F0", "B", "X"), key=lambda a: summ[a]["ttft"]["attain"])
     out["prior_best_on_eval"] = ev_best
-    pairs = {"X-N*": ("X", "N*"), "B-N*": ("B", "N*")}
+    pairs = {"X-N*": ("X", "N*"), "B-N*": ("B", "N*"), "Pb-N*": ("Pb", "N*")}
     if "P*" in pw:
-        pairs |= {"P*-N*": ("P*", "N*"), "P*-prior_best": ("P*", t["prior_best"]), "P*-eval_best": ("P*", ev_best), "P*-X": ("P*", "X"), "P*-XQ": ("P*", "XQ"), "P*-B": ("P*", "B")}
+        pairs |= {"P*-N*": ("P*", "N*"), "P*-prior_best": ("P*", t["prior_best"]), "P*-eval_best": ("P*", ev_best), "P*-X": ("P*", "X"), "P*-XQ": ("P*", "XQ"), "P*-B": ("P*", "B"), "P*-F0": ("P*", "F0"), "P*-Pb": ("P*", "Pb")}
     out["cmp"] = {n: compare(pw[a], pw[b], S.EVAL) for n, (a, b) in pairs.items()}
     if "P*" in p1:
         out["cmp_k1"] = {"P*-N6": compare(p1["P*"], p1["N6"], S.EVAL), "P*-X": compare(p1["P*"], pw["X"], S.EVAL)}
@@ -172,6 +176,9 @@ def read_prior(best_signs, x_signs):
 
 def readout():
     ev = {c: json.loads((OUT / f"EVAL_SLO_{c}.json").read_text()) for c in S.CONDS}
+    want = digest()["digest"]
+    if any(e["digest"] != want for e in ev.values()):
+        raise SystemExit("an evaluation file comes from another harness")
     one = lambda c, f="cmp", n="P*-N*": (ev[c][f][n]["sign"], ev[c][f][n]["ci95"][1]) if n in ev[c][f] else ("none", None)  # noqa: E731
     if any(e["degenerate"] for e in ev.values()):
         raise SystemExit("a degenerate cell: no reading")
@@ -214,6 +221,8 @@ def digest():
     fs = [HERE / f for f in ("ps_policy_slo.py", "slo_run.py", "slo_gate.py", "out_2026-12-16/S3_coords.json")] + [PREREG, SIM / "posthoc_engine_retune.py"]
     fs += [SIM / "out_2026-12-14" / f"{a}_{c}.json" for a in ("TUNED", "EVAL") for c in SEALED.values()] + [SIM / "out_2026-12-15" / "RETUNE_engine_main_TUNE.json"]
     d = {"files": {str(p.relative_to(HERE.parent)): sha(p) for p in fs}, "sealed_harness": D.make()["digest"]}
+    if d["sealed_harness"] != SEALED_DIGEST:
+        raise SystemExit("the sealed gate harness changed")
     d["digest"] = hashlib.sha256(json.dumps(d, sort_keys=True).encode()).hexdigest()
     return d
 
@@ -228,14 +237,16 @@ def guard(mode, cond):
         return "no committed seal"
     if json.loads(DIG.read_text()) != digest():
         return "digest differs from the seal"
+    if f"digest: {digest()['digest']}" not in SEAL.read_text():
+        return "digest differs from the one written in the seal note"
     if mode == "eval":
         for c in S.CONDS:                                             # every choice is fixed and committed before any evaluation window is run
             t = OUT / f"TUNED_SLO_{c}.json"
             if not t.exists() or not committed(t) or json.loads(t.read_text())["digest"] != digest()["digest"]:
                 return f"TUNED_SLO_{c}.json missing, uncommitted or from another harness"
-        if (OUT / f"EVAL_SLO_{cond}.json").exists():
+        if (OUT / f"EVAL_SLO_{cond}.json").exists() or (OUT / f"EVAL_SLO_{cond}.started").exists():
             return "evaluation already run once"
-    elif (OUT / f"TUNED_SLO_{cond}.json").exists():
+    elif mode == "tune" and (OUT / f"TUNED_SLO_{cond}.json").exists():
         return "already tuned"
     return None
 
@@ -247,10 +258,14 @@ if __name__ == "__main__":
         print("ACCEPT" if not b else "FAIL", b[:10])
         sys.exit(1 if b else 0)
     if mode == "digest":
+        if SEAL.exists():
+            sys.exit("refuse: already sealed")
         DIG.write_text(json.dumps(digest(), indent=1, sort_keys=True) + "\n")
         print(digest()["digest"])
         sys.exit(0)
     if mode == "readout":
+        if guard("readout", None):
+            sys.exit("refuse: " + guard("readout", None))
         print(json.dumps(readout(), indent=1, ensure_ascii=False))
         sys.exit(0)
     for c in (S.CONDS if sys.argv[2] == "all" else [sys.argv[2]]):

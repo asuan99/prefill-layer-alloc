@@ -4,8 +4,11 @@ import itertools
 import json
 import os
 import random
+import subprocess
 import sys
+import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(os.path.abspath(__file__)).parent
@@ -82,6 +85,13 @@ class TestPolicies(unittest.TestCase):
         self.assertTrue(bullet_keeps_fifo_when_harmful(PX.BulletForm))
         self.assertFalse(bullet_keeps_fifo_when_harmful(NoFallback))
         self.assertFalse(p.preempts_prefill)
+
+    def test_bullet_counts_latency_outside_the_loop(self):
+        p = PX.BulletForm(B1, 0.0, 0.07)
+        v = [view("a", 0.0, 10000, 1.005)]
+        self.assertEqual(p.meets(v, 0.0), {"a"})
+        p.c0 = 0.01
+        self.assertEqual(p.meets(v, 0.0), set())
 
     def test_mux_trigger(self):
         i = view("i", 0.0, 100000, 50.0, 10000, "prefilling")                                               # 9 s left
@@ -161,6 +171,99 @@ class TestRules(unittest.TestCase):
             self.assertAlmostEqual(u, v, places=6)
         self.assertTrue(z[0] <= x[0] and z[1] >= x[1])
         self.assertEqual([SG.sign(c) for c in ([0.1, 0.2], [-0.2, -0.1], [-0.1, 0.1], [0.0, 0.1])], ["+", "-", "0", "0"])
+
+
+def res(n_ok, n=100):
+    q = {c: n // 4 for c in M.CLASS_NAMES}
+    ok = {c: n_ok // 4 for c in M.CLASS_NAMES}
+    z = {c: 0 for c in M.CLASS_NAMES}
+    return {"n": n, "class_n": q, "ok": n_ok, "class_ok": ok, "ok_ttft": n_ok, "class_ok_ttft": ok, "ok_dec": 40, "class_ok_dec": {c: 10 for c in M.CLASS_NAMES}, "ok_itl": n_ok,
+            "ttft_vals": [1.0] * n, "disp": {}, "paused_req_class": z, "dwell": [], "checks": z, "holds": z, "max_parked": 0}
+
+
+class TestWiring(unittest.TestCase):
+    """The multiplicative acceptance run cannot see an error in the other two formulas, so deadlines, scores and comparisons are checked here (audit r1 M2)."""
+
+    def test_deadline_and_score_use_the_formula(self):
+        rows = tuple((f"r{i}", 0.4 * i, L, 8) for i, L in enumerate([900, 30000, 2000, 50000, 9000, 1200, 21000, 700] * 4))
+        for cond in S.CONDS:
+            got = {}
+
+            def run(self, reqs, _f=S.E.Engine.run):
+                got.update({r.request_id: r.deadline_s - r.send_s for r in reqs})
+                return _f(self, reqs)
+            with mock.patch.object(S.R, "window", lambda *a: rows), mock.patch.object(S.E.Engine, "run", run):
+                r = S.simulate({"arm": "X", "mixed": False}, cond, 1)
+            form, k = cond.rsplit("_k", 1)
+            f = {L: R.floor_fn()(L) for _, _, L, _ in rows}
+            s = (int(k) - 1) * R.floor_fn()(7033)
+            T = {"mult": lambda L: int(k) * f[L], "add": lambda L: f[L] + s, "long_only": lambda L: min(int(k) * f[L], f[L] + s)}[form]
+            for i, _, L, _ in rows:
+                self.assertAlmostEqual(got[i], max(0.5, T(L)), places=9)
+            self.assertEqual(r["ok_ttft"], sum(t <= max(0.5, T(L)) for t, (_, _, L, _) in zip(r["ttft_vals"], rows)))
+
+    def test_evaluate_pairs(self):
+        ok = {"F0": 20, "N6": 40, "Pd": 80, "N3": 32, "Pb": 72, "B": 52, "X": 60, "XQ": 64}
+        sp = lambda a: json.dumps({"arm": a})  # noqa: E731
+        tuned = {"N_star": sp("N6"), "P_star": sp("Pd"), "components": {"N3": sp("N3"), "Pb": sp("Pb")}, "prior": {"F0": SG.key(SG.F0), "B": sp("B"), "X": sp("X")}, "prior_best": "X",
+                 "XQ": sp("XQ"), "k1": {"F0": sp("F0"), "N6": sp("N6"), "P*": sp("Pb")}}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(SG, "OUT", Path(d)), mock.patch.object(SG, "digest", lambda: {"digest": "x"}), \
+                mock.patch.object(SG.S, "run_many", lambda specs, c, w, mode="full": {SG.key(s): {x: res(ok[s["arm"]]) for x in w} for s in specs}):
+            (Path(d) / "TUNED_SLO_add_k5.json").write_text(json.dumps(tuned))
+            e = SG.evaluate("add_k5")
+            want = {"P*-N*": 40, "P*-prior_best": 20, "P*-eval_best": 20, "P*-X": 20, "P*-XQ": 16, "P*-B": 28, "P*-F0": 60, "P*-Pb": 8, "Pb-N*": 32, "X-N*": 20, "B-N*": 12}
+            self.assertEqual({n: round(100 * v["d_ttft"]) for n, v in e["cmp"].items()}, want)
+            self.assertEqual({n: round(100 * v["d_ttft"]) for n, v in e["cmp_k1"].items()}, {"P*-N6": 32, "P*-X": 12})
+            with self.assertRaises(FileExistsError):                                                   # one run only, also after a deleted result file
+                (Path(d) / "EVAL_SLO_add_k5.json").unlink()
+                SG.evaluate("add_k5")
+
+    def test_sealed_mismatch_stops(self):
+        ref = json.loads((SG.SIM / "out_2026-12-14" / "EVAL_main.json").read_text())["summary"]
+        SG.check_sealed("mult_k5", ref)
+        bad = json.loads(json.dumps(ref))
+        bad["P*"]["ttft"]["attain"] += 1e-6
+        with self.assertRaises(SystemExit):
+            SG.check_sealed("mult_k5", bad)
+
+    def test_guard(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=d, check=True, capture_output=True)  # noqa: E731
+            git("init")
+            cur = {"digest": "abc"}
+            with mock.patch.multiple(SG, HERE=d, OUT=d, SEAL=d / "SEAL", DIG=d / "DIG", digest=lambda: dict(cur)):
+                self.assertEqual(SG.guard("tune", "add_k3"), "no committed seal")
+                (d / "SEAL").write_text("digest: abc\n")
+                (d / "DIG").write_text(json.dumps(cur))
+                self.assertEqual(SG.guard("tune", "add_k3"), "no committed seal")
+                git("add", "-A")
+                git("commit", "-m", "s")
+                self.assertIsNone(SG.guard("tune", "add_k3"))
+                self.assertIn("TUNED_SLO_mult_k3", SG.guard("eval", "mult_k3"))
+                for c in S.CONDS:
+                    (d / f"TUNED_SLO_{c}.json").write_text(json.dumps({"digest": "abc"}))
+                self.assertIn("uncommitted", SG.guard("eval", "mult_k3"))
+                git("add", "-A")
+                git("commit", "-m", "t")
+                self.assertIsNone(SG.guard("eval", "mult_k3"))
+                self.assertEqual(SG.guard("tune", "add_k3"), "already tuned")
+                (d / "EVAL_SLO_mult_k3.started").write_text("abc")
+                self.assertEqual(SG.guard("eval", "mult_k3"), "evaluation already run once")
+                cur["digest"] = "changed"                                                              # changed code: digest file differs
+                self.assertEqual(SG.guard("eval", "add_k3"), "digest differs from the seal")
+                (d / "DIG").write_text(json.dumps(cur))                                                # regenerated and committed digest file: the seal note still refuses
+                git("add", "-A")
+                git("commit", "-m", "x")
+                self.assertIn("seal note", SG.guard("eval", "add_k3"))
+
+    def test_counts_match_engine_pauses(self):
+        spec = {"arm": "Pd", "mixed": False, "tau": 0.0, "theta_g": 0.1, "theta_p": 4.0}
+        for c in ("mult_k5", "add_k5"):
+            for sp in (spec, SG.X_SPECS[0]):
+                r = S.simulate(sp, c, 1)
+                self.assertEqual(sum(r["holds"].values()), r["disp"]["pause_p"] - r["disp"]["pause_p_for_decode"])
+                self.assertGreater(sum(r["checks"].values()), sum(r["holds"].values()))
 
 
 if __name__ == "__main__":
