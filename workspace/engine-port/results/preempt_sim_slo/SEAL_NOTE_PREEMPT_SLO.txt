@@ -1,0 +1,9 @@
+SEAL_NOTE — PREREG_SLO rev1 (2026-12-16). CPU 재분석·미감사·인용 불가.
+Sealed commit (harness + prereg final wording): 157c06cc02e8c9bb0d42bb697505ec5d31899370
+PREREG_SLO_rev1_2026-12-16.html sha256: 85b0c86699fb10300ab724253d9505441d3c72450becd0dfdc4107cd7994c0fa
+digest: 41a354b441330f6659b5313836c0dffddbe6a779c8c9bb93daffcc1de74ffa05
+(HARNESS_DIGEST_PREEMPT_SLO.txt: ps_policy_slo.py, slo_run.py, slo_gate.py, S3_coords.json, the prereg, the sealed gate inputs read, sealed gate harness 853ae5bf)
+CPU tests: 44 passed (test_preempt_slo.py 21, test_preempt_sim_*.py 23). Acceptance (slo_gate.py accept) at 9ba08e84: 843 + 117 sealed tuning settings reproduced, 0 differences; run code unchanged since.
+Audits: harness r1 GO-with-fixes, r2 GO-after-listed-fixes (last).
+Order: tune all 12 cells (tuning windows) -> commit TUNED_SLO_*.json -> evaluation windows once -> readout -> result report and result audit.
+No threshold-reading policy of this prereg was run on an evaluation window before this seal, except the already sealed multiplicative F0 / N* / P* / component arms.
