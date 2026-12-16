@@ -1,0 +1,16 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>Premix와 우리 계획 대조</title><style>body{font-family:system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem;line-height:1.55}table{border-collapse:collapse}td,th{border:1px solid #bbb;padding:.3rem .5rem;vertical-align:top}</style></head><body>
+<p><b>내부 검토용. 미감사.</b> 대상: Premix: Towards Optimal Caching for Hybrid LLM Serving, <a href="https://arxiv.org/abs/2612.17776">arXiv 2612.17776v1</a>(2026-12-10, preprint). 본문과 부록 C–F를 읽었고 부록 A·B의 증명은 검토하지 않았다. 수치는 저자 주장이다.</p>
+<h1>Premix와 우리 계획 대조 (2026-12-16)</h1>
+<table><tr><th>우리 계획</th><th>Premix</th><th>남는 차이</th></tr>
+<tr><td>긴 프롬프트를 처리 단위 경계에서 멈추고 나중에 이어 감</td><td>있음(§4.3, 알고리즘 3). 밀려난 문맥을 다시 계산하는 요청이, 저장된 상태를 모두 쓸 수 있는 요청에 양보한다. 상태를 보존해 재계산 없이 재개</td><td>양보 조건이 다르다. Premix는 재사용 여부와 최대 예상 TTFT, 우리는 요청별 기한. 이 차이만으로는 작은 변형</td></tr>
+<tr><td>상태가 있는 GPU로 배분, 부하와 균형</td><td>있음(§4.4). 절약 시간 − 대기 시간이 가장 큰 GPU로 배분</td><td>사실상 없음(우리 "예상 대기" 배분과 같은 발상)</td></tr>
+<tr><td>GPU 간 상태 이동</td><td>있음(§4.4). 재사용할 지점의 KV·상태만 NVLink로 이동. 끄면 처리량 −36%</td><td>멈춘 요청의 이동은 별도로 다루지 않음. 우리 계산에서 이 이동의 이득은 0</td></tr>
+<tr><td>KV와 상태를 함께 축출</td><td>핵심 기여(§3, §4.2)</td><td>없음</td></tr>
+<tr><td>출력 중 요청과의 상호작용</td><td><b>다루지 않음.</b> prefill·decode 분리를 가정하고 prefill 노드의 TTFT만 잰다(§6.1)</td><td>한 GPU가 prefill과 decode를 함께 하는 경우, 출력 중 요청의 정지·축출·이동</td></tr>
+<tr><td>요청 길이에 비례하는 기한</td><td>없음. P99 TTFT 10초 하나</td><td>기한 정의의 차이. 단독 기여로는 약함</td></tr>
+<tr><td>모델·요청</td><td>Qwen3.8-27B, GLM-5.3-Flash, Muse Spark Open / B200 / agent 기록(문맥 중앙값 59K, 새 토큰 1K)</td><td>Mamba2 모델 없음, 일반 대화 기록 없음</td></tr></table>
+<h2>출력 중 요청의 선점이 필요한 조건 (Job 3 실측 원자료에서 집계, PF_n_on_b0)</h2>
+<table><tr><th>부하 / λsat, 창</th><th>동시에 출력 중인 요청 평균</th><th>최대 (상한 58)</th><th>출력 시간 평균</th></tr>
+<tr><td>0.6, s1</td><td>7.9</td><td>38</td><td>22.7 s</td></tr><tr><td>0.6, s2</td><td>11.2</td><td>58</td><td>23.8 s</td></tr><tr><td>0.9, s1</td><td>36.9</td><td>58</td><td>78.5 s</td></tr><tr><td>0.9, s2</td><td>39.6</td><td>58</td><td>62.2 s</td></tr></table>
+<p>0.9에서는 출력 중 요청이 자리 상한을 채우는 때가 있다. 자리가 차면 프롬프트 처리 순서를 바꿔도 새 요청이 들어갈 수 없으므로, 이때가 출력 중 요청의 선점이 의미를 가질 수 있는 조건이다. 다만 상한 58은 엔진이 요청마다 상태 칸 3개를 잡아서 생긴 값(174 ÷ 3)이다. <a href="https://arxiv.org/abs/2612.07603">StateTier</a>는 요청당 실행 상태를 1개로 줄여 이 한계를 완화한다(초록 확인). 그렇게 해도 문제가 남는지 먼저 확인해야 한다.</p>
+<h2>판단</h2><p>프롬프트 처리 중 선점·배분·이동의 결합은 중심 기여로 삼기 어렵다. 후보는 "prefill과 decode를 함께 하는 GPU에서, 자리를 잡고 있는 출력 중 요청을 정지·축출·이동 중 무엇으로 처리할 것인가"다. 이 후보가 새롭다는 확인은 아직 없다.</p></body></html>
