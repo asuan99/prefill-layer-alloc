@@ -15,9 +15,10 @@
 - 봉인 `2b5ee19d` → 튜닝 `1ab252d4` → 평가 1회 `968e7953`. 결과 `workspace/engine-port/results/preempt_sim_slo/RESULT_SLO_2026-12-16.html`, 결과 감사 r1(1/2) `AUDIT_result_r1_2026-12-16.md`(BLOCKER 0, MAJOR 5·MINOR 6 반영).
 - 판독(재생값, 서빙 인용 금지): 덧셈식에서 P*는 N* 대비 k = 3·5 유지, k = 10 여지 작음(rev1 네 조건은 세 k 모두 불통과, XL 손실). decode gate가 없는 Pb 정책은 세 k 모두 N*와 구별 안 됨. 단 정지 규칙 하나의 효과가 아니며, 정렬이 같은 N3보다는 세 k 모두 높음(+1.9 ~ +2.3 %p).
 - 곱셈식·chunk 8,192에서 P*는 선행형 각각보다 세 k 모두 높음(주차 제한 없는 형태만). 작은 chunk로 멈추는 MuxWise형은 8,192의 P*보다 높음(낙관적 모형).
+- 사용자 결정(2026-12-16 "회수 뒤 병합 진행"): 서빙 Job 두 개(A·B)의 회수가 preempt-sim에 커밋된 뒤 이 브랜치를 preempt-sim으로 병합한다. push 없음.
 ## 다음 행동
-사용자 결정 뒤 병합. 선택: 결과 감사 r2(수리 diff만).
+1. 회수 확인(`results/preempt_serve/vessl_jobs.tsv`의 fetched = yes 2건, 커밋됨). 2026-12-16 현재 A 미회수, B 미제출.
+2. 병합 직전 확인: 겹치는 파일 0개(기준 `14a33afc`), Pb 세션의 커밋 안 된 작업과 충돌 없음 → `git merge --no-ff preempt-sim-slocheck` → 시험(test_preempt_slo, test_preempt_sim_*) → 봉인 digest 확인.
 ## 사용자 결정 대기
-- preempt-sim으로 병합 여부와 시점.
 - 서빙 사전등록에 반영할지: 정지 이유별 건수 보고, 주장 범위를 곱셈식 k = 5로 한정, 작은 chunk.
 - promote 필요: 아니오(사용자 승인 전 정본 반영 금지)
