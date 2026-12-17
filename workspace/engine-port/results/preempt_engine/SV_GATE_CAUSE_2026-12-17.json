@@ -1,0 +1,191 @@
+{
+ "label": "post-hoc, descriptive, unaudited",
+ "arms": {
+  "F0": {
+   "prefill_batches": 1887,
+   "prefill_tokens": 12093586,
+   "decode_steps_between_prefills": {
+    "0": 1312,
+    "1": 4,
+    "2": 7,
+    "3-5": 10,
+    "6-20": 42,
+    ">20": 508
+   },
+   "goodput_pct": 73.17,
+   "itl_ok_only_pct": 94.88,
+   "short_gap_ms": {
+    "n": 351240,
+    "p10": 14.247999999998484,
+    "p50": 17.549999999971533,
+    "p90": 35.57899999998426,
+    "mean": 20.8709
+   },
+   "stalls_per_req_mean": 5.05,
+   "goodput_if_stalls_joined_k1": 74.03,
+   "goodput_if_stalls_joined_k2": 74.32,
+   "goodput_if_stalls_joined_k3": 74.42,
+   "goodput_if_stalls_joined_k5": 74.52
+  },
+  "N3": {
+   "prefill_batches": 1904,
+   "prefill_tokens": 12107530,
+   "decode_steps_between_prefills": {
+    "0": 1333,
+    "1": 4,
+    "2": 2,
+    "3-5": 12,
+    "6-20": 44,
+    ">20": 505
+   },
+   "goodput_pct": 80.5,
+   "itl_ok_only_pct": 95.27,
+   "short_gap_ms": {
+    "n": 351256,
+    "p10": 14.1999999999598,
+    "p50": 17.489000000011856,
+    "p90": 35.71799999997438,
+    "mean": 20.948
+   },
+   "stalls_per_req_mean": 5.03,
+   "goodput_if_stalls_joined_k1": 80.79,
+   "goodput_if_stalls_joined_k2": 80.79,
+   "goodput_if_stalls_joined_k3": 81.56,
+   "goodput_if_stalls_joined_k5": 81.76,
+   "cumulative_ok_pct": 44.59,
+   "first_late_token_index": {
+    "n": 574,
+    "p10": 1,
+    "p50": 1,
+    "p90": 85,
+    "mean": 26.3955
+   },
+   "late_within_first_3_intervals": 421
+  },
+  "N6": {
+   "prefill_batches": 1939,
+   "prefill_tokens": 12128769,
+   "decode_steps_between_prefills": {
+    "0": 1113,
+    "1": 218,
+    "2": 52,
+    "3-5": 12,
+    "6-20": 38,
+    ">20": 502
+   },
+   "goodput_pct": 70.95,
+   "itl_ok_only_pct": 82.92,
+   "short_gap_ms": {
+    "n": 347085,
+    "p10": 14.246999999983245,
+    "p50": 17.604000000005726,
+    "p90": 35.43799999999919,
+    "mean": 20.9273
+   },
+   "stalls_per_req_mean": 9.06,
+   "goodput_if_stalls_joined_k1": 79.34,
+   "goodput_if_stalls_joined_k2": 79.92,
+   "goodput_if_stalls_joined_k3": 80.41,
+   "goodput_if_stalls_joined_k5": 80.6,
+   "cumulative_ok_pct": 43.15,
+   "first_late_token_index": {
+    "n": 589,
+    "p10": 1,
+    "p50": 2,
+    "p90": 91,
+    "mean": 28.966
+   },
+   "late_within_first_3_intervals": 425
+  },
+  "P": {
+   "prefill_batches": 1927,
+   "prefill_tokens": 12391609,
+   "decode_steps_between_prefills": {
+    "0": 994,
+    "1": 297,
+    "2": 85,
+    "3-5": 15,
+    "6-20": 35,
+    ">20": 497
+   },
+   "goodput_pct": 71.53,
+   "itl_ok_only_pct": 79.54,
+   "short_gap_ms": {
+    "n": 345643,
+    "p10": 14.251000000001568,
+    "p50": 17.558000000008178,
+    "p90": 35.26099999999133,
+    "mean": 20.9036
+   },
+   "stalls_per_req_mean": 10.45,
+   "goodput_if_stalls_joined_k1": 83.11,
+   "goodput_if_stalls_joined_k2": 84.65,
+   "goodput_if_stalls_joined_k3": 85.14,
+   "goodput_if_stalls_joined_k5": 85.42
+  }
+ },
+ "gate": {
+  "episodes": 824,
+  "dur_s": {
+   "n": 824,
+   "p10": 0.01484767347574234,
+   "p50": 0.01774312398629263,
+   "p90": 0.30222084652632475,
+   "mean": 0.0934
+  },
+  "total_s": 77.0,
+  "loop_iters": {
+   "n": 824,
+   "p10": 1,
+   "p50": 1,
+   "p90": 2,
+   "mean": 1.2439
+  },
+  "trigger_tokens_out": {
+   "1-2": 801,
+   ">10": 6,
+   "none": 17
+  },
+  "running_at_on": {
+   "already_late": 7416,
+   "not_late": 2304
+  },
+  "next_interval_after_off": {
+   "episodes_where_a_not_late_request_turns_late_at_once": 93,
+   "req_turn_late": 117,
+   "req_stay": 2165,
+   "longest_next_gap_s": {
+    "n": 823,
+    "p10": 0.0026592409994918853,
+    "p50": 0.01585121700190939,
+    "p90": 0.5675255125388503,
+    "mean": 0.3324
+   }
+  }
+ },
+ "pair_N3_N6_goodput": {
+  "N3=True,N6=True": 727,
+  "N3=True,N6=False": 107,
+  "N3=False,N6=False": 194,
+  "N3=False,N6=True": 8
+ },
+ "lost_by_N6": {
+  "n": 107,
+  "ttft_still_ok": 96,
+  "out_p50": 338,
+  "stalls_N3_mean": 9.05,
+  "stalls_N6_mean": 23.65,
+  "allowed_mean": 15.66,
+  "sum_stall_N3_s": 6394,
+  "sum_stall_N6_s": 6549,
+  "max_stall_p50_N3": 31.858518000000004,
+  "max_stall_p50_N6": 10.03563100000008,
+  "n6_stall_total_not_longer": 26,
+  "recovered_if_joined_k2": 97,
+  "ttft_ok_and_recovered_if_joined_k2": 86,
+  "over_allowance": {
+   "N3": 2,
+   "N6": 97
+  }
+ }
+}
