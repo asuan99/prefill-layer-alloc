@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>출력 보호 기준을 비용 식으로 정한 CPU 확인 계산 결과 (2026-12-17)</title>
+<style>body{font-family:system-ui,sans-serif;max-width:960px;margin:2em auto;padding:0 16px;line-height:1.6;color:#1b1b1b}h2{margin-top:1.8em;border-bottom:1px solid #ccc}table{border-collapse:collapse;margin:.5em 0;font-size:.92em}td,th{border:1px solid #bbb;padding:.25em .6em;vertical-align:top}th{background:#eee}code{background:#f2f2f2;padding:0 3px}.w{background:#fff4e0;padding:.5em .8em;border-left:4px solid #e0a000}
+@media(prefers-color-scheme:dark){body{background:#161616;color:#e6e6e6}th{background:#2a2a2a}code{background:#2a2a2a}.w{background:#3a3210}}</style></head><body>
+<h1>출력 보호 기준을 비용 식으로 정한 CPU 확인 계산 결과</h1>
+<div class="w">
+<p>CPU 재분석 · 결과 감사 전 · 인용 불가 · 전부 [유도] · <b>투자 관문</b>(엔진 작업 착수 여부만 가른다).</p>
+<ul>
+<li>규칙: <code>COST_RULE_RULES_2026-12-17.html</code> 봉인 rev3(커밋 <code>9264d1f1</code>, 실행 전).</li>
+<li>평가 1회: 커밋 <code>13b8bafd</code>, <code>out_2026-12-17/COST_RULE_eval_0.4394.json</code>. 두 번째 실행은 가드가 거부했다.</li>
+<li>1대 서빙의 등록 판정(UNRESOLVED)은 바뀌지 않는다.</li>
+</ul>
+</div>
+
+<h2>1. 판정</h2>
+<table>
+<tr><th>항목</th><th>결과</th></tr>
+<tr><td><b>Q1</b> 식 기준 보호+정지(FP1) − 식 기준 보호만(FN), 둘 다 지킨 비율</td><td><b>GAIN</b></td></tr>
+<tr><td>오차 없는 조건</td><td>+7.0 %p [6.2, 7.9]</td></tr>
+<tr><td>현실 오차 조건(정책 Job 3 계수, 흔들림 5 %)</td><td>+6.8 %p [5.8, 7.8]</td></tr>
+<tr><td><b>Q1 표시, FN 대비</b></td><td><b>켜짐</b>: 첫 토큰 p99 1.31배(174.8 s 대 133.9 s, 기준 1.25배)</td></tr>
+<tr><td><b>Q1 표시, 순서만(N3) 대비</b></td><td><b>세 항목 모두 켜짐</b>: 짧은 요청(S) 둘 다 −11.6 %p · 첫 토큰 p99 3.74배 · 첫 토큰 기한 −9.3 %p</td></tr>
+<tr><td><b>Q2</b> 식 기준 − 튜닝한 최선 상수(현실 오차 조건)</td><td>정지: <b>NOT_WORSE</b> +15.8 [14.3, 17.5] · 보호만: <b>NOT_WORSE</b> +16.3 [14.9, 17.5]</td></tr>
+</table>
+<p><b>등록된 조치</b>(규칙 8절)</p>
+<ul>
+<li>GAIN이므로 엔진 작업 착수 전 세 가지를 사용자 결정으로 넘긴다.
+  <ol>
+  <li>짧은 요청 손해를 다루는 항을 식에 넣을지</li>
+  <li>정지 자리 확장이 엔진·Mamba 칸 비용에 맞는지</li>
+  <li>서빙에서 덩어리 시간의 체계 오차가 약 12 % 문턱 아래인지 엔진 이벤트로 잴지</li>
+  </ol></li>
+<li>FN 대비 표시가 켜졌으므로, 엔진 작업 결정 전에 이 표시를 사용자에게 먼저 보인다.</li>
+</ul>
+
+<h2>2. 평가 창 16개 (짝수, 4,249요청, 0.6 λsat)</h2>
+<table>
+<tr><th>arm</th><th>둘 다 %</th><th>첫 토큰 %</th><th>누적 출력 %</th><th>goodput %</th><th>첫 토큰 p50 / p95 / p99 s</th><th>최대 멈춤 p95 s</th><th>등급별 둘 다 S / M / L / XL</th></tr>
+<tr><td>순서만 (N3)</td><td>43.0</td><td>82.9</td><td>46.1</td><td>80.1</td><td>1.6 / 21.7 / 46.8</td><td>42.8</td><td>52.7 / 48.1 / 22.4 / 7.7</td></tr>
+<tr><td>보호만, 최선 상수 4 s</td><td>46.6</td><td>65.7</td><td>63.2</td><td>64.8</td><td>3.5 / 89.9 / 141.2</td><td>13.2</td><td>24.1 / 54.5 / 69.6 / 52.8</td></tr>
+<tr><td>보호+정지, 최선 상수 4 s</td><td>53.7</td><td>65.0</td><td>83.4</td><td>64.4</td><td>3.4 / 123.7 / 256.6</td><td>9.8</td><td>21.7 / 67.9 / 77.0 / 66.1</td></tr>
+<tr><td>FN: 보호만, 식</td><td>63.1</td><td>71.6</td><td>78.9</td><td>70.8</td><td>2.7 / 77.6 / 133.9</td><td>9.7</td><td>38.6 / 71.0 / 87.6 / 75.6</td></tr>
+<tr><td><b>FP1: 보호+정지, 식</b></td><td><b>70.1</b></td><td>73.6</td><td>94.1</td><td>72.9</td><td>2.3 / 92.3 / 174.8</td><td>7.9</td><td>41.1 / 82.1 / 92.3 / 84.1</td></tr>
+<tr><td>FP1 긴급 정지 끔</td><td>69.8</td><td>73.3</td><td>94.0</td><td>72.6</td><td>2.4 / 89.6 / 157.5</td><td>8.1</td><td>40.3 / 81.7 / 93.0 / 84.5</td></tr>
+<tr><td>FP4: 정지 자리 4개(엔진에 없음)</td><td>78.0</td><td>78.5</td><td>99.1</td><td>71.6</td><td>2.0 / 68.2 / 143.7</td><td>4.9</td><td>48.9 / 94.5 / 93.3 / 78.2</td></tr>
+</table>
+<p>등급별 건수: S 1,426 · M 1,881 · L 671 · XL 271.</p>
+
+<h2>3. 기술값 (판정 밖)</h2>
+<p>모두 둘 다 지킨 비율의 차이, %p [창 재표집 95 %]다.</p>
+<table>
+<tr><th>비교</th><th>값</th></tr>
+<tr><td>FP1 − 긴급 정지 끔</td><td>+0.3 [0.0, 0.7]</td></tr>
+<tr><td>FP4 − FP1</td><td>+7.9 [6.5, 9.2]</td></tr>
+<tr><td>FP1 − N3</td><td>+27.1 [25.2, 29.0]</td></tr>
+<tr><td>FN − N3</td><td>+20.1 [18.2, 22.0]</td></tr>
+<tr><td>정지 비용 10 ms의 FP1 − FN</td><td>+6.8 [6.0, 7.6]</td></tr>
+<tr><td>흔들림 2 / 10 %의 FP1 − FN</td><td>+6.9 [6.3, 7.6] / +4.7 [3.3, 6.0]</td></tr>
+<tr><td>흔들림 10 %의 FP1 − 상수 / FN − 상수</td><td>+12.4 / +15.4</td></tr>
+<tr><td>체계 편향 ×1.05 / ×1.10의 FP1 − FN</td><td>+6.5 [5.4, 7.6] / +7.1 [6.0, 8.2]</td></tr>
+<tr><td>체계 편향 ×1.05 / ×1.10의 FP1 − 상수</td><td>+18.1 / +18.3</td></tr>
+<tr><td>체계 편향 ×1.05 / ×1.10의 FN − 상수</td><td>+18.2 / +18.7</td></tr>
+<tr><td>여유 배수 1.0의 FP1 / FN 둘 다</td><td>71.4 / 64.4</td></tr>
+<tr><td>여유 배수 0.9의 FP1 / FN 둘 다</td><td>42.8 / 41.2(절벽)</td></tr>
+</table>
+
+<h2>4. 예상과의 대조 (규칙 7절)</h2>
+<table>
+<tr><th>예상</th><th>결과</th></tr>
+<tr><td>Q1 GAIN</td><td>맞음(튜닝 창 +8.0·+7.0 → 평가 +7.0·+6.8)</td></tr>
+<tr><td>Q2 둘 다 NOT_WORSE</td><td>맞음(검출력 절에서 거의 예정된 결과라고 적었음)</td></tr>
+<tr><td>N3 대비 세 표시 켜짐</td><td>맞음. 튜닝 창보다 크다(S −9.7 → −11.6, p99 3.12 → 3.74배, 첫 토큰 −7.4 → −9.3 %p)</td></tr>
+<tr><td>체계 편향 ×1.05·×1.10에서 Q2 방향 유지</td><td>맞음</td></tr>
+<tr><td>FP1 − 긴급 정지 끔 1 %p 안</td><td>맞음(+0.3)</td></tr>
+<tr><td>FN 대비 p99 표시(사전 확률 약 6 %)</td><td><b>켜짐</b>(1.31배)</td></tr>
+</table>
+
+<h2>5. 읽는 법</h2>
+<ul>
+<li><b>이 시뮬레이터 안에서 성립한 것</b>: 출력 보호 기준을 처리 시간 식에서 계산하면 둘 다 지킨 비율이 튜닝 상수보다 16 %p쯤 높다. 덩어리 경계 정지를 더하면 7 %p 더 오른다. 이득은 덩어리 경계의 decode 보호 정지에서 나온다(긴급 정지 기여 +0.3 %p).</li>
+<li><b>내주는 것</b>: 순서만과 비교하면 첫 토큰 기한 달성이 82.9 → 73.6 %로 떨어지고, 짧은 요청의 둘 다가 52.7 → 41.1 %로 떨어지며, 첫 토큰 p99가 47 → 175 s로 늘어난다. FN과 비교해도 p99가 1.31배다. 즉 첫 토큰 쪽 꼬리를 내주고 출력 기한을 산 맞바꿈이다.</li>
+<li><b>goodput</b>: 순서만이 가장 높다(80.1 % 대 FP1 72.9 %).</li>
+<li><b>정지 자리를 4개로 늘리면</b> 둘 다 +7.9 %p, 첫 토큰 +4.9 %p, p99 174.8 → 143.7 s로 좋아진다. 엔진에는 없는 기능이다.</li>
+<li>평가 창에서 상수 arm 결과는 이미 본 상태였다. 식 arm은 이 창에서 처음 돌렸다.</li>
+</ul>
+
+<h2>6. 인용 금지 문장 (규칙 10절 그대로 승계)</h2>
+<ul>
+<li>C1. 이 계산은 투자 관문이다. 식 기준값의 서빙 이득으로 인용하지 않으며, 1대 서빙의 등록 판정(UNRESOLVED)을 바꾸지 않는다.</li>
+<li>C2. Q1·Q2는 '첫 토큰과 모든 토큰 기한을 둘 다 지킨 비율'에서만 성립한다. 같은 튜닝 자료에서 goodput 기준 FP1 − FN은 +2.8 %p이고, 식 arm은 최선 goodput 상수보다 낮다. '식 규칙이 goodput을 올린다'고 쓰지 않는다.</li>
+<li>C3. 이득은 거의 전부 덩어리 경계의 decode 보호 정지에서 나온다. 대기 요청 긴급 정지(θ_p 식)의 기여는 약 0.5 %p다. '선점 기준을 비용 식으로 정했다'고 쓰지 않는다.</li>
+<li>C4. 정책의 서비스 시간 과소추정이 약 12 % 이상이면 식 규칙은 튜닝 상수보다 나빠진다(편향 ×1.15에서 −8.9 %p). 서빙에서 덩어리 시간의 체계 오차는 측정된 적이 없다.</li>
+<li>C5. GAIN은 순서만(N3) 대비 첫 토큰과 짧은 요청을 내주고 출력 기한을 산 맞바꿈이다. 0.6 λsat(평균 여유 12 %)에서만 성립한다.</li>
+</ul>
+
+<h2>7. cost model 기여</h2>
+<ul>
+<li><b>새 칸 후보</b>(promote 때 제안, 가설): "선점 처분 비용"과 "출력 보호 조건 여유 ≥ B + s". B는 끊을 수 없는 prefill 시간이다.</li>
+<li><b>시뮬레이터 안 확인</b>: 이 조건을 측정 계수로 계산하면 튜닝 상수를 대신한다. 서빙에서는 확인되지 않았다.</li>
+<li>CM-1(decode step)·CM-2(prefill span) 계수를 정책 입력으로 쓴 첫 사례다. 그 계수의 체계 오차 허용 폭은 약 12 %다(C4).</li>
+</ul>
+
+<h2>8. 다음 절차</h2>
+<ul>
+<li>결과 감사 1회.</li>
+<li>그 뒤 1절의 사용자 결정 세 가지와 FN 대비 표시.</li>
+<li>논문 중심 여부는 이 계산과 별개의 사용자 결정이다.</li>
+</ul>
+</body></html>
