@@ -13,7 +13,10 @@ Unit = one "clean prefill group" G in the server log:
       (so no chunked request is in progress) -> one whole request of L = #new-token;
   (b) chain (arms F0 and N3 only, where a chunked request continues every iteration): consecutive Prefill lines (counters n..n+k), the first
       as in (a) but #new-token 8192, every line #new-seq 1 / #cached-token 0, all but the last 8192, the last < 8192 -> one request, offset 0.
-  A gap is used when it starts at most 0.25 s before the first line of G and no other Prefill line falls inside it.  For one G the value is the
+  A gap is used when it contains the log lines of G and no other Prefill line falls inside it.
+  [rev1, after the first run, disclosed: rev0 required the gap to start at most 0.25 s before the first line of G and kept only 3 groups with
+   L >= 2048 -- the log line is evidently written after that prefill ran, so a long prefill's gap starts long before its line.  rev1 matches on
+   containment only and adds the minimum count below; the label rule is otherwise unchanged.]  For one G the value is the
   median over the running requests that have such a gap (>= 1 request).
   predicted = F(L) + s,  s = a0 + a1 b + a2 ctx from the nearest Decode log line (fitted Job 2 coefficients, out_2026-12-14/coeffs_job2.json)
   r = (gap - s) / F(L)   (> 1: slower than the formula = the policy would under-estimate)
@@ -22,7 +25,8 @@ Registered reading (before the run):
   bias      = median r over groups with L >= 2048 (shorter prompts: client and host time dominate, reported only)
   jitter    = robust spread of log r for L >= 2048: 1.4826 x MAD
   drift     = lag-1 correlation of r between successive groups of one cell (time order) and median r per cell
-  label  OK_FOR_MARGIN   if bias <= 1.05 and the 95th percentile of r <= 1.10
+  label  INSUFFICIENT if fewer than 30 groups with L >= 2048 (rev1)
+         OK_FOR_MARGIN   if bias <= 1.05 and the 95th percentile of r <= 1.10
          MARGIN_TOO_SMALL if 1.05 < bias < 1.12 or the 95th percentile of r > 1.10 (bias < 1.12)
          FIXED_COEFF_FAILS if bias >= 1.12
   also reported: n groups by arm / Job / length class, bias by class, bias per Job (different A100s), r against the clock snapshot of the cell.
@@ -82,7 +86,7 @@ def main():
             starts = sorted((a, b) for ts in toks for a, b in zip(ts, ts[1:]))
             st_t = [a for a, _ in starts]
             for g in G_:
-                k = bisect.bisect_left(st_t, g["t0"] - 0.25); vals = []
+                k = bisect.bisect_left(st_t, g["t0"] - 30.0); vals = []
                 while k < len(starts) and starts[k][0] <= g["t0"]:
                     a, b = starts[k]; k += 1
                     if b <= L[g["lines"][-1]]["t"]: continue
@@ -112,7 +116,7 @@ def main():
     S = summ(big)
     lab = None
     if S["n"]:
-        lab = "FIXED_COEFF_FAILS" if S["median"] >= 1.12 else ("MARGIN_TOO_SMALL" if S["median"] > 1.05 or S["p95"] > 1.10 else "OK_FOR_MARGIN")
+        lab = "INSUFFICIENT" if S["n"] < 30 else "FIXED_COEFF_FAILS" if S["median"] >= 1.12 else ("MARGIN_TOO_SMALL" if S["median"] > 1.05 or S["p95"] > 1.10 else "OK_FOR_MARGIN")
     cls = lambda L: "<2k" if L < 2048 else ("2k-8k" if L < 8192 else ("8k-32k" if L < 32768 else ">=32k"))  # noqa: E731
     out = {"label": "CPU 재분석·인용 불가", "verdict": lab, "L>=2048": S, "lag1_corr": corr(lag),
            "by_class": {c: summ([x for x in rows if cls(x["L"]) == c]) for c in ("<2k", "2k-8k", "8k-32k", ">=32k")},
