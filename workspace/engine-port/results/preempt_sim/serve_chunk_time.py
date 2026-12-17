@@ -30,9 +30,16 @@ Registered reading (before the run):
          MARGIN_TOO_SMALL if 1.05 < bias < 1.12 or the 95th percentile of r > 1.10 (bias < 1.12)
          FIXED_COEFF_FAILS if bias >= 1.12
   also reported: n groups by arm / Job / length class, bias by class, bias per Job (different A100s), r against the clock snapshot of the cell.
+  [rev2, after result audit r1 (AUDIT_serve_chunk_time_r1_2026-12-17.md), second post-hoc change, disclosed: (i) rule (a) "no chunked request
+   in progress" was not enforced in N6/P (a decode step between chunks hides the previous chunk line; continuation chunks are logged with
+   #cached-token 0) -> a group is kept only if L equals the input length of a request of that cell; rows that failed only this test are
+   reported separately; (ii) the policy's estimate includes the per-request constant c0, so r_c0 = (gap - s - c0 x chunks) / F(L) is the
+   labelled quantity, r (registered, without c0) is reported beside it; (iii) s from the Decode lines bracketing the gap (mean of the last before
+   and the first after); (iv) p95 and median with a bootstrap over distinct L (the same requests repeat across arms), 2,000 draws, seed 20261217;
+   the label is UNRESOLVED when the p95 interval contains 1.10 or the median interval contains 1.05 / 1.12.]
 Output: out_2026-12-17/SERVE_CHUNK_TIME.json
 """
-import bisect, gzip, json, math, re, statistics as st, sys
+import bisect, gzip, json, math, random, re, statistics as st, sys
 from datetime import datetime, timezone
 from pathlib import Path
 H = Path(__file__).resolve().parent
@@ -84,6 +91,7 @@ def main():
                 ts = [(q["t_send_ns"] / 1e9 + c[0] / 1e3) + off for c in (q.get("chunks_ms") or [])]
                 toks.append(ts)
             starts = sorted((a, b) for ts in toks for a, b in zip(ts, ts[1:]))
+            lens = {json.loads(l)["input_len"] for l in gzip.open(cell / "requests.jsonl.gz", "rt")}
             st_t = [a for a, _ in starts]
             for g in G_:
                 k = bisect.bisect_left(st_t, g["t0"] - 30.0); vals = []
@@ -92,12 +100,19 @@ def main():
                     if b <= L[g["lines"][-1]]["t"]: continue
                     lo = bisect.bisect_right(pre_t, a); hi = bisect.bisect_left(pre_t, b)
                     if hi - lo != len(g["lines"]): continue                       # exactly the lines of G inside the gap
-                    j = bisect.bisect_left(dec_t, g["t0"]); d = dec[min(j, len(dec) - 1)] if dec else None
-                    if d is None: continue
-                    s = D_["a0_s"] + D_["a1_s_per_req"] * d["b"] + D_["a2_s_per_tok"] * d["ctx"]
-                    vals.append((b - a - s) / F(g["L"]))
-                if vals: rows.append({"job": job[-21:], "arm": arm, "cell": f"{bd.name}/{cell.name}", "t0": g["t0"], "L": g["L"], "kind": g["kind"], "r": st.median(vals), "n_req": len(vals)})
+                    j = bisect.bisect_left(dec_t, g["t0"])
+                    br = [dec[x] for x in (j - 1, j) if 0 <= x < len(dec)]
+                    if not br: continue
+                    s = st.mean(D_["a0_s"] + D_["a1_s_per_req"] * d["b"] + D_["a2_s_per_tok"] * d["ctx"] for d in br)
+                    vals.append((b - a - s, s))
+                if vals:
+                    gap_s = st.median(v for v, _ in vals); nch = len(g["lines"])
+                    rows.append({"job": job[-21:], "arm": arm, "cell": f"{bd.name}/{cell.name}", "t0": g["t0"], "L": g["L"], "kind": g["kind"], "n_req": len(vals),
+                                 "r": gap_s / F(g["L"]), "r_c0": (gap_s - P_["c0_s"] * nch) / F(g["L"]), "fresh_len": g["L"] in lens})
     rows.sort(key=lambda x: (x["cell"], x["t0"]))
+    cont = [x for x in rows if not x["fresh_len"] and x["L"] >= 2048]
+    rows = [x for x in rows if x["fresh_len"]]
+    for x in rows: x["r_reg"], x["r"] = x["r"], x["r_c0"]              # labelled quantity = r_c0 (rev2)
     big = [x for x in rows if x["L"] >= 2048]
     q = lambda v, p: sorted(v)[min(len(v) - 1, int(p / 100 * len(v)))]  # noqa: E731
     def summ(v):
@@ -114,18 +129,31 @@ def main():
         a, b = zip(*p); ma, mb = st.mean(a), st.mean(b); sa, sb = st.pstdev(a), st.pstdev(b)
         return sum((x - ma) * (y - mb) for x, y in p) / len(p) / (sa * sb) if sa and sb else None
     S = summ(big)
+    byL = {}
+    for x in big: byL.setdefault(x["L"], []).append(x["r"])
+    keys = sorted(byL); rng = random.Random(20261217); med, p95 = [], []
+    for _ in range(2000):
+        v = [r for k in (rng.choice(keys) for _ in keys) for r in byL[k]]
+        med.append(st.median(v)); p95.append(q(v, 95))
+    ci = {"median": [q(med, 2.5), q(med, 97.5)], "p95": [q(p95, 2.5), q(p95, 97.5)], "distinct_L": len(keys)}
     lab = None
     if S["n"]:
         lab = "INSUFFICIENT" if S["n"] < 30 else "FIXED_COEFF_FAILS" if S["median"] >= 1.12 else ("MARGIN_TOO_SMALL" if S["median"] > 1.05 or S["p95"] > 1.10 else "OK_FOR_MARGIN")
+        if ci["p95"][0] <= 1.10 <= ci["p95"][1] or any(ci["median"][0] <= t <= ci["median"][1] for t in (1.05, 1.12)): lab = "UNRESOLVED"
     cls = lambda L: "<2k" if L < 2048 else ("2k-8k" if L < 8192 else ("8k-32k" if L < 32768 else ">=32k"))  # noqa: E731
-    out = {"label": "CPU 재분석·인용 불가", "verdict": lab, "L>=2048": S, "lag1_corr": corr(lag),
+    reg = [x["r_reg"] for x in big]
+    out = {"label": "CPU 재분석·인용 불가", "rev": 2, "verdict": lab, "labelled_quantity": "r_c0", "L>=2048": S, "ci_cluster_by_L": ci,
+           "r_without_c0": {"median": st.median(reg), "p95": q(reg, 95)} if reg else None,
+           "continuation_rows_excluded": {"n": len(cont), "by_arm": {a: sum(x["arm"] == a for x in cont) for a in sorted({x["arm"] for x in cont})},
+                                          "median_r_c0": st.median([x["r_c0"] for x in cont]) if cont else None, "p95_r_c0": q([x["r_c0"] for x in cont], 95) if cont else None},
+           "lag1_corr": corr(lag),
            "by_class": {c: summ([x for x in rows if cls(x["L"]) == c]) for c in ("<2k", "2k-8k", "8k-32k", ">=32k")},
            "by_job": {j: summ([x for x in big if x["job"] == j]) for j in sorted({x["job"] for x in big})},
            "by_arm": {a: summ([x for x in big if x["arm"] == a]) for a in sorted({x["arm"] for x in big})},
            "by_kind": {k: summ([x for x in big if x["kind"] == k]) for k in ("single", "chain")},
            "cell_median": {c: st.median([x["r"] for x in big if x["cell"] == c]) for c in sorted({x["cell"] for x in big})}, "rows": rows}
     (H / "out_2026-12-17" / "SERVE_CHUNK_TIME.json").write_text(json.dumps(out, indent=1, ensure_ascii=False))
-    print("verdict", lab, json.dumps({k: out[k] for k in ("L>=2048", "lag1_corr", "by_class", "by_job", "by_arm", "by_kind")}, indent=1))
+    print("verdict", lab, json.dumps({k: out[k] for k in ("L>=2048", "ci_cluster_by_L", "r_without_c0", "continuation_rows_excluded", "lag1_corr", "by_class", "by_job", "by_arm", "by_kind")}, indent=1))
     cm = list(out["cell_median"].values()); print("cell medians: n", len(cm), "min %.3f max %.3f" % (min(cm), max(cm)) if cm else "")
 
 
