@@ -54,8 +54,13 @@ class Guard(unittest.TestCase):
         finally:
             C.DEPS = orig; C.RULES = Path(C.H / "COST_RULE_RULES_2026-12-17.html")
 
-    def test_draft(self):
-        self.assertIn("draft", C.eval_guard(C.EVAL_RATE, Path(tempfile.mkdtemp()) / "x.json"))
+    def test_draft(self):                                   # independent of the real rules file, so it still holds after sealing (audit r2 #1)
+        try:
+            C.RULES = type("R", (), {"read_text": staticmethod(lambda: "초안 rev3")})()
+            orig = C.DEPS; C.DEPS = []
+            self.assertIn("draft", C.eval_guard(C.EVAL_RATE, Path(tempfile.mkdtemp()) / "x.json"))
+        finally:
+            C.DEPS = orig; C.RULES = Path(C.H / "COST_RULE_RULES_2026-12-17.html")
 
 
 if __name__ == "__main__": unittest.main()

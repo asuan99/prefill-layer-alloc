@@ -145,7 +145,7 @@ RULES = H / "COST_RULE_RULES_2026-12-17.html"
 
 EVAL_RATE = 0.4394
 DEPS = ["cost_rule_sim.py", "COST_RULE_RULES_2026-12-17.html", "out_2026-12-17/coeffs_job3_policy.json", "out_2026-12-14/coeffs_job2.json", "posthoc_engine_retune.py",
-        "ps_config.json", "ps_engine.py", "ps_policy.py", "ps_metrics.py", "ps_run.py", "ps_views.py", "ps_gate.py", "ps_windows.py", "ps_load.py"]
+        "ps_config.json", "test_cost_rule.py", "ps_engine.py", "ps_policy.py", "ps_metrics.py", "ps_run.py", "ps_views.py", "ps_gate.py", "ps_windows.py", "ps_load.py"]
 
 
 def windows(split):
