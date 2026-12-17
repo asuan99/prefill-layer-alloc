@@ -8,7 +8,7 @@
 ## cost model 기여
 - 채우는 칸: CM-7(대화 상태 재사용) 후보, 선점 처분 비용은 칸 없음(promote 때 제안)
 - 이번에 알게 된 것: 정지 +1.0 ms·재개 중앙값 0 ms[측정, 닫힌 배치, 1 GPU]. 시간을 늘린 재생은 대화 재사용을 거의 없앤다(Job 3에서 512토큰 초과 재사용 0건[측정]).
-- promote 필요: 예 (결정·감사; 12-17 비용 식 규칙 감사 r1/r2 포함) — 결정 원문은 아래 "결정", 감사 = `AUDIT_harness_r1/r2`·`AUDIT_result_r1`(preempt_sim), `AUDIT_serve_harness_r1/r2`·`VERDICT_serve_result_r1_2026-12-17.md`(preempt_engine), `VERDICT_mismatch_cpu_r1`. claim 등급 변경 없음. 메모리 색인에 `no-job-time-limit.md` 한 줄 추가 필요.
+- promote 필요: 예 (결정·감사; 12-17 비용 식 규칙 감사 r1/r2 포함) — 결정 원문은 아래 "결정", 감사 = `AUDIT_harness_r1/r2`·`AUDIT_result_r1`·`AUDIT_serve_chunk_time_r1/r2`(preempt_sim), `AUDIT_serve_harness_r1/r2`·`VERDICT_serve_result_r1_2026-12-17.md`(preempt_engine), `VERDICT_mismatch_cpu_r1`. claim 등급 변경 없음. 메모리 색인에 `no-job-time-limit.md` 한 줄 추가 필요.
 ## 현재 상태 (2026-12-17)
 - **1대 재생 관문 통과**(감사 r1): P − N6 +6.4 %p, 엔진 제약을 넣으면 +5.0 %p [유도]. 투자 관문이며 서빙 이득 아님. `workspace/engine-port/results/preempt_sim/RESULT_PREEMPT_SIM_2026-12-14.html`
 - **엔진 구현·GPU 정확성 시험 완료**(엔진 `8a1443fc`): G2/G3 등록 라벨 INCONCLUSIVE(규칙 오류), 일반 재개 경로 새 칸 PASS. `workspace/engine-port/results/preempt_engine/GATE_RESULT_*.txt`
@@ -37,7 +37,7 @@
 1. 사용자 결정(아래) 뒤 진행. 권고: 정지 자리 확장 엔진 작업 설계(재개 덩어리 시간 기록을 같은 GPU 정확성 Job에 넣기) → 짧은 요청 손해 항.
 2. GPU Job은 승인 없음. 대화 trace 0.6 λsat 32창은 식 규칙으로 모두 봤다(새 식 평가 자료 없음).
 ## 사용자 결정 대기
-- **식 기준 GAIN 뒤 엔진 착수 전 3건**(규칙 §8, FN 대비 p99 표시 먼저 보임): (1) 짧은 요청 손해 항 (2) 정지 자리 확장(K>1, Mamba 칸·KV 보유) (3) 서빙 덩어리 시간 체계 오차 — 새 요청 2k–16k는 기존 자료로 답함(오차 없음), 32k 이상·재개 덩어리는 서빙 자료 필요(GPU Job 여부 결정). 권고 다음 = (2).
+- **식 기준 GAIN 뒤 엔진 착수 전 3건**(규칙 §8, FN 대비 p99 표시 먼저 보임): (1) 짧은 요청 손해 항 (2) 정지 자리 확장(K>1, Mamba 칸·KV 보유) (3) 서빙 덩어리 시간 체계 오차 — 결과 감사 r2(상한) 최종 UNRESOLVED: 새 요청 2k–16k 중앙값 오차 ≤1 %(해소), 꼬리 p95 1.041 [1.023, 1.119]는 기존 자료로 답 불가(1.10 초과 요청 3개), 32k 이상·재개 덩어리는 서빙 자료 필요(GPU Job 여부 결정). `AUDIT_serve_chunk_time_r2_2026-12-17.md`. 권고 다음 = (2).
 - **선점을 논문 중심으로 유지할지·중심 지표** — (2)까지 결과 보고 결정(권고). 이득 원천이 대기 요청 선점이 아니라 출력 보호용 정지라 "선점" 정의 재검토 필요.
 ## 실행 중·미회수 Job
 - 없음. Job A·B 회수 완료, 원장 `workspace/engine-port/results/preempt_serve/vessl_jobs.tsv`.
