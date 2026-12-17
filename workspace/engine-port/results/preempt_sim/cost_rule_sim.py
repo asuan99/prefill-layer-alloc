@@ -9,7 +9,7 @@ Formula (one prefill iteration holds every running request for its whole length)
     s = next decode step a0 + a1 b + a2 ctx (requests that this batch adds included)
   pause prompt i for waiting request j  iff  0 <= slack_j < B_i + W  and  slack_i > P_hat_j ;  W = s * max(0, B_j + s - min slack) / (TPOT - s)  (time to rebuild decode slack)
 """
-import sys
+import json, random, sys
 from pathlib import Path
 H = Path(__file__).resolve().parent; sys.path.insert(0, str(H))
 import posthoc_engine_retune as PR, ps_engine as E, ps_metrics as M, ps_policy as P, ps_run as R, ps_views as V
@@ -24,14 +24,27 @@ _ns = dict(E.__dict__); exec(compile(_src, "<ps_engine.Engine.run + queue refs>"
 
 
 class Eng(PR.EngEngine):
+    """noise_sd > 0: every prefill iteration and decode step takes its formula time x lognormal(0, sd), seeded per (arm, window) -- the policy does not see it."""
     run = _ns["run"]
+    noise_sd, rng = 0.0, None
+
+    def chunk_cost(self, o, c):
+        x = super().chunk_cost(o, c)
+        return x * self.rng.lognormvariate(0, self.noise_sd) if self.noise_sd else x
+
+    def decode_cost(self, b, ctx):
+        x = super().decode_cost(b, ctx)
+        return x * self.rng.lognormvariate(0, self.noise_sd) if self.noise_sd else x
 
 
 class _Cost:
     """Uses only what the engine knows: prompt lengths, progress, batch size, context, fitted service times (no output length)."""
     def step(self):
-        rn = self.eng._running_now
-        return self.eng.a0 + self.eng.a1 * len(rn) + self.eng.a2 * sum(r.input_len + r.out for r in rn)
+        rn = self.eng._running_now; c = self.pc
+        return c["a0_s"] + c["a1_s_per_req"] * len(rn) + c["a2_s_per_tok"] * sum(r.input_len + r.out for r in rn)
+
+    def cc(self, o, n):
+        return self.F(o + n) - self.F(o)
 
     def block(self, now, skip_chunked=False):
         e = self.eng; room = E.CHUNK; tot = 0.0
@@ -43,14 +56,14 @@ class _Cost:
         for r in seq:
             left = r.input_len - r.prefilled
             if left > room:
-                if can_pause or (r in e.paused_p and self.preempts_prefill): return tot + e.chunk_cost_pure(r.prefilled, room)
-                return tot + e.chunk_cost_pure(r.prefilled, left)
-            tot += e.chunk_cost_pure(r.prefilled, left); room -= left; self.joins += 1; self.jctx += r.input_len
+                if can_pause or (r in e.paused_p and self.preempts_prefill): return tot + self.cc(r.prefilled, room)
+                return tot + self.cc(r.prefilled, left)
+            tot += self.cc(r.prefilled, left); room -= left; self.joins += 1; self.jctx += r.input_len
             if room <= 0: break
         return tot
 
     def gate_prefill(self, running, now):
-        b = self.block(now); self.theta_g = self.err * (b + self.step() + self.eng.a1 * self.joins + self.eng.a2 * self.jctx)
+        b = self.block(now); self.theta_g = self.err * (b + self.step() + self.pc["a1_s_per_req"] * self.joins + self.pc["a2_s_per_tok"] * self.jctx)
         self.th_log.append(self.theta_g)
         return P._decode_urgent(self, running, now)
 
@@ -65,24 +78,28 @@ class CostPause(_Cost, P.DecodePreempt):
         sl = [x for r in e._running_now if r.request_id not in lost for x in [self.slack(e.view_fn(r, now), now)] if x >= 0]
         left = min(E.CHUNK, chunked.input_len - chunked.prefilled)
         w = s * max(0.0, self.block(now, True) + s - min(sl)) / (self.tpot - s) if sl else 0.0
-        self.theta_p = self.err * (e.chunk_cost_pure(chunked.prefilled, left) + w)
+        self.theta_p = self.err * (self.cc(chunked.prefilled, left) + w)
         return super().preempt_prefill(chunked, cands, now)
 
 
-Eng.chunk_cost_pure = lambda self, o, c: self.F(o + c) - self.F(o)
+COEF_POLICY = {"job2": R.COEFFS, "job3": json.loads((H / "out_2026-12-17" / "coeffs_job3_policy.json").read_text())}
 
 
-def sim(spec, rows, k_park=1):
+def sim(spec, rows, k_park=1, noise=0.0, seed=""):
     """rows = ((id, arrival, input, output), ...).  -> outcomes, engine, policy"""
     tpot = PR.COND["tpot_mult"] * R.idle_step(); k = PR.COND["k"]; fl = R.floor_fn(); tmin = R.CFG["slo"]["t_min_s"]
     reqs = [E.Req(request_id=i, send_s=a, input_len=L, output_len=o, max_new=o) for i, a, L, o in rows]
     for r in reqs: r.deadline_s = r.send_s + M.ttft_deadline(r.input_len, k, fl, tmin)
-    vf = V.make_view_factory(R.CFG["policy_view"]["max_tokens_const"], R.COEFFS["prefill"]["c0_s"]); ref = [None]; c = R.COEFFS["prefill"]
+    pc = COEF_POLICY[spec.get("coef", "job2")]; c = pc["prefill"]
+    vf = V.make_view_factory(R.CFG["policy_view"]["max_tokens_const"], c["c0_s"]); ref = [None]
     if spec["arm"] in ("CG", "CP"):
-        pol = (CostGate if spec["arm"] == "CG" else CostPause)(c["b1_s_per_tok"], c["b2_s_per_tok2"], tpot, False, spec["tau"]); pol.c0 = c["c0_s"]; pol.th_log = []
-    else: pol = R.make_policy(spec, tpot)
+        pol = (CostGate if spec["arm"] == "CG" else CostPause)(c["b1_s_per_tok"], c["b2_s_per_tok2"], tpot, False, spec["tau"]); pol.th_log = []; pol.pc = pc["decode"]
+    else:
+        pol = R.make_policy({k: v for k, v in spec.items() if k != "coef"}, tpot); pol.b1, pol.b2 = c["b1_s_per_tok"], c["b2_s_per_tok2"]
+    pol.c0 = c["c0_s"]
     wrap = PR.EngPolicy(pol, ref, 0 if spec["arm"] == "N3" else k_park)
     eng = Eng(R.COEFFS, policy=wrap, mixed=False, recompute_mode="on", view_fn=vf); ref[0] = eng
+    eng.noise_sd, eng.rng = noise, random.Random(f"{seed}:{noise}")
     if spec["arm"] in ("CG", "CP"): pol.eng = eng; pol.k_park = k_park; pol.err = spec.get('err', 1.0)
     eng.run(reqs)
     return eng.outcomes(reqs), eng, pol
@@ -97,15 +114,20 @@ def score(outs):
 # ---- runner.  tune = the 16 odd windows (already seen, development); eval = 31 half-shifted windows, refused until the rules file is final and committed
 TH = (0.1, 0.5, 1.0, 1.5, 2.0, 4.0, 8.0)
 MARGIN = 1.1                                           # registered: thresholds 10 % longer than the formula (chosen on the tune windows: x0.9 collapses, x1.1 costs ~1 %p)
-ARMS = {"N3": ({"arm": "N3", "tau": 0.0}, 1), "FN": ({"arm": "CG", "tau": 0.0, "err": MARGIN}, 1), "FP1": ({"arm": "CP", "tau": 0.0, "err": MARGIN}, 1),
-        "FP4": ({"arm": "CP", "tau": 0.0, "err": MARGIN}, 4)}
-for x in (0.9, 1.0):                                   # reference: no margin, 10 % too short (the simulator itself is unchanged)
-    ARMS[f"FN x{x}"] = ({"arm": "CG", "tau": 0.0, "err": x}, 1)
-    ARMS[f"FP1 x{x}"] = ({"arm": "CP", "tau": 0.0, "err": x}, 1)
 PICK = {"N": "CN@4.0", "P": "CP@4.0"}                  # best tuned constant by tune-window joint attainment (COST_RULE_tune_0.4394.json); fixed before eval
+_FN, _FP = {"arm": "CG", "tau": 0.0, "err": MARGIN}, {"arm": "CP", "tau": 0.0, "err": MARGIN}
+ARMS = {"N3": ({"arm": "N3", "tau": 0.0}, 1, 0.0), "FN": (_FN, 1, 0.0), "FP1": (_FP, 1, 0.0), "FP4": (_FP, 4, 0.0)}
+for x in (0.9, 1.0):                                   # reference: no margin, 10 % too short
+    ARMS[f"FN x{x}"] = (dict(_FN, err=x), 1, 0.0)
+    ARMS[f"FP1 x{x}"] = (dict(_FP, err=x), 1, 0.0)
 for g in TH:
-    ARMS[f"CN@{g}"] = ({"arm": "N6", "tau": 0.0, "theta_g": g, "mixed": False}, 1)
-    ARMS[f"CP@{g}"] = ({"arm": "Pd", "tau": 0.0, "theta_p": 4.0, "theta_g": g, "mixed": False}, 1)
+    ARMS[f"CN@{g}"] = ({"arm": "N6", "tau": 0.0, "theta_g": g, "mixed": False}, 1, 0.0)
+    ARMS[f"CP@{g}"] = ({"arm": "Pd", "tau": 0.0, "theta_p": 4.0, "theta_g": g, "mixed": False}, 1, 0.0)
+# realistic-error condition (Q2 is judged at sd 0.05): policy uses the Job 3 fit, simulator Job 2 + lognormal noise on every iteration
+for sd in (0.02, 0.05, 0.10):
+    for a in ("N3", "FN", "FP1", PICK["N"], PICK["P"]):
+        sp, kp, _ = ARMS[a]
+        ARMS[f"{a} j3n{sd}"] = (dict(sp, coef="job3"), kp, sd)
 RULES = H / "COST_RULE_RULES_2026-12-17.html"
 
 
@@ -121,7 +143,7 @@ def rows_of(split, w, rate):
 
 
 def _job(a):
-    split, arm, w, rate = a; sp, kp = ARMS[arm]; outs, e, pol = sim(sp, rows_of(split, w, rate), kp); r = score(outs)
+    split, arm, w, rate = a; sp, kp, sd = ARMS[arm]; outs, e, pol = sim(sp, rows_of(split, w, rate), kp, sd, f"{arm}:{split}:{w}"); r = score(outs)
     tpot = PR.COND["tpot_mult"] * R.idle_step(); fl = R.floor_fn(); k = PR.COND["k"]; tmin = R.CFG["slo"]["t_min_s"]
     r["class_n"], r["class_ok"] = {c: 0 for c in M.CLASS_NAMES}, {c: 0 for c in M.CLASS_NAMES}
     for q in outs:
@@ -155,9 +177,12 @@ def labels(S, D):
     flags = [f"class {c} joint -{b['class_joint'][c] - a['class_joint'][c]:.1f} %p" for c in M.CLASS_NAMES if a["class_n"][c] >= 200 and b["class_joint"][c] - a["class_joint"][c] > 3]
     if a["ttft_p99"] > 1.25 * b["ttft_p99"]: flags.append("TTFT p99 > 1.25 x FN")
     if b["ttft"] - a["ttft"] > 3: flags.append("TTFT attainment -3 %p")
-    q2 = {k: ("NOT_WORSE" if D[k]["ci_pp"][0] > -3 else "WORSE_OR_UNRESOLVED") for k in (f"FP1-{PICK['P']}", f"FN-{PICK['N']}")}
-    vs_n3 = {c: a["class_joint"][c] - S["N3"]["class_joint"][c] for c in M.CLASS_NAMES}
-    return {"Q1_preempt": q1, "Q1_flags": flags, "Q2_formula_vs_tuned": q2, "ref_FP1_minus_N3_class_joint": vs_n3}
+    n3 = S["N3"]                                     # flags against queue order only (N3): what the label does not see
+    flags_n3 = [f"class {c} joint -{n3['class_joint'][c] - a['class_joint'][c]:.1f} %p vs N3" for c in M.CLASS_NAMES if a["class_n"][c] >= 200 and n3["class_joint"][c] - a["class_joint"][c] > 3]
+    if a["ttft_p99"] > 1.25 * n3["ttft_p99"]: flags_n3.append(f"TTFT p99 {a['ttft_p99'] / n3['ttft_p99']:.2f} x N3")
+    if n3["ttft"] - a["ttft"] > 3: flags_n3.append(f"TTFT attainment -{n3['ttft'] - a['ttft']:.1f} %p vs N3")
+    q2 = {k: ("NOT_WORSE" if D[k]["ci_pp"][0] > -3 else "WORSE_OR_UNRESOLVED") for k in (f"FP1 j3n0.05-{PICK['P']} j3n0.05", f"FN j3n0.05-{PICK['N']} j3n0.05")}
+    return {"Q1_preempt": q1, "Q1_flags_vs_FN": flags, "Q1_flags_vs_N3": flags_n3, "Q2_formula_vs_tuned": q2}
 
 
 def main():
@@ -171,7 +196,9 @@ def main():
             if not f.exists() or not git("log", "-1", "--format=%h", "--", f.name) or git("status", "--porcelain", "--", f.name): sys.exit(f"eval refused: {f.name} must be committed and unmodified")
     res = run_all(split, rate, list(ARMS)); S = {a: summ(v) for a, v in res.items()}; W = sorted(res["N3"])
     cmp = lambda a, b: {"d_pp": S[a]["joint"] - S[b]["joint"], "ci_pp": [100 * x for x in G.boot_ci(res[a], res[b], "ok", W)]}
-    out = {"label": "CPU 재분석·미감사·인용 불가·[유도]", "split": split, "rate": rate, "arms": S, "joint_diff": {f"{a}-{b}": cmp(a, b) for a, b in (("FP1", "FN"), ("FP1", PICK["P"]), ("FN", PICK["N"]), ("FP4", "FP1"), ("FP1", "N3"), ("FN", "N3"), (PICK["P"], PICK["N"]))}}
+    out = {"label": "CPU 재분석·미감사·인용 불가·[유도]", "split": split, "rate": rate, "arms": S, "joint_diff": {f"{a}-{b}": cmp(a, b) for a, b in (("FP1", "FN"), ("FP4", "FP1"), ("FP1", "N3"), ("FN", "N3"), (PICK["P"], PICK["N"]),
+        *((f"FP1 j3n{sd}", f"FN j3n{sd}") for sd in (0.02, 0.05, 0.10)), *((f"FP1 j3n{sd}", f"{PICK['P']} j3n{sd}") for sd in (0.02, 0.05, 0.10)),
+        *((f"FN j3n{sd}", f"{PICK['N']} j3n{sd}") for sd in (0.02, 0.05, 0.10)))}}
     out["labels"] = labels(S, out["joint_diff"])
     dst = H / "out_2026-12-17" / f"COST_RULE_{split}_{rate}.json"
     if split == "eval" and dst.exists(): sys.exit("eval refused: result exists (one run)")
