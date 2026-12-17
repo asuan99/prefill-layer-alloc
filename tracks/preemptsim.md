@@ -14,6 +14,8 @@
 - **엔진 구현·GPU 정확성 시험 완료**(엔진 `8a1443fc`): G2/G3 등록 라벨 INCONCLUSIVE(규칙 오류), 일반 재개 경로 새 칸 PASS. `workspace/engine-port/results/preempt_engine/GATE_RESULT_*.txt`
 - **1대 서빙 비교 완료: 등록 판정 UNRESOLVED(미결)** [측정, 감사 r1 라벨 CONFIRMED]. P−N6 첫 토큰 기한 +4.78 %p, t 구간 [−0.65, +10.20], 손해 조건·엔진 오류 없음. `workspace/engine-port/results/preempt_engine/RESULT_SERVE_pb_vs_n6_2026-12-17.html`, 인용은 `VERDICT_serve_result_r1_2026-12-17.md` 5절만.
   - 사후: 새로 지킨 64건 중 누적 출력 기한까지 지킨 것 1건. goodput F0 73.2·N3 80.5·N6 70.9·P 71.5. 단 gate는 긴 멈춤을 짧게 나눔(최대 멈춤 p95 N3 61 s → N6 14 s → P 10 s)이고 이 goodput은 멈춤 횟수에 민감.
+  - 원인(사후): 보호 기준 0.1초가 prefill 한 덩어리 0.92초보다 작아 decode 1–2번마다 prefill이 끼어듦(6→270회), 멈춤만 쪼개짐. `workspace/engine-port/results/preempt_engine/SV_GATE_CAUSE_2026-12-17.json`
+  - 기준값 1–2초 CPU 계산(규칙 선커밋, 미감사 [유도]): 라벨 "기준값 문제". 참고로 본 선점 정책은 1초에서 둘 다 달성 50.6 %(순서만 43.0, 보호만 45.2). `workspace/engine-port/results/preempt_sim/RESULT_GATE_THETA_2026-12-17.html`
   - 시뮬레이터: 첫 토큰은 ±5 %p 안, goodput은 전이 안 됨(N6 5.8 %p 과대).
   - 프롬프트 892~120,633(중앙 7.7k), 32k 이상 63건뿐이라 long-context 주장 불가.
 - **2대 CPU 계산 5건, 모두 [유도]·미감사·기준 선커밋, GAIN 0건** (`workspace/engine-port/results/preempt_sim/out_2026-12-16/`)
@@ -39,8 +41,8 @@
 ## 금지 서술 (링크만)
 `VERDICT_mismatch_cpu_r1_2026-12-14.html` 인용 금지 문장 · PREREG rev1 11절 · 시뮬레이터 값을 서빙 이득으로 인용 금지
 ## 최근 로그 (최근 5개)
+- 2026-12-17(2): 출력 보호 손실 원인 분석, 기준값 1–2초 CPU 계산.
 - 2026-12-17: Job A·B 회수(유효), 등록 판정 UNRESOLVED, 결과 감사 r1 반영.
 - 2026-12-16: rev1 봉인, Job A 제출, 2대 CPU 계산 5건, Premix 대조, 방향 결정 대기.
 - 2026-12-15: GPU 정확성 시험 Job 2개 회수, 엔진 제약 재튜닝, 서빙 비교 설계 결정.
 - 2026-12-14(2): 관문 봉인·평가 1회(통과), 결과 감사 r1, 엔진 착수 결정.
-- 2026-12-14: 트랙 등록, 보정 관문 PASS, 불일치 CPU 분석·감사 r1.
