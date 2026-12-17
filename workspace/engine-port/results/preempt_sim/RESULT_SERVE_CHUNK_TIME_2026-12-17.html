@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>서빙 부하에서 prefill 시간과 식의 차이 (기존 자료, 2026-12-17)</title>
+<style>body{font-family:system-ui,sans-serif;max-width:900px;margin:2em auto;padding:0 16px;line-height:1.6}table{border-collapse:collapse;margin:.5em 0;font-size:.92em}td,th{border:1px solid #bbb;padding:.25em .6em}th{background:#eee}code{background:#f2f2f2;padding:0 3px}.w{background:#fff4e0;padding:.5em .8em;border-left:4px solid #e0a000}
+@media(prefers-color-scheme:dark){body{background:#161616;color:#e6e6e6}th{background:#2a2a2a}code{background:#2a2a2a}.w{background:#3a3210}}</style></head><body>
+<h1>서빙 부하에서 prefill 시간과 식의 차이</h1>
+<div class="w">
+<p>CPU 재분석 · 미감사 · 인용 불가 · 기존 원자료(1대 서빙 Job A·B, 16부팅, 64셀)만 사용, GPU Job 없음.</p>
+<p>규칙: <code>serve_chunk_time.py</code> 독스트링.</p>
+<ul>
+<li>rev0 커밋 <code>a9063c8e</code>: 실행 전에 커밋했다.</li>
+<li>rev1 커밋은 그 뒤에 있다. 첫 실행에서 길이 2k 이상 표본이 3개뿐이어서, 짝짓기 조건과 최소 표본 30을 결과를 본 뒤 고쳤다. 판정 문턱은 바꾸지 않았다.</li>
+</ul>
+<p>이 결과는 결정 (3)(체계 오차 약 12 % 문턱, 인용 금지 C4)에 쓰는 입력이다.</p>
+</div>
+
+<h2>1. 방법</h2>
+<ul>
+<li>서버 로그 시각은 GPU 완료 시각이 아니다. 그래서 출력 중인 요청의 <b>클라이언트 토큰 간격</b>을 쓴다. 토큰은 GPU 동기화 뒤에 나간다.</li>
+<li>두 토큰 사이에 깨끗한 prefill 묶음이 하나만 끼었으면, 간격은 prefill 시간 + decode 한 step이다. 깨끗한 묶음이란 접두 캐시 적중이 없는 새 요청 하나이거나, 처음부터 이어진 덩어리 사슬이다.</li>
+<li>r = (간격 − 식의 decode step) ÷ 식의 F(L)이다. r &gt; 1이면 실제가 식보다 느리다. 정책이 처리 시간을 짧게 보는 쪽이고, 위험한 방향이다.</li>
+<li>클라이언트 시각은 셀 기록의 단조 시계·벽시계 짝으로 서버 로그 시계(UTC)에 맞췄다.</li>
+</ul>
+
+<h2>2. 결과 (길이 2k 이상, prefill 묶음 306개)</h2>
+<table>
+<tr><th>항목</th><th>값</th></tr>
+<tr><td><b>체계 오차</b>(r 중앙값)</td><td><b>1.011</b>(식보다 1.1 % 느림)</td></tr>
+<tr><td>Job별</td><td>1.007 / 1.017</td></tr>
+<tr><td>셀별 중앙값 범위</td><td>0.998–1.041(셀 16개)</td></tr>
+<tr><td>흩어짐(로그 r의 강건 표준편차)</td><td>2.1 %</td></tr>
+<tr><td>연속 묶음 사이 상관(시간 표류)</td><td>−0.01(표류 없음)</td></tr>
+<tr><td>꼬리 r</td><td>p95 1.18 · p99 1.57</td></tr>
+<tr><td>r &gt; 1.10 비율 / r &gt; 1.20 비율</td><td>9.8 % / 4.2 %</td></tr>
+<tr><td>초과 시간(절대값)</td><td>중앙 8 ms · p90 60 ms · p95 88 ms · p99 277 ms · 최대 0.70 s</td></tr>
+<tr><td>등급별 r 중앙값 / p95</td><td>2k–8k 1.015 / 1.18(260개) · 8k–32k 사슬 1.005 / 1.03(46개) · 32k 이상 0개</td></tr>
+<tr><td>arm별 r 중앙값 / p95</td><td>F0 1.005 / 1.09 · N3 1.009 / 1.13 · N6 1.011 / 1.08 · P 1.018 / 1.25</td></tr>
+<tr><td>참고: 2k 미만</td><td>중앙 1.15(157개). 고정 지연이 짧은 prefill에 비해 크다.</td></tr>
+</table>
+
+<h2>3. 판정 (등록 규칙)</h2>
+<p><b>MARGIN_TOO_SMALL</b>. 체계 오차는 1.011로 기준 1.05 아래지만, r의 95번째 백분위수가 1.18로 기준 1.10을 넘었다.</p>
+
+<h2>4. 읽는 법</h2>
+<ul>
+<li><b>체계 오차는 문제가 아니다.</b> 1.1 %는 C4의 약 12 % 문턱보다 훨씬 작고, 시간에 따른 표류도 없다. 이 기판에서 Job 2 계수는 서빙 부하에서도 맞는다.</li>
+<li><b>문제는 한쪽으로 치우친 꼬리다.</b> 묶음의 약 10 %가 식보다 10 % 넘게 느리다. 초과 시간은 주로 수십 ms이고, 드물게 수백 ms다.
+  <ul>
+  <li>CPU 계산의 "독립 흔들림 5 %" 가정보다 꼬리가 두껍고, "10 %" 조건에 가깝다.</li>
+  <li>그 조건에서 평가 창 결과는 FP1 − FN +4.7 %p, FP1 − 상수 +12.4 %p였다(GAIN·NOT_WORSE 방향 유지).</li>
+  <li>튜닝 창에서는 배수 1.2가 1.1보다 나았다(64.6 대 61.8 %).</li>
+  </ul></li>
+<li>꼬리는 짧은 prefill(2k–8k)과 P arm에서 크고, 긴 사슬(8k–32k)에서는 작다(p95 1.03). 고정 ms 단위 지연(호스트·출력 전송)이 짧은 prefill에서 상대적으로 커 보이는 것과 맞는 모양이다. 다만 원인은 가르지 않았다.</li>
+<li><b>시사점</b>(설계 아님, 미시험): 여유를 배수만으로 두지 말고 고정 여유(수십 ms)를 더하거나, 배수를 1.2로 올리는 쪽이 이 꼬리에 맞는다. 둘 다 새 규칙과 새 평가 자료가 필요하다.</li>
+</ul>
+
+<h2>5. 한계</h2>
+<ul>
+<li>32k 이상 prefill이 없다. 덩어리 사슬은 F0·N3 arm에서만 쓸 수 있다.</li>
+<li>간격에는 클라이언트 수신·출력 처리 지연이 섞인다. 그래서 r은 GPU 시간보다 크게 나오는 쪽이다(보수적).</li>
+<li>decode step은 식으로 뺐다. step 자체의 흩어짐(무부하 3–6 %)도 r에 들어간다.</li>
+<li>A100 두 장, 0.6 λsat, Nano 범위다.</li>
+<li>짝짓기 조건은 결과를 본 뒤 고쳤다(rev1, 공시).</li>
+</ul>
+</body></html>
