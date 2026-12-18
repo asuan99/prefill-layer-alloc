@@ -59,6 +59,11 @@ G1–G3 충족(분리 모드 decode, 회수 요청 셀당 1개), G4(통합 경�
 `=1` = `8a1443fc…`(라벨 `<manifest>.preempt_engine`). 패치 트리에서도 런타임 `PDMUX_PREEMPT_PB=1`/`PDMUX_PREEMPT_GATE=1` +
 `PDMUX_PREEMPT_CONFIG`가 없으면 동작 불변. GPU correctness gate 미실행 — 설계·위험·게이트 계획
 `results/preempt_engine/DESIGN_preempt_pb_engine_2026-12-14.html`. CPU 검사: `tests/test_preempt_pb.py`.
+(2026-12-18) 같은 모듈에 비용 식 출력 보호(런타임 opt-in `PDMUX_PREEMPT_COST`·`_COST_LOG`·`_ITER_SYNC`, PB나 GATE 없이 켜면 boot 거부)를
+넣었다(`env/dev_tree_edits.md` 43번). 모듈 sha256 `7e864a26…` → `d5ea4553…`, 패치·ENGINE_DIGEST 불변(`8a1443fc…`) — 두 엔진은
+사이드카 라벨 `<manifest>.preempt_engine`의 `preempt_pb_sha256`으로만 갈린다. 새 config `results/preempt_engine/
+preempt_config_nano_costgate_2026-12-18.json`. CPU 검사: `tests/test_preempt_pb_cost.py`, `results/preempt_sim/test_costgate_parity.py`.
+GPU correctness gate 미실행 — 설계 `results/preempt_engine/DESIGN_costgate_engine_2026-12-18.html` rev1.
 
 ★**새 환경에서 재구성할 때(2026-09-17, 머신 이양 준비)**: `sync_engine_tree.sh`는
 5개 파일(`configs/__init__.py`·`layers/attention/triton_backend.py`·

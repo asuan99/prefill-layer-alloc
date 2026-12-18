@@ -1,0 +1,59 @@
+{
+ "_label": "PARAMETERS, not results. Runtime config for PDMUX_PREEMPT_CONFIG with the cost-formula output protection (PDMUX_PREEMPT_COST / _COST_LOG; DESIGN_costgate_engine_2026-12-18.html rev1). service_model / slo / theta_* copied unchanged from preempt_config_nano_main_2026-12-14.json (that file is SV-sealed and not edited); decode_model and cost_margin added. Constant arms (N3 / N6 / P) of one comparison load the SAME file (unknown keys are ignored without COST / COST_LOG).",
+ "_source": {
+  "service_model": "results/preempt_sim/out_2026-12-14/coeffs_job2.json prefill.{b1,b2,c0}",
+  "floor_points": "ps_run.floor_fn() = Job 3 idle.json per-length idle TTFT median, both boots pooled",
+  "tpot_s": "tpot_mult 5 x median idle decode step (ps_run.idle_step(), Job 3)",
+  "k, t_min_s": "main cell k=5, ps_config.json slo.t_min_s",
+  "theta_p_s, tau_s": "TUNED_main.json components.Pb (theta_p 4.0, tau 0.0)",
+  "theta_g_s": "TUNED_main.json N_star N6 (theta_g 0.1, tau 0.0)",
+  "decode_model": "results/preempt_sim/out_2026-12-14/coeffs_job2.json decode.{a0,a1,a2} (job2; design rev1 sec 2-3 recommendation, user decision 2 pending)",
+  "cost_margin": "cost_rule_sim.py MARGIN = 1.1 (registered, COST_RULE_RULES_2026-12-17.html; not settable by env)",
+  "copied_from": "results/preempt_engine/preempt_config_nano_main_2026-12-14.json"
+ },
+ "service_model": {
+  "b1_s_per_tok": 0.00010977364660000498,
+  "b2_s_per_tok2": 2.648550236685485e-10,
+  "c0_s": 0.010524542766635584
+ },
+ "slo": {
+  "k": 5,
+  "t_min_s": 0.5,
+  "tpot_s": 0.06902750000000152,
+  "floor_points": [
+   [
+    1024,
+    0.125862812
+   ],
+   [
+    4096,
+    0.46168249
+   ],
+   [
+    16384,
+    1.880862572
+   ],
+   [
+    32768,
+    3.917420125
+   ],
+   [
+    65536,
+    8.3489024205
+   ],
+   [
+    126976,
+    17.918052476
+   ]
+  ]
+ },
+ "theta_p_s": 4.0,
+ "tau_s": 0.0,
+ "theta_g_s": 0.1,
+ "decode_model": {
+  "a0_s": 0.012788982303470656,
+  "a1_s_per_req": 0.00032065472445135586,
+  "a2_s_per_tok": 1.1435259811222627e-08
+ },
+ "cost_margin": 1.1
+}

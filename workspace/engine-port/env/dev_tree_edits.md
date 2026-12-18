@@ -798,3 +798,32 @@ by `results/stock_baseline/HARNESS_DIGEST.txt`); the variable reaches sync throu
 - CPU regression: `tests/test_preempt_pb.py` (sim-parity, config, real admission code on a fake world incl. OFF == unpatched,
   stress invariants, mutants, build wiring).  Design / risks / GPU gate plan:
   `results/preempt_engine/DESIGN_preempt_pb_engine_2026-12-14.html`.  GPU correctness gate: NOT RUN.
+
+## Cost-formula output protection in the K=1 preemption module, OPT-IN at runtime (2026-12-18, GPU 0, user approval 2026-12-18 "진행", design audit r1 GO-with-caveats)
+
+43. **MODIFIED tracked source** `src/multiplex/preempt_pb.py` sha256 `7e864a2673d5afc4dcb090b3611cf149822c3911a13fc0a87eb3ecda6d8055ee`
+    -> `d5ea455370f2f34e3c3b35f52c08326a0634bd086e01ea5e964a26b8f1a962ba` (installed as `sglang/srt/multiplex/preempt_pb.py` only
+    with `PDMUX_PREEMPT_ENGINE=1`, item 42).  `src/patches/preempt_pb_scheduler.patch` unchanged (`f963279e...`); sync / digest /
+    install scripts unchanged (R10).
+- New runtime flags (all need `PDMUX_PREEMPT_PB=1` or `PDMUX_PREEMPT_GATE=1`, else `from_env` raises before the early return --
+  audit r1 B-1): `PDMUX_PREEMPT_COST=1` (theta_g, and with PB theta_p, from the sealed rule's service-time formulas; FN = GATE+COST,
+  FP1 = PB+GATE+COST with MAX_PARKED=1; PB+COST without GATE and COST with K=0 refused; COST with THETA_G/THETA_P env refused),
+  `PDMUX_PREEMPT_COST_LOG=1` (same values logged, decisions keep the constant theta; exclusive with COST; an arm with neither a
+  gate nor a K>=1 pause decision -- N3 -- gets counters only, B-2), `PDMUX_PREEMPT_ITER_SYNC=1` (measurement only:
+  `torch.cuda.synchronize()` at hook 1 + an `iter_sync` record; refuses to start without CUDA).  COST/COST_LOG need config keys
+  `decode_model {a0_s,a1_s_per_req,a2_s_per_tok}` + `cost_margin`, and at the first prefill formation refuse a server whose
+  largest decode step `a0 + a1*max_running_requests + a2*max_total_num_tokens >= tpot`.  New config:
+  `results/preempt_engine/preempt_config_nano_costgate_2026-12-18.json` (main config copied + job2 decode + margin 1.1).
+- Flags unset: no new counter, echo key, event or event key (pin `tests/test_preempt_pb_pin.py` + `tests/test_preempt_pb.py`
+  pass unmodified; the 9 pin-mutation anchors present once each).  New records only with a flag on: `cost` (gate or pause
+  evaluated AND something waits / is parked / is chunked, compact, no counter dict), `lost`, `iter_sync`, `resume.chunk_tokens`,
+  boot `config.cost`.
+- Fingerprints: ENGINE_DIGEST is UNCHANGED by this edit (`8a1443fc...` with `PDMUX_PREEMPT_ENGINE=1`, `8d8f6720...` unset; re-derived
+  on a scratch copy, 2026-12-18) because the module is in no manifest entry; only the sidecar label
+  `<manifest>.preempt_engine` moves (`preempt_pb_sha256=d5ea4553...`).  An analyzer must therefore read that label to tell the
+  two engines apart (CONTAM_CHECK_kpark hole 1, R4).  SV / PG / PGU harness seals now FAIL at HEAD by design (fail-closed); the
+  old results re-verify at their Job commits.
+- CPU tests: `tests/test_preempt_pb_cost.py` (units, boot refusals, flags-off keys, COST_LOG trajectory identity incl.
+  recv_time 0, B-2 symmetry, output-length AST), `results/preempt_sim/test_costgate_parity.py` (CHUNK-swap substrate check,
+  arithmetic pairs vs cost_rule_sim._Cost, fake-world trajectory + theta parity vs kpark_sim with CostGate / CostPause, 14
+  mutations).  Design: `results/preempt_engine/DESIGN_costgate_engine_2026-12-18.html` rev1.  GPU correctness gate: NOT RUN.

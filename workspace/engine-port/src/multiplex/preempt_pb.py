@@ -42,6 +42,22 @@ ENGINE-SAFETY DEVIATIONS FROM THE SIMULATOR (each one only adds progress; listed
       is running (so no decode step can free KV and an empty step would trip the idle leak check) does it fall back to
       the engine's own forced continuation (add_chunked_req with the chunk budget).
 
+COST-FORMULA OUTPUT PROTECTION (2026-12-18, engine-porter; DESIGN_costgate_engine_2026-12-18.html rev1, audit r1 B-1..B-5)
+  PDMUX_PREEMPT_COST=1      theta_g (and, with PB, theta_p) computed per iteration from the service-time formulas of the
+                            sealed rule COST_RULE_RULES_2026-12-17.html sec 2 (results/preempt_sim/cost_rule_sim.py:41-85),
+                            margin m = config cost_margin (not settable by env):
+                              s   = a0 + a1 b + a2 ctx            (running requests: b, ctx = sum(input + output))
+                              B   = uninterruptible prefill time   (cost_block)
+                              theta_g = m (B + s + a1 joins + a2 jctx)
+                              theta_p = m (B_i + W), W = s max(0, B_j + s - min decode slack) / (tpot - s)
+                            Arms: FN = GATE + COST, FP1 = PB + GATE + COST (PB + COST without GATE is refused: no simulator twin).
+  PDMUX_PREEMPT_COST_LOG=1  the same values computed and LOGGED for the decisions the arm itself takes with a constant theta
+                            (gate if GATE, pause if PB and MAX_PARKED >= 1); decisions keep the constant theta.  An arm with
+                            neither (N3) gets counters only.  Exclusive with COST.
+  PDMUX_PREEMPT_ITER_SYNC=1 measurement only: GPU synchronize at hook 1, then an iter_sync record (changes timing).
+  All three need PB or GATE (refused otherwise).  Unset = this module behaves byte-for-byte as before (no new counter,
+  echo key, event or event key).  The formula functions are pure and read no output length (sampling_params).
+
 UNSUPPORTED (fail fast on the first prefill formation): tp/dp/pp > 1 (decisions read a local clock), overlap
 schedule, mixed chunk, dynamic chunking, speculative decoding, hierarchical cache, LoRA, priority scheduling,
 dLLM, HiSparse, PD disaggregation, --enable-pdmux, schedule policy other than fcfs, mamba extra_buffer,
@@ -70,6 +86,11 @@ ENV_MAX_PARKED = "PDMUX_PREEMPT_MAX_PARKED"
 ENV_THETA_G = "PDMUX_PREEMPT_THETA_G"
 ENV_CONFIG = "PDMUX_PREEMPT_CONFIG"
 ENV_LOG = "PDMUX_PREEMPT_LOG"
+ENV_COST = "PDMUX_PREEMPT_COST"
+ENV_COST_LOG = "PDMUX_PREEMPT_COST_LOG"
+ENV_ITER_SYNC = "PDMUX_PREEMPT_ITER_SYNC"
+COST_COUNTERS = ("cost_evals", "cost_events", "cost_quiet", "cost_eligible", "cost_pb_evals", "cost_gate_differs",
+                 "cost_park_differs", "lost_events", "iter_sync_events", "cost_host_s")
 SLO_OVERRIDE_KEY = "pdmux_ttft_slo_s"   # sampling_params.custom_params[...] = relative TTFT SLO in seconds
 
 RESUME_TRIVIAL, RESUME_YIELD, RESUME_PARKED = "trivial", "yield", "parked"
@@ -138,6 +159,18 @@ class PreemptConfig:
     floor: Floor
     log_path: Optional[str] = None
     source: Dict[str, Any] = field(default_factory=dict)
+    cost: bool = False            # PDMUX_PREEMPT_COST: formula thresholds decide
+    cost_log: bool = False        # PDMUX_PREEMPT_COST_LOG: formula thresholds logged only
+    iter_sync: bool = False       # PDMUX_PREEMPT_ITER_SYNC: GPU sync + iter_sync record at hook 1
+    a0: float = 0.0               # decode step s = a0 + a1 b + a2 ctx (config decode_model)
+    a1: float = 0.0
+    a2: float = 0.0
+    cost_margin: float = 0.0      # config cost_margin (registered 1.1)
+    cost_source: Dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def cost_any(self) -> bool:
+        return self.cost or self.cost_log or self.iter_sync
 
     @property
     def mode(self) -> str:
@@ -153,6 +186,10 @@ class PreemptConfig:
     def from_env(cls, env: Optional[Dict[str, str]] = None) -> Optional["PreemptConfig"]:
         env = dict(os.environ if env is None else env)
         pb, gate = _flag(env, ENV_PB), _flag(env, ENV_GATE)
+        cost, cost_log, iter_sync = _flag(env, ENV_COST), _flag(env, ENV_COST_LOG), _flag(env, ENV_ITER_SYNC)
+        if (cost or cost_log or iter_sync) and not (pb or gate):     # audit r1 B-1: never a silent stock-FCFS run
+            raise ValueError(f"{ENV_COST}/{ENV_COST_LOG}/{ENV_ITER_SYNC} set but neither {ENV_PB} nor {ENV_GATE} is: "
+                             "the controller would not exist")
         if not (pb or gate):
             return None
         path = env.get(ENV_CONFIG, "").strip()
@@ -177,13 +214,48 @@ class PreemptConfig:
                   source={"config_path": path})
         if cfg.tau < 0 or cfg.theta_g < 0 or cfg.tpot <= 0:
             raise ValueError("tau, theta_g must be >= 0 and tpot > 0")
+        if cost or cost_log or iter_sync:
+            cfg._cost_from(env, js, cost, cost_log, iter_sync)
         return cfg
+
+    def _cost_from(self, env: Dict[str, str], js: Dict[str, Any], cost: bool, cost_log: bool, iter_sync: bool) -> None:
+        if cost and cost_log:
+            raise ValueError(f"{ENV_COST} and {ENV_COST_LOG} are exclusive (COST already logs its own values)")
+        if cost and (env.get(ENV_THETA_G, "").strip() or env.get(ENV_THETA_P, "").strip()):
+            raise ValueError(f"{ENV_COST}=1 with {ENV_THETA_G}/{ENV_THETA_P} set: ambiguous threshold")
+        if cost and self.pb and not self.gate:
+            raise ValueError(f"{ENV_COST}=1 needs {ENV_GATE}=1 (FN = GATE+COST, FP1 = PB+GATE+COST; PB+COST has no simulator twin)")
+        if cost and self.pb and self.max_parked != 1:
+            raise ValueError(f"{ENV_COST}=1 with {ENV_PB}=1 needs {ENV_MAX_PARKED}=1 (FP1); without parking use GATE+COST (FN)")
+        self.cost, self.cost_log, self.iter_sync = cost, cost_log, iter_sync
+        if cost or cost_log:
+            dm, m = js.get("decode_model"), js.get("cost_margin")
+            if not isinstance(dm, dict) or m is None:
+                raise ValueError(f"{ENV_COST}/{ENV_COST_LOG} need config keys decode_model and cost_margin")
+            self.a0, self.a1, self.a2 = float(dm["a0_s"]), float(dm["a1_s_per_req"]), float(dm["a2_s_per_tok"])
+            self.cost_margin = float(m)
+            if not (self.cost_margin > 0) or math.isinf(self.cost_margin):
+                raise ValueError("cost_margin must be a finite number > 0")
+            if min(self.a0, self.a1, self.a2) < 0 or any(math.isnan(x) for x in (self.a0, self.a1, self.a2)):
+                raise ValueError("decode_model coefficients must be >= 0")
+            self.cost_source = {"coef_source": js.get("_source", {}).get("decode_model", "")}
 
     def echo(self) -> Dict[str, Any]:
         return {"mode": self.mode, "pb": self.pb, "gate": self.gate, "theta_p": self.theta_p, "tau": self.tau,
                 "max_parked": self.max_parked, "theta_g": self.theta_g, "b1": self.b1, "b2": self.b2, "c0": self.c0,
                 "tpot": self.tpot, "slo_k": self.slo_k, "slo_t_min": self.slo_t_min,
-                "floor_points": list(zip(self.floor.L, self.floor.T)), **self.source}
+                "floor_points": list(zip(self.floor.L, self.floor.T)), **self.source,
+                **self._cost_echo()}
+
+    def _cost_echo(self) -> Dict[str, Any]:
+        """{} when every new flag is off (R1: the boot record is unchanged)."""
+        out: Dict[str, Any] = {}
+        if self.cost or self.cost_log:
+            out["cost"] = {"use": ("cost" if self.cost else "log"), "margin": self.cost_margin, "a0": self.a0, "a1": self.a1,
+                           "a2": self.a2, **self.cost_source}
+        if self.iter_sync:
+            out["iter_sync"] = True
+        return out
 
 
 # ------------------------------------------------------------------ pure decision logic (no engine objects)
@@ -233,29 +305,83 @@ def urgent(cfg: PreemptConfig, cands: Iterable[View], now: float, exclude: Optio
     return best
 
 
-def should_park(cfg: PreemptConfig, chunked: View, cands: Iterable[View], now: float):
-    """Return (decision, slack_i, slack_j, j_rid)."""
+def should_park(cfg: PreemptConfig, chunked: View, cands: Iterable[View], now: float, theta_p: Optional[float] = None):
+    """Return (decision, slack_i, slack_j, j_rid).  theta_p None = cfg.theta_p (the constant)."""
     u = urgent(cfg, cands, now, exclude=chunked.rid)
     if u is None:
         return False, None, None, None
     s_j, j = u
     s_i = slack(cfg, chunked, now)
-    if s_j >= cfg.theta_p:
+    if s_j >= (cfg.theta_p if theta_p is None else theta_p):
         return False, s_i, s_j, j.rid
     return s_i > p_hat(cfg, j), s_i, s_j, j.rid
 
 
-def decode_urgent(cfg: PreemptConfig, running: Iterable[View], now: float, lost: set) -> bool:
+def decode_urgent(cfg: PreemptConfig, running: Iterable[View], now: float, lost: set, theta_g: Optional[float] = None) -> bool:
     """Some running request not yet seen late has 0 <= slack < theta_g.  A request seen with slack < 0 is remembered
-    in `lost` (mutated).  No early exit: every request is classified, as in the simulator."""
+    in `lost` (mutated).  No early exit: every request is classified, as in the simulator.  theta_g None = cfg.theta_g."""
+    th = cfg.theta_g if theta_g is None else theta_g
     hit = False
     for v in running:
         s = slack(cfg, v, now)
         if s < 0:
             lost.add(v.rid)
-        elif s < cfg.theta_g and v.rid not in lost:
+        elif s < th and v.rid not in lost:
             hit = True
     return hit
+
+
+# ---- cost-formula thresholds (sealed rule COST_RULE_RULES_2026-12-17.html sec 2; cost_rule_sim.py:41-85).  Pure: they see
+# prompt lengths, progress, batch size and context only -- never an output length (no sampling_params; confound 15).
+def cost_step(cfg: PreemptConfig, running: Iterable[Tuple[int, int]]) -> float:
+    """Next decode step s = a0 + a1 b + a2 ctx; running = [(input_len, n_output_tokens), ...] (cost_rule_sim.py:43-45)."""
+    n, ctx = 0, 0
+    for L, g in running:
+        n += 1
+        ctx += L + g
+    return cfg.a0 + cfg.a1 * n + cfg.a2 * ctx
+
+
+def cost_block(cfg: PreemptConfig, chunked: Optional[Tuple[str, int, int]], ordered: Sequence[Tuple[str, int, int]],
+               parked_rid: Optional[str], can_pause: bool, chunk: int) -> Tuple[float, int, int]:
+    """B = prefill time that cannot be interrupted once started (cost_rule_sim.py:50-65).  Requests are (rid, input_len,
+    prefilled); sequence = [in-progress chunked request] + ordered (waiting + parked in the slack order).  -> (B, joins, jctx)."""
+    room, tot, joins, jctx = chunk, 0.0, 0, 0
+    seq = ([chunked] if chunked is not None else []) + list(ordered)
+    for rid, L, o in seq:
+        left = L - o
+        if left > room:
+            if can_pause or (rid == parked_rid and cfg.pb):
+                return tot + (cfg.F(o + room) - cfg.F(o)), joins, jctx
+            return tot + (cfg.F(o + left) - cfg.F(o)), joins, jctx
+        tot += cfg.F(o + left) - cfg.F(o)
+        room -= left
+        joins += 1
+        jctx += L
+        if room <= 0:
+            break
+    return tot, joins, jctx
+
+
+def cost_theta_g(cfg: PreemptConfig, B: float, s: float, joins: int, jctx: int) -> float:
+    """theta_g = m (B + s + a1 joins + a2 jctx) (cost_rule_sim.py:67-70)."""
+    return cfg.cost_margin * (B + s + cfg.a1 * joins + cfg.a2 * jctx)
+
+
+def cost_theta_p(cfg: PreemptConfig, input_len: int, prefilled: int, chunk: int, s: float, B_j: float,
+                 min_slack: Optional[float]) -> Tuple[float, float, float]:
+    """theta_p = m (B_i + W), B_i = cc(o_i, min(chunk, left_i)), W = s max(0, B_j + s - min_slack) / (tpot - s), W = 0 when
+    no running request has a non-negative slack outside `lost` (cost_rule_sim.py:78-85).  -> (theta_p, B_i, W)."""
+    left = min(chunk, input_len - prefilled)
+    if min_slack is None:
+        w = 0.0
+    else:
+        den = cfg.tpot - s
+        if den <= 0:
+            raise RuntimeError(f"PDMUX preempt cost: decode step {s} >= tpot {cfg.tpot} (boot check should have refused)")
+        w = s * max(0.0, B_j + s - min_slack) / den
+    B_i = cfg.F(prefilled + left) - cfg.F(prefilled)
+    return cfg.cost_margin * (B_i + w), B_i, w
 
 
 # ------------------------------------------------------------------ event sink
@@ -297,6 +423,17 @@ class PreemptController:
                   "resume_forced": 0, "refuse_k": 0, "refuse_infeasible": 0, "gated_iters": 0, "hold_iters": 0,
                   "max_parked": 0, "aborted_parked": 0, "iters": 0, "host_s": 0.0}
         self._perf = time.perf_counter     # host-time accounting of the hooks (scheduler CPU overhead), never the decision clock
+        self.sync: Optional[Callable[[], float]] = None   # ITER_SYNC: GPU synchronize, then a host clock read
+        self._cost_rec: Optional[Dict[str, Any]] = None
+        if cfg.cost_any:                   # new counters exist only when a new flag is on (R1: flag-off records unchanged)
+            for k in COST_COUNTERS:
+                self.c[k] = 0.0 if k.endswith("_s") else 0
+            self._lost_logged: set = set()
+            self._lost_pending: List[Dict[str, Any]] = []
+            self._prev_tg: Optional[float] = None
+            self._prev_gate: Optional[bool] = None
+            self._boot_extra: Dict[str, Any] = {}
+            self._t_sync: Optional[float] = None
 
     # ---- engine -> view
     def _arrival(self, req) -> float:
@@ -326,6 +463,25 @@ class PreemptController:
 
     def _prefilled(self, req) -> int:
         return len(req.prefix_indices)
+
+    # ---- side-effect-free view for the cost formulas (audit r1 B-3): no _first_seen entry, no cached deadline, so that
+    # COST_LOG cannot move an arrival / deadline that the constant arm's own decisions would set later.
+    def _slo_T(self, req) -> float:
+        cp = getattr(getattr(req, "sampling_params", None), "custom_params", None)
+        if isinstance(cp, dict) and cp.get(SLO_OVERRIDE_KEY) is not None:
+            return float(cp[SLO_OVERRIDE_KEY])
+        return self.cfg.ttft_slo(len(req.origin_input_ids))
+
+    def _peek_view(self, req, prefilled: int = 0) -> View:
+        ts = getattr(getattr(req, "time_stats", None), "scheduler_recv_time", 0.0) or 0.0
+        arr = ts if ts > 0 else self._first_seen.get(req.rid, self._now)
+        d = getattr(req, "_pdmux_pb_deadline", None)
+        if d is None:
+            d = arr + self._slo_T(req)
+        g = len(req.output_ids)
+        ft = getattr(getattr(req, "time_stats", None), "prefill_finished_time", 0.0) or 0.0
+        return View(rid=req.rid, arrival=arr, input_len=len(req.origin_input_ids), prefilled=prefilled, generated=g,
+                    deadline=d, first_token=(ft if (g > 0 and ft > 0) else None))
 
     # ---- validation (first use; every attribute exists by then)
     def validate(self, s) -> None:
@@ -360,10 +516,31 @@ class PreemptController:
             "--mamba-scheduler-strategy extra_buffer (parked ping-pong track state not handled)")
         chk(self.cfg.pb and getattr(s, "chunked_prefill_size", None) is None, "Pb needs chunked prefill")
         chk(bool(getattr(s, "_pdmux_test_retract", False)), "SGLANG_TEST_RETRACT")
+        if self.cfg.cost_any:
+            self._cost_validate(s, chk)
         if bad:
             raise RuntimeError("PDMUX preempt (" + self.cfg.mode + ") unsupported with: " + ", ".join(bad))
         self._validated = True
-        self._emit("boot", config=self.cfg.echo())
+        conf = self.cfg.echo()
+        if self.cfg.cost_any and "cost" in conf:
+            conf["cost"].update(self._boot_extra)
+        self._emit("boot", config=conf)
+
+    def _cost_validate(self, s, chk) -> None:
+        cfg = self.cfg
+        chk(cfg.iter_sync and self.sync is None, "ITER_SYNC without a GPU synchronize function")
+        if not (cfg.cost or cfg.cost_log):
+            return
+        ch = getattr(s, "chunked_prefill_size", None)
+        mrr, mtt = getattr(s, "max_running_requests", None), getattr(s, "max_total_num_tokens", None)
+        chk(ch is None or int(ch) <= 0, "COST/COST_LOG need chunked prefill (chunked_prefill_size)")
+        chk(mrr is None or mtt is None, "COST/COST_LOG need scheduler max_running_requests and max_total_num_tokens")
+        if ch is None or mrr is None or mtt is None or int(ch) <= 0:
+            return
+        s_max = cfg.a0 + cfg.a1 * int(mrr) + cfg.a2 * int(mtt)
+        chk(not s_max < cfg.tpot, f"COST/COST_LOG: largest decode step {s_max:.6f} s >= tpot {cfg.tpot:.6f} s (W undefined)")
+        self._boot_extra = {"chunk": int(ch), "tpot": cfg.tpot, "s_max": s_max, "max_running_requests": int(mrr),
+                            "max_total_num_tokens": int(mtt)}
 
     # ---- events
     def _emit(self, ev: str, **kw) -> None:
@@ -386,7 +563,7 @@ class PreemptController:
                    req_pool_idx=_intish(getattr(req, "req_pool_idx", None)),
                    mamba_pool_idx=_intish(getattr(req, "mamba_pool_idx", None)))
 
-    def _resumed(self, position: int, forced: bool) -> str:
+    def _resumed(self, position: int, forced: bool, chunk_tokens: Optional[int] = None) -> str:
         req = self.parked
         same = self._park_iter == self._iter
         kind = RESUME_PARKED if not same else (RESUME_TRIVIAL if position == 0 else RESUME_YIELD)
@@ -398,7 +575,7 @@ class PreemptController:
             self.dwell_s.append(dwell)
         self._emit("resume", rid=req.rid, kind=kind, forced=forced, position=position, dwell_s=dwell,
                    dwell_iters=self._iter - self._park_iter, park_reason=self._park_reason,
-                   prefilled=self._prefilled(req))
+                   prefilled=self._prefilled(req), **({"chunk_tokens": chunk_tokens} if self.cfg.cost_any else {}))
         self.parked = None
         return kind
 
@@ -409,7 +586,10 @@ class PreemptController:
     def before_admission(self, s) -> bool:
         t0 = self._perf()
         try:
-            return self._before_admission(s)
+            r = self._before_admission(s)
+            if self.cfg.cost_any:
+                self._cost_flush(s)
+            return r
         finally:
             self.c["host_s"] += self._perf() - t0
 
@@ -417,13 +597,22 @@ class PreemptController:
         self.validate(s)
         self._iter += 1
         self.c["iters"] += 1
+        if self.cfg.iter_sync:
+            self._t_sync = self.sync()                                # measurement only: GPU drained before the clock read
         self._now = self.clock()
         self._hold_new = False
         now = self._now
         running = [r for r in s.running_batch.reqs if not r.finished()]
         waiting = s.waiting_queue
+        if self.cfg.cost_any:
+            self._cost_begin(s, running, waiting)
         if self.cfg.gate and running:
-            gate = decode_urgent(self.cfg, [self.view(r) for r in running], now, self.lost)
+            views = [self.view(r) for r in running]
+            th = self._cost_gate(s, running, waiting, views, now) if (self.cfg.cost or self.cfg.cost_log) else None
+            n_lost = len(self.lost)
+            gate = decode_urgent(self.cfg, views, now, self.lost, theta_g=(th if self.cfg.cost else None))
+            if th is not None:
+                self._cost_after_gate(s, views, now, gate, th, n_lost)
             if gate != self._gate_was:
                 self._emit("gate", on=gate, n_running=len(running))
                 self._gate_was = gate
@@ -433,6 +622,8 @@ class PreemptController:
                         self._park(s, "decode")                       # Pd: decode-urgent pause at the boundary
                     elif self.cfg.pb:
                         self.c["refuse_k"] += 1
+                        if self._cost_rec is not None:
+                            self._cost_rec["decode_park_refused"] = True
                 if s.chunked_req is None:
                     if waiting or self.parked is not None:
                         self.c["gated_iters"] += 1
@@ -442,8 +633,14 @@ class PreemptController:
                 return False
         if self.cfg.pb and s.chunked_req is not None and waiting:
             ch = s.chunked_req
-            dec, s_i, s_j, j_rid = should_park(self.cfg, self.view(ch, self._prefilled(ch)),
-                                               [self.view(r) for r in waiting], now)
+            vch = self.view(ch, self._prefilled(ch))
+            vw = [self.view(r) for r in waiting]
+            tp = None
+            if (self.cfg.cost or self.cfg.cost_log) and self.cfg.max_parked >= 1:
+                tp = self._cost_pause(s, running, waiting, ch, now)
+            dec, s_i, s_j, j_rid = should_park(self.cfg, vch, vw, now, theta_p=(tp if self.cfg.cost else None))
+            if tp is not None:
+                self._cost_after_pause(vch, vw, now, tp, dec, s_i, s_j, j_rid)
             if dec:
                 if not self.can_park():
                     self.c["refuse_k"] += 1
@@ -457,6 +654,157 @@ class PreemptController:
             s.chunked_req = self.parked                               # nothing can go ahead of it: forced continuation
             self._resumed(0, forced=True)
         return False
+
+    # ---- cost formulas (PDMUX_PREEMPT_COST / _COST_LOG / _ITER_SYNC only; never reached with the flags off)
+    def _emit_light(self, ev: str, **kw) -> None:
+        """Compact record without the counter dict and wall clock (audit r1 B-4: record size)."""
+        if self.sink is None:
+            return
+        rec = {"ev": ev, "t": self._now, "iter": self._iter, "mode": self.cfg.mode}
+        rec.update(kw)
+        self.sink(rec)
+
+    def _cost_begin(self, s, running, waiting) -> None:
+        self._cost_rec = None
+        self._cost_views = None
+        self._cost_ord = None
+        ch, p = s.chunked_req, self.parked
+        self._cost_state = (bool(waiting) or p is not None or ch is not None)
+        if running and self._cost_state:
+            self.c["cost_eligible"] += 1          # iterations where a gate arm evaluates AND records (N3 symmetry, B-2)
+
+    def _cost_ordered(self, waiting, now) -> List[Tuple[str, int, int]]:
+        """waiting + parked as (rid, input_len, prefilled) in the slack order; side-effect-free views (B-3)."""
+        if self._cost_ord is not None:
+            return self._cost_ord
+        views, by = [], {}
+        for r in waiting:
+            v = self._peek_view(r)
+            views.append(v)
+            by[r.rid] = (r.rid, v.input_len, 0)
+        p = self.parked
+        if p is not None:
+            v = self._peek_view(p, self._prefilled(p))
+            views.append(v)
+            by[p.rid] = (p.rid, v.input_len, v.prefilled)
+        self._cost_ord = [by[i] for i in order(self.cfg, views, now)]
+        return self._cost_ord
+
+    def _cost_running(self, running) -> Tuple[float, int, int]:
+        n, ctx = 0, 0
+        for r in running:
+            n += 1
+            ctx += len(r.origin_input_ids) + len(r.output_ids)
+        return cost_step(self.cfg, [(len(r.origin_input_ids), len(r.output_ids)) for r in running]), n, ctx
+
+    def _cost_gate(self, s, running, waiting, views, now) -> float:
+        t0 = self._perf()
+        cfg = self.cfg
+        chunk = int(s.chunked_prefill_size)
+        sval, n, ctx = self._cost_running(running)
+        ch, p = s.chunked_req, self.parked
+        chq = None if ch is None else (ch.rid, len(ch.origin_input_ids), self._prefilled(ch))
+        can_pause = cfg.pb and (1 if p is not None else 0) < cfg.max_parked
+        B, joins, jctx = cost_block(cfg, chq, self._cost_ordered(waiting, now), (None if p is None else p.rid), can_pause, chunk)
+        tg = cost_theta_g(cfg, B, sval, joins, jctx)
+        self._cost_views = views
+        self._cost_rec = {"use": ("cost" if cfg.cost else "log"), "B": B, "s": sval, "join_s": cfg.a1 * joins + cfg.a2 * jctx,
+                          "joins": joins, "jctx": jctx, "can_pause": can_pause, "theta_g": tg, "n_running": n, "ctx": ctx,
+                          "chunk_rid": (None if ch is None else ch.rid), "chunk_left": (None if chq is None else chq[1] - chq[2]),
+                          "parked_rid": (None if p is None else p.rid), "decode_park_refused": False}
+        self.c["cost_host_s"] += self._perf() - t0
+        return tg
+
+    def _cost_after_gate(self, s, views, now, gate: bool, tg: float, n_lost: int) -> None:
+        cfg, rec = self.cfg, self._cost_rec
+        rec["gate"] = gate
+        if cfg.cost_log:                                              # counterfactual: no new `lost` entry (same now, same views)
+            gf = decode_urgent(cfg, views, now, self.lost, theta_g=tg)
+            rec["gate_f"] = gf
+            if gf != gate:
+                self.c["cost_gate_differs"] += 1
+        if len(self.lost) != n_lost:
+            used = tg if cfg.cost else cfg.theta_g
+            ch, p = s.chunked_req, self.parked
+            for v in views:
+                if v.rid in self.lost and v.rid not in self._lost_logged:
+                    self._lost_logged.add(v.rid)
+                    self._lost_pending.append({"rid": v.rid, "g": v.generated, "slack": slack(cfg, v, now), "theta_g": used,
+                                               "theta_g_f": tg, "gate": gate, "prev_theta_g": self._prev_tg,
+                                               "prev_gate": self._prev_gate, "parked_rid": (None if p is None else p.rid),
+                                               "chunk_rid": (None if ch is None else ch.rid)})
+        self._prev_tg, self._prev_gate = (tg if cfg.cost else cfg.theta_g), gate
+
+    def _min_slack(self, views, now) -> Optional[float]:
+        m = None
+        for v in views:
+            if v.rid in self.lost:
+                continue
+            x = slack(self.cfg, v, now)
+            if x >= 0 and (m is None or x < m):
+                m = x
+        return m
+
+    def _cost_pause(self, s, running, waiting, ch, now) -> float:
+        t0 = self._perf()
+        cfg = self.cfg
+        chunk = int(s.chunked_prefill_size)
+        rec = self._cost_rec
+        if rec is None:                                               # pause evaluated without a gate evaluation (nothing running)
+            sval, n, ctx = self._cost_running(running)
+            rec = self._cost_rec = {"use": ("cost" if cfg.cost else "log"), "s": sval, "n_running": n, "ctx": ctx,
+                                    "chunk_rid": ch.rid, "chunk_left": len(ch.origin_input_ids) - self._prefilled(ch),
+                                    "parked_rid": (None if self.parked is None else self.parked.rid)}
+        sval = rec["s"]
+        p = self.parked
+        can_j = cfg.pb and ((1 if p is not None else 0) + 1) < cfg.max_parked     # the chunked request takes one place
+        B_j, _, _ = cost_block(cfg, None, self._cost_ordered(waiting, now), (None if p is None else p.rid), can_j, chunk)
+        views = self._cost_views if self._cost_views is not None else [self._peek_view(r) for r in running]
+        ms = self._min_slack(views, now)
+        tp, B_i, W = cost_theta_p(cfg, len(ch.origin_input_ids), self._prefilled(ch), chunk, sval, B_j, ms)
+        rec["min_slack"] = ms
+        rec["pb"] = {"B_i": B_i, "B_j": B_j, "W": W, "theta_p": tp}
+        self.c["cost_pb_evals"] += 1
+        self.c["cost_host_s"] += self._perf() - t0
+        return tp
+
+    def _cost_after_pause(self, vch, vw, now, tp, dec, s_i, s_j, j_rid) -> None:
+        pb = self._cost_rec["pb"]
+        pb.update(s_i=s_i, s_j=s_j, urgent_rid=j_rid, dec=dec,
+                  p_hat_j=(None if j_rid is None else next(p_hat(self.cfg, v) for v in vw if v.rid == j_rid)))
+        if self.cfg.cost_log:
+            df = should_park(self.cfg, vch, vw, now, theta_p=tp)[0]
+            pb["dec_f"] = df
+            if df != dec:
+                self.c["cost_park_differs"] += 1
+
+    def _cost_flush(self, s) -> None:
+        t0 = self._perf()
+        if self.cfg.iter_sync:
+            ch, p = s.chunked_req, self.parked
+            self.c["iter_sync_events"] += 1
+            self._emit_light("iter_sync", t_sync=self._t_sync, chunk_rid=(None if ch is None else ch.rid),
+                             prefilled=(None if ch is None else self._prefilled(ch)), parked_rid=(None if p is None else p.rid),
+                             n_running=sum(1 for r in s.running_batch.reqs if not r.finished()), n_waiting=len(s.waiting_queue))
+        rec = self._cost_rec
+        if rec is not None:
+            if "theta_g" in rec:
+                self.c["cost_evals"] += 1
+            if self._cost_state:                                      # B-4: record only when something waits / is parked / chunked
+                if "min_slack" not in rec:
+                    rec["min_slack"] = self._min_slack(self._cost_views, self._now) if self._cost_views is not None else None
+                if self.cfg.iter_sync:
+                    rec["t_sync"] = self._t_sync
+                self.c["cost_events"] += 1
+                self._emit_light("cost", **rec)
+            else:
+                self.c["cost_quiet"] += 1
+        for lr in self._lost_pending:
+            self.c["lost_events"] += 1
+            self._emit_light("lost", **lr)
+        self._lost_pending.clear()
+        self._cost_rec = None
+        self.c["cost_host_s"] += self._perf() - t0
 
     # ---- hook 2: after calc_priority; returns the admission candidate list (waiting queue reordered + parked)
     def admission_candidates(self, s) -> list:
@@ -525,7 +873,7 @@ class PreemptController:
         req.init_next_round_input()
         position = len(adder.can_run_list)
         truncated = adder.add_chunked_req(req)
-        self._resumed(position, forced=forced)
+        self._resumed(position, forced=forced, chunk_tokens=(_intish(getattr(req, "extend_input_len", None)) if self.cfg.cost_any else None))
         if truncated is not None:
             adder.new_chunked_req = req
             return "truncated"
@@ -571,6 +919,19 @@ def _intish(x):
         return None
 
 
+def _cuda_sync_clock() -> Callable[[], float]:
+    """ITER_SYNC: torch.cuda.synchronize() then a host clock read.  Refuses to start without CUDA (no silent no-op)."""
+    import torch
+
+    if not torch.cuda.is_available():
+        raise RuntimeError("PDMUX_PREEMPT_ITER_SYNC=1 needs CUDA")
+
+    def f() -> float:
+        torch.cuda.synchronize()
+        return time.perf_counter()
+    return f
+
+
 def maybe_create_preempt_controller(scheduler: Any, env: Optional[Dict[str, str]] = None) -> Optional[PreemptController]:
     """None unless PDMUX_PREEMPT_PB=1 or PDMUX_PREEMPT_GATE=1 (runtime opt-in).  Bad values raise at boot."""
     cfg = PreemptConfig.from_env(env)
@@ -590,6 +951,8 @@ def maybe_create_preempt_controller(scheduler: Any, env: Optional[Dict[str, str]
             path = f"{path}.tp{tp_rank}"
         sink = JsonlSink(path)
     ctl = PreemptController(cfg, sink=sink)
+    if cfg.iter_sync:
+        ctl.sync = _cuda_sync_clock()
     try:
         from sglang.srt.managers.schedule_policy import CLIP_MAX_NEW_TOKENS as _clip
 

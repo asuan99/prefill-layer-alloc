@@ -1,17 +1,44 @@
 <!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8">
-<title>비용 식 출력 보호를 K=1 엔진에 넣는 작업 설계 (2026-12-18, 초안)</title>
+<title>비용 식 출력 보호를 K=1 엔진에 넣는 작업 설계 (2026-12-18, rev1)</title>
 <style>body{font-family:system-ui,sans-serif;max-width:920px;margin:2em auto;padding:0 16px;line-height:1.6}table{border-collapse:collapse;margin:.5em 0;font-size:.92em}td,th{border:1px solid #bbb;padding:.25em .6em;vertical-align:top}th{background:#eee}code{background:#f2f2f2;padding:0 3px}.w{background:#fff4e0;padding:.5em .8em;border-left:4px solid #e0a000}
 @media(prefers-color-scheme:dark){body{background:#161616;color:#e6e6e6}th{background:#2a2a2a}code{background:#2a2a2a}.w{background:#3a3210}}</style></head><body>
-<h1>비용 식 출력 보호를 K=1 엔진에 넣는 작업 설계 — rev0 초안</h1>
-<p>2026-12-18 · engine-porter · 설계 초안, 실행 0, 엔진 코드 수정 0, 시험 수정 0, 커밋 0 · 감사 전.
+<h1>비용 식 출력 보호를 K=1 엔진에 넣는 작업 설계 — rev1</h1>
+<p>rev1 2026-12-18 · engine-porter · 감사 r1(<code>AUDIT_costgate_design_r1_2026-12-18.md</code>, 1–3단계 GO-with-caveats) 필수 보완 B-1–B-5 반영 + §7의 1–3단계 구현(엔진 모듈·CPU 시험·scratch opt-in 트리). GPU 실행 0, 서빙 0. 바뀐 점은 §0, 그 밖의 절은 rev0 본문에 rev1 표시로만 고쳤다.
+rev0 2026-12-18(11fc4cad) · 설계 초안, 실행 0, 엔진 코드 수정 0, 시험 수정 0, 커밋 0.
 근거: 사용자 승인 2026-12-18 "진행"(다음 엔진 작업은 정지 자리 확장(K&gt;1)보다 비용 식 보호를 K=1 엔진에 넣고 서빙하는 쪽을 먼저).
 이 문서의 수치는 모두 기존 CPU 재생 계산(투자 관문, [유도])이거나 기존 서빙 Job A·B 원자료의 재집계다. 서빙 이득으로 인용하지 않는다.
 행 번호는 worktree <code>prefill-layer-alloc-preemptsim</code> 현재 파일 기준이다(<code>preempt_pb.py</code> sha256 7e864a26…, <code>preempt_pb_scheduler.patch</code> f963279e…).</p>
 
 <div class="w"><b>먼저 정할 것</b>: 식 arm(FN·FP1)은 한 번도 서빙되지 않았다(<code>RESULT_METRIC_RELATIONS_2026-12-18.html</code> §5).
-이 작업의 성공 기준은 주 지표에 달려 있다. 시뮬레이터에서 FP1 − FN은 "둘 다" 기준 +5.1 %p [4.1, 6.1](결함 수리 뒤)이지만, 같은 비교의 첫 토큰 차이는 튜닝 창에서 +2.9 %p다(엔진 의미 시뮬레이터, 기술값).
+이 작업의 성공 기준은 주 지표에 달려 있다. 시뮬레이터의 FP1 − FN(rev1: 감사 r1 §2 지적대로 창·시뮬레이터별로 나눈다):
+<br>· 평가 창(결함 수리 뒤, <code>cost_rule_sim</code> 의미, 창 짝지은 재표집 구간): "둘 다" +5.1 %p [4.1, 6.1].
+<br>· 튜닝 창(엔진 의미 <code>kpark_sim</code>, 점 추정, 이미 본 창, 기술값): "둘 다" K1 − FN kpark +5.6 %p, 첫 토큰 +2.9 %p.
+<br>두 줄은 창도 시뮬레이터도 다르므로 한 비교의 두 지표로 읽지 않는다. 어느 수치도 서빙 기대 부호·검출력 효과 크기로 쓰지 않는다(§10 C3).
 주 지표를 정하지 않으면 서빙 비교의 판정량이 없다(§9 결정 1). 엔진 코드 작업(§7의 1–3단계)은 주 지표와 무관하게 먼저 할 수 있다.</div>
+
+
+<h2>0. rev1 변경 (감사 r1 보완 반영, 1–3단계 구현)</h2>
+<table>
+<tr><th>보완</th><th>처리</th><th>시험</th></tr>
+<tr><td>B-1 COST·COST_LOG·ITER_SYNC만 켜고 PB·GATE 끔</td><td><code>from_env</code>가 조기 반환(<code>return None</code>) <b>전에</b> ValueError. <code>maybe_create_preempt_controller</code>도 같은 경로</td><td><code>tests/test_preempt_pb_cost.py</code> <code>boot_problems</code>(13개 거부 env + 5개 합법 arm)</td></tr>
+<tr><td>B-2 N3(gate 거짓)에서 COST_LOG의 뜻</td><td><b>선택: 카운터만.</b> COST_LOG는 그 arm이 <i>자기 θ로 실제 내리는</i> 판정의 식 값만 기록한다 — gate 판정(GATE=1)과 정지 판정(PB=1 AND MAX_PARKED ≥ 1). N3(PB=1, K=0)은 둘 다 없으므로 <code>cost</code> 이벤트 0, 대신 카운터 <code>cost_eligible</code>(실행 중 요청이 있고 대기·정지·덩어리 중 하나가 있는 반복 = gate arm이 같은 상태에서 기록할 반복 수)만 센다. 이유: (1) N3의 반사실 θ_g는 소비처가 없다(N3 판정에 θ가 없다) (2) 반사실 θ_p의 W는 lost 집합을 읽는데 N3는 gate를 평가하지 않아 lost가 비어 있다 — 계산해도 같은 상태의 FN 값이 아니다 (3) 그 계산만큼 N3 host 시간이 늘어 대칭이 오히려 흐려진다(host 차이는 arm별 <code>host_s</code>·<code>cost_host_s</code>로 공시, C2)</td><td><code>symmetry_problems</code>: 같은 상태 300개에서 N6+LOG ↔ FN, P+LOG ↔ FP1의 식 필드(B, s, join_s, joins, jctx, can_pause, theta_g, n_running, ctx, chunk_*, parked_rid, min_slack, pb.{B_i,B_j,W,theta_p})가 같고 기록 반복도 같음, LOG의 <code>gate_f</code>·<code>dec_f</code> = 식 arm의 판정; N3는 이벤트 0이고 <code>cost_eligible</code> = FN의 이벤트 수</td></tr>
+<tr><td>B-3 <code>view()</code>→<code>_arrival()</code>의 <code>_first_seen.setdefault</code></td><td>식 경로는 부작용 없는 <code>_peek_view</code>만 쓴다(<code>_first_seen</code>에 쓰지 않고 deadline을 캐시하지 않음). 실행 중 요청의 view는 기존 gate 경로가 이미 만든 것을 재사용</td><td><code>costlog_identity_problems</code>: <code>scheduler_recv_time</code> = 0 fixture(<code>_ZeroTS</code>)에서도 COST_LOG 궤적 불변; 변이 <code>first_seen_side_effect</code>(식 경로를 <code>view()</code>로)는 이 시험에서만 126건 갈림</td></tr>
+<tr><td>B-4 기록 양</td><td><code>cost</code> 이벤트 = "gate 또는 정지 판정을 식으로 평가 AND (대기·정지·덩어리 있음)" 반복만; 그 밖의 평가는 <code>cost_quiet</code> 카운터. 이벤트는 카운터 dict·wall 없는 압축 레코드(<code>_emit_light</code>). 측정(로컬 CPU, 가짜 상태): <code>cost</code> 평균 359 B(최대 573), <code>lost</code> 251 B, 기존 이벤트 평균 864 B; <code>JsonlSink</code> 쓰기 6.5 µs/레코드. hook 1 host 시간(실행 58, 덩어리 있음, 중앙): 끔 61 µs; FN·N6+LOG 84 / 105 / 171 / 419 µs(대기 0 / 10 / 50 / 200) — 대기열 전체를 순서 짓는 비용이 대기 수에 비례한다. 상한 추정: boot당 반복 30만이 전부 기록되면 108 MB·쓰기 약 2 s/boot, 실제는 조건부라 그보다 작다(서빙 미측정, [유도]). 관문 Job 첫 표에 arm별 <code>host_s</code>·<code>cost_host_s</code>·로그 크기를 낸다</td><td><code>test_iter_sync_and_lost</code>·<code>test_quiet_counter</code>(압축 레코드, 조건 밖 = 카운터만)</td></tr>
+<tr><td>B-5 접착부 변이 3개</td><td>먼저 확인: 가짜 세계의 갱신 시점(덩어리 stash를 입장 전에, 끝난 prefill을 그 반복 끝에 running에 합류)은 v0.5.10 <code>scheduler.py</code> <code>get_next_batch_to_run</code>(:2202-2260: <code>stash_chunked_request</code>→<code>cache_unfinished_req</code>가 <code>prefix_indices</code>를 갱신, <code>last_batch.filter_batch</code>/<code>merge_batch</code>, 둘 다 <code>get_new_batch_prefill</code> 앞)을 <b>손으로 옮긴 것</b>이고 소스에서 실행되지 않는다. 시뮬레이터 쪽은 자기 카운터(<code>prefilled</code>, running 목록)를 따로 가지므로 (c-2)는 모듈의 상태 읽기를 독립적으로 시험한다. <b>한계</b>: 가짜 세계와 모듈이 같은 시점 오해를 공유하면 통과한다 — GPU 관문의 독립 복원(G-2: cost 이벤트 n_running·ctx·chunk_left를 클라이언트 스트림·server.log prefill 줄로)만 볼 수 있다</td><td>변이 <code>prefix_before_update</code>(갱신 전 진행량 = len(prefix) − 직전 덩어리), <code>running_includes_chunked</code>, <code>joined_ctx_missing</code>(직전 반복에 합류한 요청 제외) — 셋 다 (c-2)에서 741–804 trace 갈림</td></tr>
+</table>
+<p><b>설계에서 달라진 구현 선택</b>(모두 더 좁히는 쪽):</p>
+<ul>
+<li><code>COST=1</code> + <code>PB=1</code> + <code>GATE=0</code> 거부, <code>COST=1</code> + <code>PB=1</code> + <code>MAX_PARKED≠1</code> 거부. 시뮬레이터에 쌍둥이 arm이 없다(FN = GATE+COST, FP1 = PB+GATE+COST, K=1). 그래서 (c-2)는 FN을 K=0·1, FP1을 K=1에서만 돈다(rev0 "FN·FP1 두 모드로 K=0·1" 정정).</li>
+<li>순수 함수는 넷: <code>cost_step</code>·<code>cost_block</code>·<code>cost_theta_p</code>에 <code>cost_theta_g</code>를 더했다(θ_g 식 한 줄, 변이·단위 시험 대상을 한 곳에).</li>
+<li><code>decode_urgent</code>·<code>should_park</code>는 선택 인자 <code>theta_g</code>·<code>theta_p</code>(기본 None = config 상수)만 받고, 본문은 문턱 비교 한 곳만 그 값으로 바꿨다. 기존 호출은 인자를 넘기지 않아 동작 동일.</li>
+<li>COST_LOG의 반사실 gate는 같은 views·같은 now로 <code>decode_urgent</code>를 한 번 더 부른다. 첫 호출이 음수 여유 요청을 이미 lost에 넣었으므로 둘째 호출은 lost를 바꾸지 않는다(궤적 불변 시험으로 확인).</li>
+<li><code>ITER_SYNC</code>: hook 1 시작에서 <code>torch.cuda.synchronize()</code> 뒤 <code>perf_counter</code>를 읽고, 매 hook-1 호출마다 압축 <code>iter_sync</code> 레코드(t_sync, chunk_rid, prefilled, parked_rid, n_running, n_waiting)를 낸다 — 같은 덩어리 요청의 연속 두 레코드 차로 그 덩어리의 GPU 시간과 토큰 수를 얻는다. CUDA가 없으면 시작 거부. <code>cost</code> 이벤트에도 t_sync를 붙인다.</li>
+<li><code>resume.chunk_tokens</code>: 입장 루프 안 재개(<code>add_chunked_req</code> 뒤)만 값이 있고, hook 1의 강제 재개(D2 앞쪽 경로)는 덩어리가 나중에 정해지므로 None.</li>
+<li>첫 사용 검증: COST/COST_LOG면 <code>chunked_prefill_size</code>, <code>max_running_requests</code>, <code>max_total_num_tokens</code>(v0.5.10 <code>scheduler.py:668-719</code>에서 확인한 이름)가 있어야 하고 a0 + a1·max_running_requests + a2·max_total_num_tokens &lt; TPOT이어야 한다. 값은 boot 기록 <code>config.cost</code>에 남는다(chunk, tpot, s_max).</li>
+<li>θ 비교 정밀도: θ_g는 궤적 일치 시험에서 비트까지 같다. θ_p는 상대 1e-12로 비교한다 — 시뮬레이터는 첫 토큰 시각에 c0를 더해 두고 여유에서 다시 빼므로(<code>ps_views.py:40</code>, <code>ps_policy.py:52</code>) W 안의 최소 decode 여유가 마지막 자리에서 다르다(관측 1e-16 상대). 산술 쌍 시험(c-1)은 시뮬레이터의 여유를 넣어 θ_p까지 비트 일치.</li>
+</ul>
+<p>1단계 순서 공시: "현 코드 기준 시험 먼저·커밋"은 커밋 권한이 없어 분리 커밋하지 못했다. 대신 수정 전 모듈(7e864a26)에서 기존 시험(pin+pb 66개, kpark 18개)을 먼저 돌려 통과를 기록했고, 새 변이 문자열 존재 시험은 수정 전 모듈 사본에서도 통과함을 확인했다. CHUNK 교체 기판 시험은 상수 arm만 쓰므로 모듈 수정과 무관한 경로다.</p>
 
 <h2>1. 범위</h2>
 <ul>
@@ -76,7 +103,7 @@
 <h3>3-1. env (opt-in)</h3>
 <table>
 <tr><th>env</th><th>값</th><th>뜻</th></tr>
-<tr><td><code>PDMUX_PREEMPT_COST</code></td><td>미설정/0, 1</td><td>1 = θ_g(그리고 PB=1이면 θ_p)를 식으로 계산해 판정에 쓴다. <code>PB</code>나 <code>GATE</code> 중 하나가 켜져 있어야 한다</td></tr>
+<tr><td><code>PDMUX_PREEMPT_COST</code></td><td>미설정/0, 1</td><td>1 = θ_g(그리고 PB=1이면 θ_p)를 식으로 계산해 판정에 쓴다. <code>PB</code>나 <code>GATE</code> 중 하나가 켜져 있어야 한다. rev1: <code>GATE=1</code> 필수, PB와 함께면 <code>MAX_PARKED=1</code> 필수(§0)</td></tr>
 <tr><td><code>PDMUX_PREEMPT_COST_LOG</code></td><td>미설정/0, 1</td><td>식 값을 계산해 기록만 하고 판정은 상수 θ로 한다(상수 arm의 기록을 식 arm과 대칭으로 만들기 위함, 결정 5). <code>COST=1</code>과 동시에 켜면 boot 거부</td></tr>
 <tr><td><code>PDMUX_PREEMPT_ITER_SYNC</code></td><td>미설정/0, 1</td><td>측정 전용: 입장 전 hook에서 GPU 동기화 뒤 시각을 기록한다. 관문 Job의 덩어리 시간 측정 칸에서만 쓰고 비교 arm에는 쓰지 않는다(시간을 바꾼다)</td></tr>
 </table>
@@ -98,7 +125,7 @@
 <tr><td>새 <code>lost</code>(요청이 처음 lost에 들어갈 때)</td><td>rid, g(그때까지 출력 수), slack, 직전 theta_g, 직전 gate, parked_rid, chunk_rid</td><td>누적 실패가 첫 토큰 직후 토큰에서 나는지(FN 895, FP1 249건, <code>RESULT_METRIC_RELATIONS</code> §8) 엔진 쪽에서 확인</td></tr>
 <tr><td><code>resume</code>에 키 추가</td><td>chunk_tokens(그 반복의 재개 덩어리 토큰 수)</td><td>재개 덩어리 시간(서빙 1.13배 칸) 측정</td></tr>
 </table>
-<p>양: 측정 창 600 s에 반복은 약 수만 번이고 한 줄 수백 바이트라 칸당 수 MB다(추정, 미측정). 기록은 기존 줄 단위 쓰기(:262-271)를 그대로 쓴다. 엔진 host 시간은 기존 <code>host_s</code> 카운터로 arm마다 보고한다(이전 서빙 0.65–0.83 s/창, <code>VERDICT_serve_result_r1</code> §2).</p>
+<p>rev1: 이벤트 조건·레코드 크기·host 시간은 §0 B-4(감사 r1: 반복은 boot당 28–33만으로 rev0의 "수만"은 틀림). rev0 문장: 양: 측정 창 600 s에 반복은 약 수만 번이고 한 줄 수백 바이트라 칸당 수 MB다(추정, 미측정). 기록은 기존 줄 단위 쓰기(:262-271)를 그대로 쓴다. 엔진 host 시간은 기존 <code>host_s</code> 카운터로 arm마다 보고한다(이전 서빙 0.65–0.83 s/창, <code>VERDICT_serve_result_r1</code> §2).</p>
 
 <h2>4. 시험</h2>
 <table>
@@ -108,6 +135,34 @@
 <tr><td>(c)</td><td>교차 시험(새 <code>results/preempt_sim/test_costgate_parity.py</code>, 기존 시험 파일 수정 0). (c-1) 산술 쌍: 무작위 상태 수천 개에서 엔진 순수 함수와 <code>cost_rule_sim._Cost</code>(가짜 eng 객체로 구동)의 B·joins·jctx·θ_g·θ_p가 같음. (c-2) 궤적: <code>test_kpark_sim.py</code>의 가짜 세계·trace 생성기·<code>WorldSub</code>를 import해 FN(CostGate)·FP1(CostPause) 두 모드로 K=0·1 결정 일치(300 seed + S5 유발 100개). 엔진 쪽 θ_g 열과 시뮬레이터 <code>th_log</code>, θ_p도 비교</td><td>첫 갈림 0. 정지 50건 이상(공허 방지). 시뮬레이터 식은 시뮬레이터 자체 구현 그대로(R6: <code>kpark_sim.py</code>는 엔진을 import하지 않음, AST 시험 유지)</td></tr>
 <tr><td>(d)</td><td>변이 시험: 여유 배수 무시(1.0), 정지 불가인데 한 덩어리, 정지 요청 예외 제거, 합류 항 제거, skip이 자리를 차지하지 않음, ctx = 입력만, W에서 lost 미제외, θ_p의 B_i = 남은 전체, 평가 순서를 긴급 정지 먼저로, 꺼진 상태에서 새 카운터 키 노출</td><td>각 변이가 (a)–(c) 중 하나 이상에서 실패. 하나라도 통과하면 시험 보강 전 다음 단계 금지</td></tr>
 </table>
+<h3>4-1. rev1 실행 결과 (CPU, 2026-12-18, 로컬)</h3>
+<table>
+<tr><th>묶음</th><th>시험 수</th><th>시간</th><th>결과</th></tr>
+<tr><td>(a) <code>tests/test_preempt_pb_pin.py</code> + <code>tests/test_preempt_pb.py</code>(수정 0)</td><td>66</td><td>6.3 s</td><td>OK — 수정 전 모듈에서도 66 OK(기준)</td></tr>
+<tr><td>(a) <code>results/preempt_sim/test_kpark_sim.py</code>(수정 0, K0·K1 일치 포함)</td><td>18(skip 4 = K2·K4·S5 쌍둥이 TODO, 설계대로)</td><td>120 s</td><td>OK — 수정 전과 같음</td></tr>
+<tr><td>(a)(b) <code>tests/test_preempt_pb_cost.py</code></td><td>12</td><td>15 s</td><td>OK. COST_LOG 궤적 불변: 5 arm × θ 2조 × 60 seed × recv_time {정상, 0}, cost 이벤트 126,563·정지 9,043(공허 아님); 대칭 541 레코드·pb 51</td></tr>
+<tr><td>(c)(d) <code>results/preempt_sim/test_costgate_parity.py</code></td><td>19(변이 14 포함)</td><td>420 s</td><td>OK. (c-2) 2,400 trace(FN K0·K1, FNinf K0·K1, FP1, FP1inf × 400) 첫 갈림 0, 정지 1,917, θ_g 1,494,210개 비트 일치, θ_p 11,575개 상대 1e-12 일치; (c-0) CHUNK 교체 상태 상수 arm K0·K1 일치; (c-1) 3,000 상태 비트 일치; FN ≠ N6(θ_g 0.1) trace &gt; 5</td></tr>
+<tr><td>3단계 opt-in 트리(scratch 사본 <code>PDMUX_PREEMPT_ENGINE=1</code> sync, 설치 트리 기준)</td><td>66 + 12 + 4 + 18</td><td>—</td><td>OK(pb의 skip 2 = C0·빌드 시험, 설치 트리가 이미 패치라 설계대로). 설치 모듈 sha256 = <code>src</code>와 같음 d5ea4553…, ENGINE_DIGEST 8a1443fc… 불변, 라벨 <code>preempt_pb_sha256=d5ea4553…</code>. 공유 트리 <code>~/Experiments/KISTI/sglang_engine_dev</code> 미변경</td></tr>
+</table>
+<p>변이 표(각 칸 = 문제 보고 수; 0인 칸은 "—"; (c-2)는 변이용 부분집합 trace 804개, (b) 무작위 상태 200개):</p>
+<table>
+<tr><th>변이</th><th>뜻</th><th>(a)</th><th>(b)</th><th>(c)</th></tr>
+<tr><td><code>margin_ignored</code></td><td>여유 배수 1.0</td><td>—</td><td>b 208</td><td>c1 800 · c2 804</td></tr>
+<tr><td><code>one_chunk_without_pause</code></td><td>정지 불가인데 한 덩어리</td><td>—</td><td>b 294</td><td>c1 466 · c2 603</td></tr>
+<tr><td><code>parked_exception_removed</code></td><td>정지 요청 예외 제거</td><td>—</td><td>b 24</td><td>c1 165 · c2 80</td></tr>
+<tr><td><code>join_terms_removed</code></td><td>합류 항 제거</td><td>—</td><td>b 14</td><td>c1 98 · c2 771</td></tr>
+<tr><td><code>skip_takes_no_place</code></td><td>skip이 자리 차지 안 함</td><td>—</td><td>b 42</td><td>c2 50</td></tr>
+<tr><td><code>ctx_input_only</code></td><td>ctx = 입력만</td><td>—</td><td>b 387</td><td>c1 728 · c2 804</td></tr>
+<tr><td><code>W_keeps_lost</code></td><td>W에서 lost 미제외</td><td>—</td><td>b 1(rev1 손 사례 추가 뒤)</td><td>c2 3</td></tr>
+<tr><td><code>B_i_whole_remainder</code></td><td>θ_p의 B_i = 남은 전체</td><td>—</td><td>b 51</td><td>c1 497 · c2 198</td></tr>
+<tr><td><code>urgent_park_first</code></td><td>긴급 정지를 먼저 평가</td><td>pin 56</td><td>b 44 · 대칭 49</td><td>c2 77</td></tr>
+<tr><td><code>new_counters_when_off</code></td><td>꺼진 상태 새 카운터 노출</td><td>flag-off 124 · COST_LOG 궤적 600</td><td>—</td><td>—</td></tr>
+<tr><td><code>prefix_before_update</code></td><td>[접착] 갱신 전 진행량</td><td>—</td><td>b 278</td><td>c2 762</td></tr>
+<tr><td><code>running_includes_chunked</code></td><td>[접착] running에 덩어리 요청 포함</td><td>—</td><td>b 499</td><td>c2 741</td></tr>
+<tr><td><code>joined_ctx_missing</code></td><td>[접착] 합류 요청 ctx 누락</td><td>—</td><td>b 4</td><td>c2 804</td></tr>
+<tr><td><code>first_seen_side_effect</code></td><td>[B-3] 식 경로가 view()로 _first_seen 기록</td><td>COST_LOG 궤적(recv_time 0) 126</td><td>—</td><td>—</td></tr>
+</table>
+<p>읽는 법: (b)·(c-1)은 같은 규칙 문서의 두 구현이라 전사 오류만 잡는다(C1). 접착부 변이 셋은 (c-2)가 모듈의 상태 읽기를 가짜 세계의 갱신 시점에 대해 독립적으로 본다는 근거이고, <code>W_keeps_lost</code>는 (c-2)에서 3 trace로만 갈려 약했기에 rev1에서 손 사례(과거 lost였던 요청의 여유가 다시 양수)를 (b)에 더했다.</p>
 <p>(c-2)의 주의점: 봉인 식은 덩어리 크기로 상수 <code>E.CHUNK</code>를 읽고(<code>cost_rule_sim.py:52, :82</code>) 가짜 세계 덩어리는 32다. 시험은 실행 동안 <code>ps_engine.CHUNK</code>를 가짜 세계 값으로 바꿔 둔다(파일 수정 아님). 이 교체가 기판 경로를 바꾸지 않는다는 것(기존 K=0·1 일치가 교체 상태에서도 유지)을 같은 파일에서 먼저 시험한다. 가짜 세계의 처리 시간(토큰당 1 ms 등, <code>test_kpark_sim.py:247-283</code>)은 정책 계수와 다르지만 두 쪽이 같은 config 계수로 판정하므로 일치 시험은 성립한다. 일치 시험은 식이 서빙 처리 시간을 맞게 예측하는지를 보이지 않는다(그것은 §5).</p>
 <p>규칙 경계: 위 시험은 모두 CPU이고 GPU 정확성 관문이 아니다. 전체 <code>unittest discover</code>는 이전에 25분 안에 끝나지 않아 판정이 없었다(<code>CONTAM_CHECK</code>) — 관련 시험 묶음을 명시해 돌린다.</p>
 
@@ -182,6 +237,7 @@
 </table>
 <p>3단계 전까지는 GPU가 필요 없다. 5단계 관문 통과 전 성능 측정 금지(R14, correctness gate 5).</p>
 
+<p>rev1 진행: 1단계 = 기준 시험 통과 기록(분리 커밋 못 함, §0 공시) · 2단계 = 완료(4절 (a)–(d) 통과, 패치 sha256 f963279e 불변, <code>env/dev_tree_edits.md</code> 43번) · 3단계 = 완료(scratch 사본) · 4단계 이후 = 미착수. 커밋은 메인 세션.</p>
 <h2>8. 건드리지 않는 것</h2>
 <p>스케줄러 패치, sync·digest·설치 스크립트(R10), 봉인 시뮬레이터(<code>ps_*.py</code>, <code>posthoc_engine_retune.py</code>, <code>cost_rule_sim.py</code>, <code>cost_rule_budgetfix.py</code>), <code>kpark_sim.py</code>·<code>test_kpark_sim.py</code>(교차 시험은 새 파일), 봉인 분석기(sv_analyze·pg_analyze·pgu_analyze·sv_spec, R8), 기존 config·원자료·감사 문서, 고정 시험 파일과 fixture, 공유 로컬 엔진 트리(R11), 다른 트랙 파일.</p>
 
@@ -205,5 +261,15 @@
 <li>"식이 상수 튜닝을 대신한다"는 시뮬레이터 안의 문장이다. 서빙에서는 측정된 적이 없다.</li>
 <li>검출력 표는 정규 근사 [유도]이며 PREREG 전 커밋된 스크립트로 다시 계산한다.</li>
 <li>4절 시험 통과는 CPU 결정 일치이며 GPU 정확성 관문 통과가 아니다. "작동한다"는 5단계 관문 뒤에만 쓴다.</li>
+<li>rev1 미확인 갱신: 속성 이름 <code>max_running_requests</code>·<code>max_total_num_tokens</code>는 v0.5.10 소스(<code>scheduler.py:668-719</code>)에서 확인했다(실행 확인은 GPU 관문). 기록량·host 시간은 로컬 CPU 가짜 상태에서만 재었다(§0 B-4) — 서빙 A100 host에서는 미측정. 가짜 세계의 상태 갱신 시점이 실제 엔진과 같다는 것은 소스 읽기 근거뿐이다(§0 B-5).</li>
 </ul>
+<h3>10-1. 인용 금지 (감사 r1 caveat C1–C5, 문자 그대로 승계)</h3>
+<ol>
+<li>C1 "4절 시험 통과는 엔진 식이 시뮬레이터 식을 옮겨 적은 것과 같다는 뜻이다(같은 규칙 문서의 두 구현). 식이 실제 스케줄러 상태를 맞게 읽는다거나 서빙 처리 시간을 맞게 예측한다는 뜻이 아니다."</li>
+<li>C2 "COST_LOG가 판정 궤적을 바꾸지 않는다는 것은 논리 시계의 CPU 가짜 세계에서만 시험됐다. 서빙에서는 기록의 host 시간만큼 궤적이 달라지며, arm별 host_s로만 공시한다."</li>
+<li>C3 "시뮬레이터의 FP1 − FN 이득(봉인 Q1 +5.1 [4.1, 6.1], kpark 튜닝 창 +5.6)은 재개 덩어리 시간을 식 그대로 둔 값이다. 재개 덩어리만 ×1.13(서빙 32행 중앙값)이면 같은 튜닝 창에서 −1.8 [−3.2, −0.3] %p로 부호가 뒤집힌다(감사 scratch, [유도]). 시뮬레이터 값을 서빙 비교의 기대 부호나 검출력의 효과 크기로 인용하지 않는다."</li>
+<li>C4 "봉인 순서와 엔진 순서가 같은 처치라는 근거는 튜닝 창 일치(FP1 70.00 대 70.07, FN 64.44 대 64.47)뿐이며, 서빙 창에서 확인되기 전에는 Q1 라벨을 엔진 처치의 라벨로 승계하지 않는다."</li>
+<li>C5 "FP1 − FN은 정지 가능 여부·θ_g의 B 분기·θ_p 식 셋을 함께 바꾼다. 서빙 차이를 θ_p 식이나 '식이 상수 튜닝을 대신한다'로 귀속하지 않는다(시뮬레이터 FP1 − FP1 noPb +0.35 [−0.19, 1.06]; FN − N6의 비교 상수 0.1 s는 튜닝된 상수가 아니다 — confound 2)."</li>
+</ol>
+<p>rev1의 (c-2) 궤적 일치가 C1의 범위를 넓히지 않는다: 그것은 모듈이 <i>가짜 세계가 모델한</i> 스케줄러 상태를 맞게 읽는다는 것이고, 실제 엔진 상태와의 일치는 GPU 관문 G-2의 일이다.</p>
 </body></html>
