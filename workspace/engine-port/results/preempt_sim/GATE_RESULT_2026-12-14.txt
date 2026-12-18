@@ -28,5 +28,3 @@ TPOT 3x / 5x = 41.4 / 69.0 ms (median idle decode step 13.8 ms). Measured cumula
 even at TPOT 40x (552 ms): decode is starved while chunked prefills of admissible waiting requests run (engine rule S:2281-2283, S:2365-2368).
 => The primary metric "TTFT ∧ cumulative deadline" is degenerate (< 10 % under FCFS) at 0.9 and 1.2 lambda_sat for any TPOT up to 20x; the planned
    primary cell (1 instance, k=5, 0.9 lambda_sat) is excluded by the degenerate-cell rule (B-6) under this metric.
-
-[2026-12-18 단일 구간 규칙 재판정 주석] FCFS 보정 관문 PASS는 구간 방법이 등록되지 않은 점 규칙 라벨이며 단일 규칙 재판정을 거치지 않았다(문턱과의 거리는 크다) (A-4). 최소 여유: (i) 0.097, (ii) 0.113, (iii) 0.098, (iv) 0.128, (v) 0.052 (f0.9_s2). 근거 preempt_sim/out_2026-12-18/RELABEL_single_rule.json.
