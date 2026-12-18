@@ -1,0 +1,78 @@
+SEAL REVERIFY -- PG / PGU / SV harness seals before the parking-slot expansion (K > 1) engine work
+2026-12-18, engine-porter, CPU only, prerequisite 2 of CONTAM_CHECK_kpark_2026-12-18.md (user approved 2026-12-18).
+Nothing in this file is a performance claim.  It records what was run and what it returned.  Anything not run is marked "미확인".
+
+== 0. Trees
+worktree HEAD at run time = 8d943c3c (one commit after tag preemptsim-pre-kpark-head b0a74faa; that commit adds only
+  results/preempt_sim/RELABEL_RULE_single_interval_2026-12-18.html, which no seal covers; `git diff --stat b0a74faa HEAD` = that 1 file).
+  Working tree clean for every sealed file (git status: only untracked files that no seal lists).
+Tag trees: extracted with   git archive <tag> workspace/engine-port | tar -x -C <scratch>/seal/<tag>
+  preemptsim-pre-kpark-head = b0a74faa   preemptsim-job-pg = 02c0b51d   preemptsim-job-pgu = 9008f632
+  preemptsim-job-sv-a = ee88f677          preemptsim-job-sv-b = 7b62f980
+Seal file bytes (sha256, first 12): PG_HARNESS_SHA256 9b11a3f9d276 · PGU_HARNESS_SHA256 217bf166432a · SV_HARNESS_SHA256 9a49d5c8ebec
+  -- the same bytes in every tree where the file exists.
+
+== 1. sha256sum -c   (command, from <tree>/workspace/engine-port:  sha256sum -c results/preempt_engine/<SEAL>)
+tree                          seal                 rc   OK / listed   FAILED file
+pre-kpark-head (b0a74faa)     PG_HARNESS_SHA256    1    14 / 15       results/preempt_engine/pg_analyze.py
+pre-kpark-head (b0a74faa)     PGU_HARNESS_SHA256   0    17 / 17       -
+pre-kpark-head (b0a74faa)     SV_HARNESS_SHA256    0    28 / 28       -
+job-pg (02c0b51d)             PG_HARNESS_SHA256    0    15 / 15       -
+job-pg (02c0b51d)             PGU / SV             (file absent in this tree)
+job-pgu (9008f632)            PG_HARNESS_SHA256    1    14 / 15       results/preempt_engine/pg_analyze.py
+job-pgu (9008f632)            PGU_HARNESS_SHA256   0    17 / 17       -
+job-pgu (9008f632)            SV_HARNESS_SHA256    (file absent in this tree)
+job-sv-a (ee88f677)           PG_HARNESS_SHA256    1    14 / 15       results/preempt_engine/pg_analyze.py
+job-sv-a (ee88f677)           PGU_HARNESS_SHA256   0    17 / 17       -
+job-sv-a (ee88f677)           SV_HARNESS_SHA256    0    28 / 28       -
+job-sv-b (7b62f980)           PG_HARNESS_SHA256    1    14 / 15       results/preempt_engine/pg_analyze.py
+job-sv-b (7b62f980)           PGU_HARNESS_SHA256   0    17 / 17       -
+job-sv-b (7b62f980)           SV_HARNESS_SHA256    0    28 / 28       -
+HEAD worktree (8d943c3c)      PG_HARNESS_SHA256    1    14 / 15       results/preempt_engine/pg_analyze.py
+HEAD worktree (8d943c3c)      PGU_HARNESS_SHA256   0    17 / 17       -
+HEAD worktree (8d943c3c)      SV_HARNESS_SHA256    0    28 / 28       -
+=> every seal passes at its own Job commit (PG at 02c0b51d, PGU at 9008f632, SV at ee88f677 and 7b62f980).  The only failure anywhere
+   is PG_HARNESS_SHA256 / pg_analyze.py in every tree from 795adfe1 on.
+
+PG failure cause (pg_analyze.py, the one differing file):
+  sha256 of pg_analyze.py by commit:  02c0b51d f690afcc...  =  795adfe1^ f690afcc...  =  PG seal line f690afcc...
+                                       795adfe1 b86253b5...  =  9008f632 = HEAD b86253b5...  =  PGU seal line b86253b5...
+  `git log -- results/preempt_engine/pg_analyze.py` = 795adfe1 (2026-12-14 18:49:12 +0900), 02c0b51d (17:25:11 +0900); nothing after.
+  PG Job timing (vessl/pdmux-preempt-engine-02c0b51-20261214082523/meta/timing.txt): start_utc 2026-12-14T08:34:25Z, end_utc
+    2026-12-14T09:41:12Z (= 18:41:12 +0900), i.e. 795adfe1 was committed 8 min after the Job ended; 795adfe1 is also the commit that adds the
+    fetched Job outputs (pg_runs/pdmux-preempt-engine-02c0b51-.../RUN_DONE.json, raw.tar.gz, ...).
+  In-Job check: pg_runs/.../harness_check.txt is 0 bytes; pg_job.sh:39-40 writes it from `sha256sum --quiet -c PG_HARNESS_SHA256` and
+    aborts (exit 13) on mismatch, so the Job ran the sealed bytes (02c0b51d).  Same 0-byte file for the PGU and both SV Jobs.
+  What changed (git diff 02c0b51d 795adfe1 -- results/preempt_engine/pg_analyze.py, 93 lines): iter_durations reads the gap BEFORE Prefill
+    line k instead of AFTER it, total_prefill_s redefined from it, docstring; PG_ADDENDUM_posthoc_2026-12-14.txt items A1 (json.dumps
+    sort_keys crash), A2, A3 (log-semantics correction of the cost definitions) document these post-run analyzer corrections.
+  PGU (9008f632) re-sealed pg_analyze.py at b86253b5; the PG seal was not re-made (git log of PG_HARNESS_SHA256 = 02c0b51d only).
+  => unrelated to the K > 1 work: it predates it (no engine file differs: src/multiplex/preempt_pb.py and src/patches/preempt_pb_scheduler.patch
+     are OK in every check above).
+
+== 2. ps_digest.py check   (command, from the HEAD worktree workspace/engine-port:  python results/preempt_sim/ps_digest.py check)
+  rc 0, no DIFF line.  Digest file results/preempt_sim/HARNESS_DIGEST_PREEMPT_SIM.txt sha256 ba3d5cb2..., "digest" 853ae5bf...; last commit
+  touching it 24e6e982.
+  Tag trees: 미확인 -- the check needs git-ignored raw inputs (Job 3 idle.json) and the trace, which `git archive` does not carry.  The only
+  difference tag b0a74faa -> HEAD under results/preempt_sim is the added RELABEL_RULE html (not a ps_*.py; outside the digest), so the HEAD
+  result applies to b0a74faa's covered files.  For the older Job tags it was not run.
+
+== 3. sv_analyze compare re-run   (command, from the HEAD worktree root, relative paths as the 2026-12-17 run used):
+  python workspace/engine-port/results/preempt_engine/sv_analyze.py compare
+      --job-a workspace/engine-port/results/preempt_engine/sv_runs/pdmux-preempt-serve-ee88f67-20261216000711/raw
+      --job-b workspace/engine-port/results/preempt_engine/sv_runs/pdmux-preempt-serve-7b62f98-20261216061536/raw
+      --out <scratch>/seal/sv_compare_rerun_HEAD.json
+  rc 0, verdict UNRESOLVED (stdout last line {"verdict": "UNRESOLVED", "reason": null}).
+  Output vs SV_COMPARE_2026-12-17.json: byte-identical (sha256 ecf48016... both); recursive field diff 0 fields.  (The 2026-12-18 contamination
+  check ran it with absolute paths and differed only in the 4 path fields attempts/A[0]/path, attempts/B[0]/path, jobs/A/raw, jobs/B/raw.)
+  sv_analyze.py at HEAD = the sealed bytes (SV_HARNESS_SHA256 OK above), so this re-run is the sealed analyzer.  Re-running it from the
+  extracted tag trees: not done (same bytes).
+  Raw inputs: each run directory's raw.tar.gz passes `sha256sum -c raw.tar.gz.sha256` (rc 0; SV A, SV B, PGU, PG), and the extracted raw/ the
+  analyzers read is identical to the tarball (tar -xzf to scratch, diff -rq: 0 differences; files 96 / 96 / 71 / 914).
+  Engine label of the 4 Jobs (vessl/*/meta/runtime_source_manifest.sha256.preempt_engine): preempt_engine=1, patch_sha256 f963279e...,
+  preempt_pb_sha256 7e864a26... in all four = the current src bytes.
+
+== 4. Not done here (미확인)
+  pg_analyze.py / pgu_analyze.py re-run on the PG / PGU raw and comparison with ANALYSIS.json / ANALYSIS_UNFORCED.json: not run.
+  ps_digest.py check in the Job tag trees: not run (see 2).
+  Full `unittest discover` of the repository: not run (single files only; see the pin-test report).
