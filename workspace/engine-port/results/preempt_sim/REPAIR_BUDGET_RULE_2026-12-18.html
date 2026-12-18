@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>시뮬레이터 입력 예산 결함 수리 — 비용 식 결과 재계산 규칙 (2026-12-18, 실행 전)</title>
+<style>body{font-family:system-ui,sans-serif;max-width:900px;margin:2em auto;padding:0 16px;line-height:1.6}table{border-collapse:collapse;margin:.5em 0;font-size:.92em}td,th{border:1px solid #bbb;padding:.25em .6em;vertical-align:top}th{background:#eee}code{background:#f2f2f2;padding:0 3px}.w{background:#fff4e0;padding:.5em .8em;border-left:4px solid #e0a000}
+@media(prefers-color-scheme:dark){body{background:#161616;color:#e6e6e6}th{background:#2a2a2a}code{background:#2a2a2a}.w{background:#3a3210}}</style></head><body>
+<h1>시뮬레이터 입력 예산 결함 수리 — 비용 식 결과 재계산 규칙</h1>
+<p>2026-12-18 · 사용자 승인("진행") · 실행 전 등록 · CPU 재생 · 투자 관문(서빙 이득 인용 금지).</p>
+
+<h2>1. 결함</h2>
+<p><code>ps_engine.py:192</code>와 <code>posthoc_engine_retune.py:214</code>의 <code>if batch and extend &gt;= rem_input and extend &lt;= rem_chunk: break</code>는
+입력 예산(16384에서 시작)이 덩어리 예산(8192)보다 늘 커서 참이 될 수 없다(죽은 코드). SGLang <code>PrefillAdder</code>(schedule_policy.py:767, :790)는
+배치가 비어 있지 않고 입력 토큰 ≥ 남은 입력 예산이면 입장을 멈춘다. 발견 기록: <code>KPARK_SIM_REPORT_2026-12-18.md</code>(새 시뮬레이터와 엔진 가짜 세계의 결정 일치 시험에서 발견).
+튜닝 창에서 이미 본 영향(공시): FN "둘 다" +5.75 %p, FP1 +3.39 %p, FP1 − FN +7.96 → +5.60 %p. 평가 창 값은 아직 보지 않았다.</p>
+
+<h2>2. 수리</h2>
+<ul>
+<li>새 스크립트 <code>cost_rule_budgetfix.py</code>가 두 파일의 그 한 줄을 실행 시점에 <code>if batch and extend &gt;= rem_input: break</code>로 바꾼 뒤(각 1회 등장 확인) <code>cost_rule_sim</code>의 등록 파이프라인을 그대로 부른다. 봉인 파일은 수정하지 않는다.</li>
+<li>바꾸는 것은 이 한 줄뿐이다. 새 시뮬레이터(<code>kpark_sim</code>)의 다른 엔진 정렬 차이((b) 입장 전 강제 재개 등)는 넣지 않는다 — 결함 수리이지 모형 교체가 아니다.</li>
+</ul>
+
+<h2>3. 다시 하는 것 (등록 규칙 그대로)</h2>
+<ol>
+<li><b>튜닝 창</b>: 상수 격자 CN@θ·CP@θ(θ = 0.1, 0.5, 1, 1.5, 2, 4, 8 s)를 다시 돌려 등록 선택 규칙("둘 다" 최고, 동률이면 작은 값)으로 비교 상수(PICK)를 다시 고른다. 바뀌면 새 값으로 평가하고 공시한다.
+ 여유 배수 1.1은 사용자 결정(2026-12-17)으로 고정된 값이라 다시 고르지 않는다(튜닝 창 배수 곡선은 기술값으로 함께 낸다).</li>
+<li><b>평가 창</b>(짝수 16개, 0.4394 req/s): 등록 arm 전부를 한 번 돌리고 등록 <code>labels()</code>(Q1: 오차 없음과 j3n0.05가 같을 때만 그 라벨, Q2: 하한 &gt; −3)로 라벨을 낸다.
+ 표시(FN·N3 대비)는 등록 점 규칙 값과 단일 구간 규칙(<code>RELABEL_RULE_single_interval_2026-12-18.html</code>, 창 재표집 10,000회, seed 20261214, 백분위 95 %) 값을 같이 낸다.</li>
+<li>출력 <code>out_2026-12-18/COST_RULE_budgetfix_tune.json</code>, <code>out_2026-12-18/COST_RULE_budgetfix_eval.json</code>. 각 1회. 결과 파일이 있으면 실행을 거부한다.</li>
+</ol>
+
+<h2>4. 가능한 결과 → 처리</h2>
+<table>
+<tr><th>Q1(FP1 − FN)</th><th>처리</th></tr>
+<tr><td>GAIN</td><td>정지 기능 투자 근거 유지. 값이 바뀐 수치는 결함 수리로 갱신(옛 값 철회).</td></tr>
+<tr><td>UNRESOLVED / NO_GAIN</td><td>Q1 GAIN 철회(결함 수리). 다음 엔진 작업은 비용 식 보호(FN형)를 먼저 서빙하는 방향(2026-12-18 사용자 승인)과 같고, 정지 자리 확장(K&gt;1)은 그 서빙 결과 뒤로.</td></tr>
+</table>
+<p>Q2·표시도 같은 방식: 라벨이 바뀌면 결함 수리로 갱신, 옛 라벨 철회. 이력 표 원인 열 = "결함 수리".</p>
+
+<h2>5. 범위 밖</h2>
+<p>1대 재생 관문(RESULT_PREEMPT_SIM)과 FCFS 보정(GATE_RESULT)도 같은 코드를 쓰지만 이미 엔진 구현·서빙으로 넘어간 단계라 이번에 다시 계산하지 않는다. 그 결과 문서에 "이 결함의 영향 미계산"을 표시한다.
+기준값 계산(RESULT_GATE_THETA)·2대 계산·자리 부족·축출·요청 구성 변화도 같은 시뮬레이터 계열이며 영향 미계산으로 표시만 한다.</p>
+</body></html>
