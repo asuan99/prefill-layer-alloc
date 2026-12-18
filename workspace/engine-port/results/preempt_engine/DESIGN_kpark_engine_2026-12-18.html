@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>정지 자리 확장(K&gt;1) 엔진 작업 설계 (2026-12-18, 초안)</title>
+<style>body{font-family:system-ui,sans-serif;max-width:920px;margin:2em auto;padding:0 16px;line-height:1.6}table{border-collapse:collapse;margin:.5em 0;font-size:.92em}td,th{border:1px solid #bbb;padding:.25em .6em;vertical-align:top}th{background:#eee}code{background:#f2f2f2;padding:0 3px}.w{background:#fff4e0;padding:.5em .8em;border-left:4px solid #e0a000}
+@media(prefers-color-scheme:dark){body{background:#161616;color:#e6e6e6}th{background:#2a2a2a}code{background:#2a2a2a}.w{background:#3a3210}}</style></head><body>
+<h1>정지 자리 확장(K&gt;1) 엔진 작업 설계 — 초안</h1>
+<p>2026-12-18 · 설계 초안, 실행 0, 엔진 코드 수정 0 · 감사 전. 입력: 이전 결과 라벨 점검 <code>results/preempt_sim/RELABEL_CHECK_2026-12-18.md</code>,
+오염 경로 검증 <code>results/preempt_engine/CONTAM_CHECK_kpark_2026-12-18.md</code>. 숫자는 모두 기존 CPU 계산(투자 관문)이고 서빙 이득으로 인용하지 않는다.</p>
+
+<div class="w"><b>먼저 정할 것</b>: 정지 자리 확장의 가치는 판정 지표에 따라 크게 다르다.
+첫 토큰 지표로는 K 1→2가 +1.6 %p, 그 위는 +0.2 %p다(사후 값). "둘 다" 지표로는 K 1→4가 +7.9 %p [6.5, 9.2]다(오차 없는 조건만, 가장 긴 요청 −5.9 %p, 구간 없음).
+엔진·지표·arm이 달라 두 값을 한 곡선으로 잇지 않는다. <b>주 지표를 정하지 않으면 이 작업의 성공 기준이 없다</b>(§8 결정 1).</div>
+
+<h2>1. 이전 결과 점검 요지</h2>
+<ul>
+<li>12개 결과의 등록 라벨은 새 판정 규칙(구간 규칙 하나로만 라벨)에서도 <b>하나도 바뀌지 않는다</b>. 철회 0건.</li>
+<li>단일 규칙에서 달라지는 곳(전부 규칙 변경, 예보값):
+ <ul>
+ <li>비용 식 결과의 "FN 대비 첫 토큰 p99 1.31배" 표시: 켜짐 → <b>UNRESOLVED</b>(1.305 [1.018, 1.459], 문턱 1.25). 사용자께 "켜짐"으로 보고했던 항목이다.</li>
+ <li>1대 재생 기술값 조건 6개, 자리 부족 판정 칸 3개 → UNRESOLVED. 2대·대화 재사용 NO_ROOM 3건 → NO_GAIN.</li>
+ <li>서빙 비교의 "손해 조건 0개" → "손해 칸 2개 미결"(최종 UNRESOLVED는 불변).</li>
+ </ul></li>
+<li>구간 방법이 등록되지 않은 칸(점 문턱만)이 6개 결과에 있다. FCFS 보정 관문이 대표적이다(문턱과의 거리는 크다).</li>
+<li>이 재계산은 "수리 규칙을 먼저 쓰고 재계산" 순서를 지키지 못했다. 채택하려면 수리 규칙을 등록하고 한 번 재계산해 결과마다 "사후 규칙 변경 1회째"로 공시한다(§8 결정 3).</li>
+</ul>
+
+<h2>2. 오염 경로 검증 요지</h2>
+<table>
+<tr><th>경로</th><th>지금 상태</th><th>막는 요구사항</th></tr>
+<tr><td>엔진 수정 → 기존 CPU 결과 재실행 값 변화</td><td>없음. 시뮬레이터는 엔진 모듈을 import하지 않는다.</td><td>R6 유지</td></tr>
+<tr><td>엔진 수정 → 기존 봉인·원자료</td><td>4 Job 봉인 모두 Job 커밋에서 다시 검증됨. HEAD에서는 FAIL(정상 표지). PG는 이미 HEAD FAIL(K 작업과 무관, 실행 뒤 분석기 수정).</td><td>선행 1·2(고정 태그, 재검증 기록)</td></tr>
+<tr><td><b>엔진 digest가 <code>preempt_pb.py</code>를 못 봄</b></td><td>모듈만 바꾼 새 원자료를 분석기가 옛 엔진(8a1443fc) 원자료로 받아들인다.</td><td>R4</td></tr>
+<tr><td><b>시험이 K=1·K=0 동작을 고정하지 못함</b></td><td>그럴듯한 일반화 실수 9개 중 6개가 시험 33개를 전부 통과. 그중 "K=0인데 정지"는 N3 arm의 정체성을 바꾼다.</td><td>R1, R2, 선행 3</td></tr>
+<tr><td>스케줄러 패치가 정지 요청 하나(<code>.parked</code>)를 가정</td><td>목록으로 바꾸고 패치를 두면 idle 판정이 영원히 거짓, 정지 요청이 일반 입장 경로로 이중 할당.</td><td>R3</td></tr>
+<tr><td><b>동기 근거 FP4가 사실상 K=1 모양</b></td><td>시뮬레이터가 KV 예약·정지 경로를 첫 정지 요청에만 적용하고 좌석을 빼지 않는다. 정확한 엔진은 FP4보다 KV를 더 예약한다.</td><td>R7(같은 의미의 새 시뮬레이터로 기대값 재계산)</td></tr>
+<tr><td>텔레메트리 이름·의미 변경</td><td>봉인 분석기가 <code>why=max_parked</code>, <code>kind</code>, <code>forced</code>, <code>c.max_parked</code>를 읽는다.</td><td>R5, R8</td></tr>
+<tr><td>다른 트랙</td><td>기본 빌드에는 섞이지 않음. 위험은 sync 스크립트 수정(layerspan 봉인)과 공유 로컬 트리 opt-in sync.</td><td>R10, R11</td></tr>
+<tr><td>같은 Job 안 다른 arm의 용량</td><td>K는 런타임 env라 boot pool 불변 → F0/N3/N6 용량은 K와 무관. P arm은 K개가 좌석·Mamba 칸·KV 예약을 쥔다(K=4·긴 프롬프트면 전체 KV의 약 30 %까지, 손계산 상한).</td><td>R12, R13</td></tr>
+</table>
+
+<h2>3. 요구사항 (검증에서 승계)</h2>
+<ol>
+<li><b>R1</b> K=1 동작이 현 코드와 batch 구성·카운터·이벤트 레코드(시각 제외)까지 같다. 현 코드로 만든 동작 고정 시험이 필요하고, 위 변이 6종이 모두 이 시험에서 실패해야 한다.</li>
+<li><b>R2</b> K=0은 정지 0건, 거부 이벤트·궤적이 현 코드와 같다. 미설정 기본값 1 유지.</li>
+<li><b>R3</b> 패치의 <code>.parked</code> 두 곳(루프 identity 비교, idle 판정)을 명시적으로 고친다. 정지 요청은 엔진의 이어가기 경로(<code>add_chunked_req</code>)로만 재개한다.</li>
+<li><b>R4</b> 새 원자료의 유효성 조건에 모듈 해시(사이드카 <code>preempt_pb_sha256</code>)와, 패치가 바뀌면 새 엔진 digest를 넣는다. 옛 원자료와 섞지 않는다.</li>
+<li><b>R5</b> 기존 이벤트 키와 값의 의미를 동결하고 추가만 한다. <code>c.max_parked</code> = 동시 최대 정지 수(K=1 값 같음, 시뮬레이터 정의와 같음). 이벤트 스키마 시험.</li>
+<li><b>R6</b> 시뮬레이터에 엔진 import 금지. <code>posthoc_engine_retune.py</code>·<code>ps_*.py</code> 수정 금지. 새 모델은 <code>ps_</code>가 아닌 새 파일.</li>
+<li><b>R7</b> 엔진의 K 의미(§4)를 먼저 고정하고 같은 의미의 시뮬레이터로 기대값을 다시 낸다. FP4 +7.9를 기대값으로 쓰지 않는다.</li>
+<li><b>R8</b> 봉인 분석기(<code>sv_analyze</code>·<code>pg_analyze</code>·<code>pgu_analyze</code>·<code>sv_spec</code>) 수정 금지. 새 캠페인은 새 디렉터리·하네스·봉인.</li>
+<li><b>R9</b> 감사 문서의 행번호 인용은 고정 태그 기준임을 공시하고 감사 문서는 고치지 않는다.</li>
+<li><b>R10</b> <code>sync_engine_tree.sh</code>·<code>engine_digest.py</code>·<code>install_runtime.sh</code> 수정 금지. 변경은 모듈과 패치 안에서 끝낸다.</li>
+<li><b>R11</b> opt-in 트리 시험은 scratch 사본에서만. 공유 로컬 트리 <code>~/Experiments/KISTI/sglang_engine_dev</code>를 opt-in으로 sync하지 않는다.</li>
+<li><b>R12</b> 같은 Job의 arm은 같은 엔진 바이트·boot 인자·fresh boot, env만 다름. boot 기록 동일성 검사.</li>
+<li><b>R13</b> K&gt;1 arm은 용량을 먼저 잰다. 예약 KV token·s, 정지 Mamba 칸·s, 동시 정지 수 분포, 좌석·KV 거부 횟수를 보고한다.</li>
+<li><b>R14</b> GPU 정확성 관문(K=1 동치 + K&gt;1 안전) 전 성능 측정 금지.</li>
+</ol>
+
+<h2>4. K의 의미 (엔진과 새 시뮬레이터 공통, 이 절이 감사 대상)</h2>
+<table>
+<tr><th>#</th><th>항목</th><th>정의</th><th>K=1에서 현 코드와 같은 이유</th></tr>
+<tr><td>S1</td><td>정지 목록</td><td>정지된 요청들을 정지한 순서로 보관, 최대 K개. 한 반복에 새 정지는 최대 1건(진행 중인 덩어리 요청은 하나뿐).</td><td>목록 길이 ≤ 1</td></tr>
+<tr><td>S2</td><td>정지 조건</td><td>기존 정지 규칙(대기 요청 정지·출력 보호 정지)에 "목록 길이 &lt; K" 조건.</td><td>"목록이 비었음"과 같다</td></tr>
+<tr><td>S3</td><td>좌석(D1)</td><td>할당 가능 좌석 − 입장 목록 밖 정지 요청 수 ≥ 2일 때만 정지.</td><td>K=1이면 정지 요청이 없을 때만 이 검사에 도달해 차감 0</td></tr>
+<tr><td>S4</td><td>KV 예약(D4)</td><td>정지 요청마다 남은 필요량(남은 입력 + min(남은 출력, 4096))을 따로 기록하고 합을 남은 KV에서 뺀다. 재개되는 요청은 자기 몫만 푼다.</td><td>합 = 한 요청 몫</td></tr>
+<tr><td>S5</td><td>KV 여유 거부(새, D6)</td><td><b>이미 정지 요청이 있을 때만</b>: 새 정지 뒤 예약 합이 그 시점 가용 KV를 넘으면 정지를 거부하고 <code>refuse why=infeasible_kv</code>를 남긴다. 정지된 요청이 모두 끝까지 갈 KV를 보장하려는 것이다.</td><td>K=1에서는 이 조건에 도달하지 않음</td></tr>
+<tr><td>S6</td><td>재개 순서</td><td>정지 요청 각각이 대기열과 함께 여유(slack) 순으로 입장 후보에 들어간다(지금과 같음). 한 반복에 덩어리로 이어지는 요청은 엔진상 하나뿐이라, 이미 하나가 이어지기로 정해지면 나머지 정지 요청은 그 반복에서 건너뛴다.</td><td>후보가 하나</td></tr>
+<tr><td>S7</td><td>강제 재개(D2/D5)</td><td>아무것도 입장하지 못한 반복에서, 여유가 가장 작은 정지 요청 하나를 강제로 이어간다(동률이면 먼저 정지한 것).</td><td>대상이 하나</td></tr>
+<tr><td>S8</td><td>중단</td><td>중단 요청을 목록 전체에 같은 매칭 규칙으로 적용.</td><td>같음</td></tr>
+<tr><td>S9</td><td>기록</td><td>기존 이벤트 키·값 동결. park·resume·refuse 이벤트에 <code>n_parked</code>(이벤트 직후 정지 수) 추가. 재개 덩어리 시간 측정용으로 resume 이벤트에 그 반복의 덩어리 토큰 수 추가.</td><td>추가 필드만</td></tr>
+</table>
+<p>S5와 S7의 동률 규칙은 이 설계가 새로 고른 것이다. 다른 선택(예: 먼저 정지한 요청 우선 재개)도 가능하므로 감사의 반전 시험 대상에 넣는다.</p>
+
+<h2>5. 기대값 다시 내기 (CPU, 엔진 수정 전)</h2>
+<ul>
+<li>새 파일 <code>results/preempt_sim/kpark_sim.py</code>: 기존 시뮬레이터 엔진을 상속만 하고 §4 의미를 구현한다. 기존 파일 수정 0(R6).</li>
+<li>등가 시험: K=1에서 비용 식 FP1 값(둘 다 70.09, 창별 건수)과 정확히 같아야 한다.</li>
+<li>arm: K ∈ {1, 2, 4}, 오차 없음 + 현실 오차 조건(j3n0.05), 정책은 봉인된 비용 식 규칙 그대로(재튜닝 없음).</li>
+<li>판정 규칙은 실행 전에 하나로 등록한다: 판정량, 창 단위 재표집(횟수·seed·분위수·95 %), 문턱, 3분 판정, 결합 규칙, 가능한 결과 → 라벨 표, 실행 전 구간 폭 예보.</li>
+<li class="w">약점: 대화 trace 0.6 λsat의 평가 창 32개는 이미 모두 썼다. 새 창이 없으므로 이 계산의 값은 기술값이고, GPU 작업 착수의 근거는 사용자 결정이다.</li>
+</ul>
+
+<h2>6. 엔진 작업 순서</h2>
+<ol>
+<li><b>고정 태그</b>: HEAD와 4 Job 커밋(02c0b51, 9008f63, ee88f67, 7b62f98). 로컬 태그만, push 안 함.</li>
+<li><b>봉인 재검증 기록</b>: 커밋별 <code>sha256sum -c</code> OK와 서빙 분석 재실행 일치를 파일로. PG의 HEAD FAIL은 기존 원인이라고 함께 적는다.</li>
+<li><b>현 코드 기준 시험 먼저</b>(현 코드에서 통과, 변이 6종에서 실패): K=1 동작 고정, K=0, 이벤트 스키마·카운터 의미, 변이 시험.</li>
+<li><b>§4 의미 감사 + 새 시뮬레이터 기대값</b>(§5).</li>
+<li><b>엔진 수정</b>: <code>preempt_pb.py</code>와 스케줄러 패치만. 3번 시험이 고치지 않은 채 통과해야 한다. K &gt; 1 거부를 "K ≤ 4" 정도의 상한으로 바꾼다. 패치가 바뀌면 새 엔진 digest를 <code>dev_tree_edits.md</code>에 새 항목으로 기록한다.</li>
+<li><b>새 캠페인 하네스</b>: 새 디렉터리, 분석기는 모듈 해시·digest·boot 기록 동일성을 유효성 조건으로. 하네스 감사 후 봉인.</li>
+<li><b>GPU 정확성 관문</b>(제출은 별도 승인): K=1 동치 + K=2·4 안전(정지·재개 정확성, 출력 일치, KV·좌석 회계, idle 판정, 중단).
+ 같은 Job에서 <b>재개 덩어리 시간</b>과 <b>32k 이상 prefill 시간</b>을 기록한다(서빙 덩어리 시간 측정에서 남은 두 칸). 용량 측정(R13)도 같은 Job에 넣는다.</li>
+<li>성능 비교는 그 뒤, 주 지표가 정해진 사전등록으로.</li>
+</ol>
+
+<h2>7. 건드리지 않는 것</h2>
+<p>봉인 시뮬레이터(<code>ps_*.py</code>, <code>posthoc_engine_retune.py</code>, <code>cost_rule_sim.py</code> 등), 봉인 분석기, 기존 원자료, 감사 문서, sync·digest·설치 스크립트, 공유 로컬 엔진 트리, 다른 트랙 파일.</p>
+
+<h2>8. 사용자 결정</h2>
+<ol>
+<li><b>주 지표</b>: 첫 토큰 기한 / 둘 다(첫 토큰 + 누적 출력 기한) / goodput(게이트 4). 권고 = <b>둘 다</b>. 정지 자리 확장의 이득 원천이 출력 보호용 정지이고, 첫 토큰 지표로는 확장 가치가 +0.2–1.6 %p로 작다. 단 "둘 다"는 한 번 둔감해서 주 지표에서 내렸던 지표다.</li>
+<li><b>고정 태그 생성</b>(로컬 git 태그 5개) 승인.</li>
+<li><b>이전 결과의 단일 규칙 수리 채택</b>: 수리 규칙을 등록하고 1회 재계산해 공시할지, 아니면 기존 라벨을 두고 "구간 방법 미등록" 표시만 붙일지. 권고 = 등록·재계산(FN 대비 p99 표시가 UNRESOLVED로 공시됨).</li>
+<li><b>착수 범위</b>: §6의 1–4(CPU만)까지 먼저. 엔진 수정(5)은 4번 결과를 보고 다시 결정.</li>
+</ol>
+
+<h2>9. 인용 금지</h2>
+<ul>
+<li>이 문서의 모든 수치는 기존 CPU 재생 계산(투자 관문)이다. 서빙 이득으로 인용하지 않는다.</li>
+<li>FP4 +7.9 %p는 K=1 모양 시뮬레이터의 값이라 정지 자리 확장 엔진의 기대값이 아니다.</li>
+<li>§1의 단일 규칙 라벨은 예보이며 채택 전에는 어떤 문서의 라벨도 바꾸지 않는다.</li>
+</ul>
+</body></html>
