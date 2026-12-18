@@ -2,7 +2,7 @@
 <html lang="ko"><head><meta charset="utf-8"><title>서빙 부하에서 prefill 시간과 식의 차이 (기존 자료, 2026-12-17, rev2)</title>
 <style>body{font-family:system-ui,sans-serif;max-width:900px;margin:2em auto;padding:0 16px;line-height:1.6}table{border-collapse:collapse;margin:.5em 0;font-size:.92em}td,th{border:1px solid #bbb;padding:.25em .6em}th{background:#eee}code{background:#f2f2f2;padding:0 3px}.w{background:#fff4e0;padding:.5em .8em;border-left:4px solid #e0a000}
 @media(prefers-color-scheme:dark){body{background:#161616;color:#e6e6e6}th{background:#2a2a2a}code{background:#2a2a2a}.w{background:#3a3210}}</style></head><body>
-<h1>서빙 부하에서 prefill 시간과 식의 차이 (rev2)</h1>
+<h1>서빙 부하에서 prefill 시간과 식의 차이 (rev2)</h1><div style="background:#ffeef0;border-left:4px solid #c03040;padding:.5em .8em;margin:.8em 0"><b>철회(2026-12-18, GPU 관문 규칙 감사 r1 0절)</b> — P arm 이어지는 덩어리 32행의 "r_c0 중앙 1.13 = 재개 덩어리가 13 % 느리다"는 해석을 철회한다. 32행 전부가 재개된 요청의 <b>마지막 덩어리</b>이고(resume 이벤트와 32/32 일치, 시작 위치 중앙 10,852 토큰), 이 문서의 분모 F(L)은 시작 위치를 0으로 둔 값이다(정의 결함). 시작 위치를 반영한 분모 F(o+L) − F(o)로는 중앙 1.047 [1.041, 1.064](c0 뺌) / 1.072 [1.056, 1.093](c0 안 뺌, 시뮬레이터 단위), 평균 1.100 / 1.122, 1.10 초과 4/32 / 9/32(요청 재표집 10,000회, seed 20261218, 감사 scratch, 기술값). "gap/F(L) = 1.13"이라는 값 자체는 유효하다. 꼬리는 이상치 3개(1.50, 1.51, 1.82)가 지배한다. 기록: <code>preempt_engine/AUDIT_costgate_gate_prereg_r1_2026-12-18.md</code>.</div>
 <div class="w">
 <p>CPU 재분석 · 인용 불가 · 기존 원자료만 사용(1대 서빙 Job A·B, 16부팅, 64셀), GPU Job 없음. 이 결과는 결정 (3)(체계 오차 약 12 % 문턱, 인용 금지 C4)에 쓰는 입력이다.</p>
 <p><b>판정 이력 공시.</b> 규칙은 <code>serve_chunk_time.py</code> 독스트링에 있다.</p>
@@ -76,7 +76,7 @@
 <ul>
 <li><b>새 요청의 prefill(2k–약 16k, 시작 위치 0)에서 중앙값 체계 오차는 1 % 이내다.</b> 정책 식(c0 포함) 기준으로 식이 0.8 % 길게 보고, 등록 정의(c0 없음) 기준으로는 1.0 % 짧게 본다. 어느 쪽이든 C4의 약 12 % 문턱과는 거리가 멀다. 중앙값 수준에서는 측정 계수를 서빙 부하에서도 그대로 쓸 수 있다. 꼬리는 판정할 수 없다.</li>
 <li><b>남은 꼬리는 요청마다 반복된다.</b> 같은 요청이 네 arm에서 비슷하게 느리다(예: 길이 6,027 요청은 r_c0 1.12–1.14, c0 없이 1.13–1.15). 독립 흔들림이 아니므로, 시뮬레이터의 5 %·10 % 독립 로그정규 조건과 바로 대응시킬 수 없다.</li>
-<li><b>정작 정책에 중요한 두 곳은 측정되지 않았다.</b> 32k 이상 prefill과, 정지 뒤 재개·이어지는 덩어리다. 재개 덩어리는 이 자료에서 13 % 느린 쪽으로 치우쳐 보인다(원인 미상).</li>
+<li><b>정작 정책에 중요한 두 곳은 측정되지 않았다.</b> 32k 이상 prefill과, 정지 뒤 재개·이어지는 덩어리다. 재개 덩어리는 이 자료에서 13 % 느린 쪽으로 치우쳐 보인다는 서술은 시작 위치 아티팩트였다(위 철회 상자, 보정 중앙 1.05–1.07). [원문: "13 % 느린 쪽으로 치우쳐 보인다(원인 미상)."]</li>
 </ul>
 
 <h2>5. 한계 (승계 인용 금지 문장, 감사 r2)</h2>
