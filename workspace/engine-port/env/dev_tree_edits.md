@@ -827,3 +827,15 @@ by `results/stock_baseline/HARNESS_DIGEST.txt`); the variable reaches sync throu
   recv_time 0, B-2 symmetry, output-length AST), `results/preempt_sim/test_costgate_parity.py` (CHUNK-swap substrate check,
   arithmetic pairs vs cost_rule_sim._Cost, fake-world trajectory + theta parity vs kpark_sim with CostGate / CostPause, 14
   mutations).  Design: `results/preempt_engine/DESIGN_costgate_engine_2026-12-18.html` rev1.  GPU correctness gate: NOT RUN.
+
+## Iteration-composition record for the gate Job, ITER_SYNC only (2026-12-19, GPU 0, user approval 2026-12-19 "권고대로 진행", gate PREREG audit r1 M-3)
+
+44. **MODIFIED tracked source** `src/multiplex/preempt_pb.py` sha256 `d5ea455370f2f34e3c3b35f52c08326a0634bd086e01ea5e964a26b8f1a962ba`
+    -> `e94cb136462991426c5676827d1e42295a2d19dbd085504ae70238b62d97da5a`.  Patch `f963279e...` and all scripts unchanged; ENGINE_DIGEST
+    unchanged (module is in no manifest entry; only the sidecar label moves).
+- With `PDMUX_PREEMPT_ITER_SYNC=1` only: hook 6 (`after_loop`) emits `iter_comp` = {forward_ct, comp [[rid, extend tokens, offset =
+  prefix length]...] from `adder.can_run_list`, new_chunked_rid, n_running, mixed_chunk (`s.is_mixed_chunk`)}; `iter_sync` gains
+  `forward_ct`; counter `iter_comp_events` (in the opt-in counter set).  Purpose: match each timed iteration to its chunks and to
+  the decode tokens mixed into it (mixed-iteration time cell of the gate Job), without the 40-iteration server log.
+- Flags unset or ITER_SYNC unset: no change (pin + pb + cost tests 79 OK; COST_LOG / ITER_SYNC trajectory identity holds with the new
+  event listed as opt-in; parity 19 OK).  New test `test_iter_comp_record`.

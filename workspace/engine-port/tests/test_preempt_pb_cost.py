@@ -42,7 +42,7 @@ ORIG_C_KEYS = {"park_urgent", "park_decode", "resume_trivial", "resume_yield", "
                "refuse_infeasible", "gated_iters", "hold_iters", "max_parked", "aborted_parked", "iters", "host_s"}
 ORIG_ECHO_KEYS = {"mode", "pb", "gate", "theta_p", "tau", "max_parked", "theta_g", "b1", "b2", "c0", "tpot", "slo_k",
                   "slo_t_min", "floor_points", "config_path"}
-NEW_EVS = ("cost", "lost", "iter_sync")
+NEW_EVS = ("cost", "lost", "iter_sync", "iter_comp")
 
 
 def cfg_path(decode=DECODE_J2, margin=MARGIN, **over):
@@ -595,6 +595,30 @@ class TestCostUnits(unittest.TestCase):
         self.assertAlmostEqual(cost["min_slack"], 0.01, places=9)
         self.assertNotIn("c", cost)                                         # B-4: compact record
         self.assertNotIn("wall", cost)
+
+    def test_iter_comp_record(self):
+        """ITER_SYNC: hook 6 records the batch composition (rid, extend, offset), forward_ct, running count, mixed flag;
+        without ITER_SYNC hook 6 records nothing new (gate-PREREG audit r1 M-3)."""
+        from types import SimpleNamespace as NS
+        mk = lambda rid, ext, pre: NS(rid=rid, extend_input_len=ext, prefix_indices=[0] * pre, finished=lambda: False)  # noqa: E731
+        for on in (True, False):
+            cfg = make(pp, gate=True, cost=True, iter_sync=on)
+            ev = []
+            ctl = pp.PreemptController(cfg, clock=lambda: 5.0, sink=ev.append, wall=lambda: 0.0)
+            ctl.sync = lambda: 1.0
+            adder = NS(can_run_list=[mk("a", 8192, 16384), mk("b", 300, 0)], new_chunked_req=None)
+            s = NS(forward_ct=77, running_batch=NS(reqs=[mk("d1", 1, 9), mk("d2", 1, 9)]), is_mixed_chunk=True, chunked_req=None)
+            ctl.after_loop(adder, s)
+            rec = [e for e in ev if e["ev"] == "iter_comp"]
+            if not on:
+                self.assertEqual(rec, [])
+                self.assertEqual(ctl.c.get("iter_comp_events", 0), 0)
+                continue
+            self.assertEqual(len(rec), 1)
+            r = rec[0]
+            self.assertEqual(r["comp"], [["a", 8192, 16384], ["b", 300, 0]])
+            self.assertEqual((r["forward_ct"], r["n_running"], r["mixed_chunk"], r["new_chunked_rid"]), (77, 2, True, None))
+            self.assertEqual(ctl.c["iter_comp_events"], 1)
 
     def test_quiet_counter(self):
         cfg = make(pp, gate=True, cost=True)

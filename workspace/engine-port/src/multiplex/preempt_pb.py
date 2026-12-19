@@ -90,7 +90,7 @@ ENV_COST = "PDMUX_PREEMPT_COST"
 ENV_COST_LOG = "PDMUX_PREEMPT_COST_LOG"
 ENV_ITER_SYNC = "PDMUX_PREEMPT_ITER_SYNC"
 COST_COUNTERS = ("cost_evals", "cost_events", "cost_quiet", "cost_eligible", "cost_pb_evals", "cost_gate_differs",
-                 "cost_park_differs", "lost_events", "iter_sync_events", "cost_host_s")
+                 "cost_park_differs", "lost_events", "iter_sync_events", "iter_comp_events", "cost_host_s")
 SLO_OVERRIDE_KEY = "pdmux_ttft_slo_s"   # sampling_params.custom_params[...] = relative TTFT SLO in seconds
 
 RESUME_TRIVIAL, RESUME_YIELD, RESUME_PARKED = "trivial", "yield", "parked"
@@ -783,7 +783,7 @@ class PreemptController:
         if self.cfg.iter_sync:
             ch, p = s.chunked_req, self.parked
             self.c["iter_sync_events"] += 1
-            self._emit_light("iter_sync", t_sync=self._t_sync, chunk_rid=(None if ch is None else ch.rid),
+            self._emit_light("iter_sync", t_sync=self._t_sync, forward_ct=getattr(s, "forward_ct", None), chunk_rid=(None if ch is None else ch.rid),
                              prefilled=(None if ch is None else self._prefilled(ch)), parked_rid=(None if p is None else p.rid),
                              n_running=sum(1 for r in s.running_batch.reqs if not r.finished()), n_waiting=len(s.waiting_queue))
         rec = self._cost_rec
@@ -885,11 +885,26 @@ class PreemptController:
 
     # ---- hook 6: after the admission loop (D2 forced resume when nothing was admitted)
     def after_loop(self, adder, s) -> None:
+        if self.cfg.iter_sync:
+            self._iter_comp(adder, s)
         if self.parked is None or self._hold_new:
             return
         if len(adder.can_run_list) == 0 and adder.new_chunked_req is None and s.chunked_req is None:
             self._add_parked(adder, s, forced=True)
         self._unreserve(adder)                                        # the adder is not reused; keep it clean
+
+    def _iter_comp(self, adder, s) -> None:
+        """ITER_SYNC only (measurement, audit r1 M-3 of the gate PREREG): the composition of the batch this iteration forms --
+        per member (rid, extend tokens, offset = prefix length) -- plus forward_ct, the running count and whether mixed chunk is on,
+        so that a timed iteration can be matched to its chunks without the 40-iteration server log."""
+        crl = list(getattr(adder, "can_run_list", None) or ())
+        nc = getattr(adder, "new_chunked_req", None)
+        self.c["iter_comp_events"] += 1
+        self._emit_light("iter_comp", forward_ct=getattr(s, "forward_ct", None),
+                         comp=[[r.rid, getattr(r, "extend_input_len", None), len(r.prefix_indices)] for r in crl],
+                         new_chunked_rid=(None if nc is None else nc.rid),
+                         n_running=sum(1 for r in s.running_batch.reqs if not r.finished()),
+                         mixed_chunk=bool(getattr(s, "is_mixed_chunk", False)))
 
     # ---- hook 7: abort
     def on_abort(self, recv_req) -> None:
