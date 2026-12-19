@@ -498,7 +498,8 @@ class PreemptController:
         chk(int(getattr(s, "dp_size", 1) or 1) > 1, "dp_size > 1")
         chk(int(getattr(s, "pp_size", 1) or 1) > 1, "pp_size > 1")
         chk(bool(getattr(s, "enable_overlap", False)), "overlap schedule (use --disable-overlap-schedule)")
-        chk(bool(getattr(s, "is_mixed_chunk", False)), "--enable-mixed-chunk")
+        chk(bool(getattr(s, "is_mixed_chunk", False)) and not self._mixed_ok(),
+            "--enable-mixed-chunk (allowed only in the order-only measurement mode: PB=1, MAX_PARKED=0, no GATE / COST / COST_LOG)")
         chk(bool(getattr(s, "enable_dynamic_chunking", False)), "dynamic chunking")
         sp = getattr(s, "spec_algorithm", None)
         chk(sp is not None and hasattr(sp, "is_none") and not sp.is_none(), "speculative decoding")
@@ -525,6 +526,12 @@ class PreemptController:
         if self.cfg.cost_any and "cost" in conf:
             conf["cost"].update(self._boot_extra)
         self._emit("boot", config=conf)
+
+    def _mixed_ok(self) -> bool:
+        """Mixed chunk (decodes merged into the prefill batch) is allowed only where the controller never parks, gates or prices a batch:
+        PB=1 with MAX_PARKED=0 (queue order only).  Gate-PREREG harness audit r1 B-1: the mixed-iteration measurement boot M1."""
+        c = self.cfg
+        return bool(c.pb and c.max_parked == 0 and not c.gate and not c.cost and not c.cost_log)
 
     def _cost_validate(self, s, chk) -> None:
         cfg = self.cfg

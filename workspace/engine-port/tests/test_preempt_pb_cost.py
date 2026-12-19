@@ -644,6 +644,30 @@ class TestCostUnits(unittest.TestCase):
         self.assertEqual(len(rec), 1)
         self.assertEqual(rec[0]["comp"], [["p", 4096, 8192]])
 
+    def test_validate_mixed_chunk_only_order_only(self):
+        """harness audit r1 B-1 (no engine needed): validate() accepts --enable-mixed-chunk only for PB=1, MAX_PARKED=0, no GATE/COST/COST_LOG."""
+        from types import SimpleNamespace as NS
+        def sched():
+            return NS(server_args=NS(enable_pdmux=False, schedule_policy="fcfs", mamba_scheduler_strategy="no_buffer"), tp_size=1, dp_size=1,
+                      pp_size=1, enable_overlap=False, is_mixed_chunk=True, enable_dynamic_chunking=False, spec_algorithm=None,
+                      enable_hierarchical_cache=False, enable_lora=False, enable_priority_scheduling=False, enable_priority_preemption=False,
+                      dllm_config=None, enable_hisparse=False, disaggregation_mode=None, chunked_prefill_size=8192, _pdmux_test_retract=False,
+                      max_running_requests=58, max_total_num_tokens=1702371)
+        ok = pp.PreemptController(make(pp, pb=True, max_parked=0, iter_sync=True), clock=lambda: 0.0, sink=None)
+        ok.sync = lambda: 0.0
+        ok.validate(sched())
+        self.assertTrue(ok._validated)
+        for kw in (dict(pb=True, max_parked=1), dict(pb=True, gate=True), dict(gate=True), dict(pb=True, gate=True, max_parked=0),
+                   dict(gate=True, cost=True), dict(pb=True, gate=True, cost=True, max_parked=1), dict(pb=True, max_parked=0, cost_log=True, gate=True)):
+            ctl = pp.PreemptController(make(pp, **kw), clock=lambda: 0.0, sink=None)
+            ctl.sync = lambda: 0.0
+            with self.assertRaises(RuntimeError, msg=str(kw)):
+                ctl.validate(sched())
+            s = sched(); s.is_mixed_chunk = False
+            ctl2 = pp.PreemptController(make(pp, **kw), clock=lambda: 0.0, sink=None)
+            ctl2.sync = lambda: 0.0
+            ctl2.validate(s)                                              # the same mode without mixed chunk passes
+
     def test_quiet_counter(self):
         cfg = make(pp, gate=True, cost=True)
         now = 50.0

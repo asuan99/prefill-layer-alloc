@@ -772,6 +772,22 @@ class TestEngineScenarios(unittest.TestCase):
         self.assertGreaterEqual(ctl.c["park_urgent"], 1, ctl.c)
         self.assertGreaterEqual(ctl.c["resume_parked"], 1, ctl.c)
 
+    def test_C11b_mixed_chunk_only_in_order_only_mode(self):
+        """harness audit r1 B-1: --enable-mixed-chunk passes validate() only for PB=1, MAX_PARKED=0 without GATE/COST/COST_LOG."""
+        ok = controller(pb=True, max_parked=0)
+        w = self.mk(ok)
+        w.s.is_mixed_chunk = True
+        w.add(w.req("a", 10))
+        w.s._get_new_batch_prefill_raw(None)                     # no raise
+        self.assertTrue(ok._validated)
+        for kw in (dict(pb=True), dict(pb=True, gate=True), dict(pb=False, gate=True), dict(pb=True, gate=True, max_parked=0)):
+            ctl = controller(**kw)
+            w = self.mk(ctl)
+            w.s.is_mixed_chunk = True
+            w.add(w.req("a", 10))
+            with self.assertRaises(RuntimeError, msg=str(kw)):
+                w.s._get_new_batch_prefill_raw(None)
+
     def test_C11_validation_fails_fast(self):
         for attr, val in (("enable_overlap", True), ("is_mixed_chunk", True), ("tp_size", 2), ("pp_size", 2),
                           ("enable_lora", True), ("_pdmux_test_retract", True)):

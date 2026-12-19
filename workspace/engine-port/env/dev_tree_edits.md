@@ -842,3 +842,8 @@ by `results/stock_baseline/HARNESS_DIGEST.txt`); the variable reaches sync throu
 - 2026-12-19 follow-up (gate PREREG re-audit r2 B-1): `iter_comp` moved to the end of `after_loop` (finally, every return path) so a
   hook-6 D2 forced resume is in `comp`; module sha256 `e94cb136...` -> `eb99bbfcb0eec1464a2f86a4fe733c0579bafb9a4f77add0631deccd37f4cb8b`.
   New test `test_iter_comp_sees_d2_forced_resume` (fails on a scratch copy with the old order); pin + pb + cost 80 OK.
+- 2026-12-19 follow-up (gate harness audit r1 B-1): `validate()` now refuses `--enable-mixed-chunk` only outside the order-only
+  measurement mode (PB=1, MAX_PARKED=0, no GATE / COST / COST_LOG) -- the M1 boot of the gate Job.  Every other mode still refuses it.
+  Module sha256 `eb99bbfc...` -> `90d06dadc503dd35c92c7369d1b1019858c331b2063a27974e79fbc4777793ac`.  Tests: engine-free
+  `test_validate_mixed_chunk_only_order_only` (fails on a scratch copy whose allowance is widened to PB without the K=0/no-gate
+  condition) and World-based `test_C11b_...` (skips without a local engine tree); pin + pb + cost 81 OK.
