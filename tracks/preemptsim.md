@@ -39,6 +39,7 @@
 1. 사용자 결정(아래) 뒤 진행. 권고: 정지 자리 확장 엔진 작업 설계(재개 덩어리 시간 기록을 같은 GPU 정확성 Job에 넣기) → 짧은 요청 손해 항.
 2. GPU Job은 승인 없음. 대화 trace 0.6 λsat 32창은 식 규칙으로 모두 봤다(새 식 평가 자료 없음).
 ## 사용자 결정 대기
+- **GPU 관문 하네스 수집부(2026-12-19)**: cg_spec·cg_runner·cg_job.sh + 시험 47(cc38d22b→2901fbe4). 하네스 감사 r1 NO-GO(엔진이 M1 mixed chunk 거부 → 수리 90d06dad; C1 닫힌 칸 S2 값 실현 불가 — 내 산수 오류, 철회) → 사용자 결정 (다) S2 변형을 GPU에서 등록 순서대로 돌리고 처음 실현된 변형에서 판정(CPU 가짜 세계 값 고르기 철회) → r2(상한) **GO-with-caveats**, 봉인 전 필수 1–3 완료. 남음: 분석기 cg_analyze·Q10 재생 스크립트(감사 조건 r1 1–8 + r2 1–6) → placeholder(홀수 창 hash, CONFIG_SHA256)·CG_HARNESS_SHA256 → 장부 1회 → 봉인 → dry-run 승인. `AUDIT_cg_harness_r1/r2_2026-12-19.md`.
 - **GPU 관문 PREREG rev1(2026-12-19, 사용자 "권고대로 진행")**: rev1 ea7cbbe8(Q10 분포 재생 분기, C1a 단순화, Wilson 381, (나) 삭제, 한 Job 14창 약 6 h, 섞인 반복 칸 M: Q11 f·Q12 mixed chunk). 엔진 iter_comp 측정 필드 45c145e3 + r2 B-1 수리(모듈 eb99bbfc). 재감사 r2(상한) **GO-with-caveats(검출력 Q10)**, 필수 문구 1–7 반영. **실행 전 사용자 확인 필요**: "Q10 예상 결과 = UNRESOLVED → FN − N3 공동 주 짝; 나머지 산출 도달 가능". 다음 = 하네스 수집부(cg_spec·cg_runner·cg_job) → 하네스 감사 → 봉인 → dry-run 승인. `AUDIT_costgate_gate_prereg_r2_2026-12-19.md`.
 - **기준선 감사 r1 뒤(2026-12-19)**: (1) G5 rev1에 섞인 반복 시간 칸 추가(c 9종 × 실행 중 요청 5종 × ctx 3, Nano mixed chunk 출력 일치) — 권고 예 (2) 측정 뒤 재생 재등록(f 측정 구간, Sarathi b 32 간격, 적응 여유 튜닝 대칭) (3) 적응덩어리 엔진 작업(새, mixed chunk 위) 착수 시점.
 - **기존 시뮬레이터 결함(입력 예산 멈춤 죽은 코드) 처리**: 권고 = 결함 수리로 영향 결과를 등록 규칙 그대로 1회 재계산(값이 바뀐 것은 철회), 기대값 계산은 그 뒤. `KPARK_SIM_REPORT_2026-12-18.md`.
