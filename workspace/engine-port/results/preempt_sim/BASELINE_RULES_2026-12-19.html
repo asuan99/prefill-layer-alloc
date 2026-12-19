@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>기존 기법 기준선 넣은 재생 비교 — 실행 전 규칙 (2026-12-19)</title>
+<style>body{font-family:system-ui,sans-serif;max-width:1100px;margin:2em auto;padding:0 16px;line-height:1.55}table{border-collapse:collapse;margin:.5em 0;font-size:.92em}td,th{border:1px solid #bbb;padding:.25em .5em;vertical-align:top;text-align:left}th{background:#f2f2f2}code{font-size:.9em}.box{border:1px solid #999;background:#fafafa;padding:.6em 1em;margin:1em 0}.small{font-size:.86em;color:#555}</style>
+</head><body>
+<h1>기존 기법 기준선을 넣은 재생 비교 — 실행 전 규칙</h1>
+<p class="small">2026-12-19. CPU 재생 [유도], 투자 관문 입력이며 서빙 이득이 아니다(게이트 1). 이 파일은 새 arm을 어느 창에서도 돌리기 전에 커밋한다(검사용으로 튜닝 창 하나에서 단위시험만 돌렸다). 규칙 감사는 실행 전에 받지 않았다. 결과 감사 1회로 넘긴다(공시).
+코드: <code>baseline_sim.py</code>, 시험: <code>test_baseline_sim.py</code>(11개).</p>
+
+<div class="box"><b>근거</b>: 2026-12-19 사용자 결정 "arm 이름을 기존 기법 기준으로 변경, 빠진 기준선을 함께 넣어 검사 진행". 대응 근거는 <code>MAP_techniques_engine_experiments_verdicts_2026-12-19.html</code> 1-2절에 있다.</div>
+
+<h2>1. arm 이름 (기존 기법 기준, 옛 이름은 대응만)</h2>
+<table>
+<tr><th>새 이름</th><th>옛 이름</th><th>대응 기존 기법</th><th>정의</th></tr>
+<tr><td>FCFS</td><td>F0</td><td>SGLang 기본</td><td>도착 순서, prefill 우선, 섞지 않음</td></tr>
+<tr><td>SEDF</td><td>N3</td><td>slack-EDF + 강등(FlowPrefill S-EDF / Niyama)</td><td>여유 순 입장, 기한을 놓친 요청은 도착 순으로 뒤로(τ 0)</td></tr>
+<tr><td>SEDF+고정보호</td><td>N6</td><td>SCORPIO TPOT Guard 단순화</td><td>θ_g 0.1 s 상수 문(서빙 값)</td></tr>
+<tr><td>SEDF+고정보호+경계선점</td><td>P</td><td>chunk 경계 slack 선점(Medha / Niyama)</td><td>위 + θ_p 4, 자리 1</td></tr>
+<tr><td>SEDF+기한문</td><td>FN</td><td>decode 기한 보호의 입장 문 변형(SLOWEAVE / Niyama 비교)</td><td>θ_g = 1.1 × (B + s), 봉인 식 그대로</td></tr>
+<tr><td>SEDF+기한문+경계정지1</td><td>FP1</td><td>조건부 decode 우선(prefill 정지형)</td><td>위 + 보호가 걸리면 덩어리 경계에서 정지, θ_p 식, 자리 1</td></tr>
+<tr><td>Sarathi@b, SEDF+Sarathi@b</td><td>(새)</td><td>Sarathi-Serve stall-free batching</td><td>decode 우선(SGLang <code>enable_mixed_chunk</code>): 모든 prefill 반복에 실행 중 decode 전부를 같이 넣는다. 반복당 토큰 예산 b는 decode 토큰을 포함한다(SGLang <code>rem_chunk -= mixed</code>, schedule_policy.py:398-407). b는 튜닝 창에서 고른다(4절)</td></tr>
+<tr><td>적응덩어리, SEDF+적응덩어리</td><td>(새)</td><td>덩어리 크기 적응(SLOWEAVE 식 (1) / Niyama dynamic chunking / Medha batch packing)</td><td>decode 우선 + 매 반복 prefill 덩어리 c = 1.1 × (cc(o, c) + s) ≤ 최소 여유를 만족하는 최대 c. 최소 여유는 기한을 놓치지 않은 실행 중 요청의 다음 토큰 여유 중 0 이상인 것의 최소다. s = a0 + a1·b + a2·ctx(기한문과 같은 s). 그런 요청이 없으면 c = 8192, c = 0이면 decode만 한 반복</td></tr>
+</table>
+<p class="small">적응덩어리의 o는 순서상 첫 요청(이어지는 덩어리, 없으면 대기열 머리)의 진행량이다. 여러 새 요청이 한 배치에 들어가면 F가 볼록이라 실제 비용이 추정보다 작다(안전 쪽). FCFS 순서 판(Sarathi@b, 적응덩어리)은 원 논문 재현(oldest-first)이고, SEDF 순서 판은 정렬을 맞춘 비교용이다.</p>
+
+<h2>2. 질문 (a − b, 등록)</h2>
+<table>
+<tr><th>Q</th><th>a</th><th>b</th><th>묻는 것</th></tr>
+<tr><td>Q1</td><td>SEDF+기한문</td><td>SEDF+적응덩어리</td><td>같은 비용 식을 "입장 문"으로 쓰는 것이 "덩어리 축소"로 쓰는 것보다 나은가</td></tr>
+<tr><td>Q2</td><td>SEDF+기한문+경계정지1</td><td>SEDF+Sarathi@b*</td><td>조건부 decode 우선(정지)이 항상 decode 우선(Sarathi)보다 나은가</td></tr>
+<tr><td>Q3</td><td>SEDF+기한문+경계정지1</td><td>SEDF+적응덩어리</td><td>정지형 보호가 덩어리 적응보다 나은가</td></tr>
+</table>
+<p>지표는 둘이고 각자 라벨을 낸다: <b>"둘 다"</b>(첫 토큰 기한 AND 모든 토큰 ≤ 첫 토큰 + g·TPOT 69.03 ms), <b>첫 토큰 기한</b>. 어느 쪽을 주 지표로 할지는 사용자 미결이라 결합 라벨은 만들지 않는다. 누적 출력 기한(dec)은 구간만 기술값으로 낸다.</p>
+
+<h2>3. 서비스 시간 (등록)</h2>
+<ul>
+<li>섞인 반복의 시간 = prefill 덩어리 비용 + decode_cost(b, ctx) = a0 + a1·b + a2·ctx. 조건의 잡음과 편향이 함께 붙는다.
+  <ul><li>봉인 기판은 섞인 반복에 a1·b + a2·ctx만 붙였다(a0 없음). 그러면 작은 덩어리 반복이 거의 공짜가 되어 새 arm에 유리하다. 그래서 판정은 a0를 붙인 쪽으로 하고, a0 없는 값은 기술값 행 "noa0"로 낸다.</li></ul></li>
+<li>그 밖의 시간은 봉인 기판 그대로다: prefill만 하는 반복 = Σ F(o+c) − F(o), decode 반복 = a0 + a1·b + a2·ctx, 정지 1 ms·재개 0 ms.</li>
+<li>모형에 없는 것(공시)
+  <ul><li>prefill만 하는 반복의 덩어리당 고정비(F에 상수항이 없음)</li>
+  <li>섞인 반복에서 decode가 cudagraph를 잃는 비용</li>
+  <li>SGLang v0.5.10에서 <code>enable_mixed_chunk</code>가 Nano hybrid 모델로 실제 도는지(미확인. 코드상 logprob·input_embeds 요청에서는 섞지 않는다, scheduler.py:2548-2556)</li></ul></li>
+</ul>
+
+<h2>4. 창·조건·b 고르기 (등록)</h2>
+<ul>
+<li>부하 0.4394 req/s(0.6 λsat), Mooncake conversation, k = 5, TPOT 69.03 ms. 엔진 의미 시뮬레이터(<code>kpark_sim.KEngine</code>)를 쓴다. 입력 예산 결함은 수리된 상태다.</li>
+<li>조건 두 개
+  <ul><li>오차 없음: 정책 계수 job2</li>
+  <li>현실 오차(j3n0.05): 정책 계수는 job3, 시뮬레이터는 job2에 반복마다 lognormal(0, 0.05)</li></ul></li>
+<li><b>튜닝 창</b>(홀수 16개): 모든 arm과 b ∈ {256, 512, 1024, 2048, 4096, 8192}를 돌린다. Sarathi와 SEDF+Sarathi 각각에서 오차 없는 조건의 합산 "둘 다"가 가장 높은 b를 고른다. 동률이면 큰 b. 고른 값을 <code>out_2026-12-19/BASELINE_PICK.json</code>에 커밋한 뒤에야 평가를 돌린다.</li>
+<li><b>평가 창</b>(짝수 16개, 튜닝 창과 요청 겹침 0): 한 번만 돌린다(<code>eval_guard</code>: 규칙·코드·시험·pick이 커밋되어 있고 수정이 없어야 하며, 결과 파일이 없어야 한다).
+  <ul><li>기존 arm(SEDF, 기한문 계열 등)은 이 창들에서 이미 다른 시뮬레이터 판으로 돌린 적이 있다.</li>
+  <li>새 arm(Sarathi, 적응덩어리)은 이 창에서 처음 돈다(공시).</li></ul></li>
+<li>적응덩어리에는 튜닝할 값이 없다. 여유 배수 1.1은 기한문과 같은 등록값이다.</li>
+</ul>
+
+<h2>5. 판정 (단일 구간 3분, 등록)</h2>
+<ul>
+<li>판정량: 평가 창 16개 합산 달성률 차이 a − b(%p).</li>
+<li>구간: 창 짝지은 재표집 percentile, 10,000회, seed 20261214, 2.5/97.5. <code>ps_gate.boot_ci</code>를 그대로 쓴다(비용 식 Q1과 같은 방법).</li>
+<li>조건마다 라벨: 하한 &gt; 0이면 <b>A_ABOVE</b>(a가 위), 상한 &lt; 0이면 <b>A_BELOW</b>(a가 아래), 그 밖이면 <b>UNRESOLVED</b>.</li>
+<li>질문 라벨: 두 조건의 라벨이 같으면 그 라벨, 다르면 UNRESOLVED. 지표("둘 다", 첫 토큰)마다 따로 낸다.</li>
+<li>크기 3 %p 미만은 헤드라인이 아니다(게이트 3). 라벨과 함께 차이와 구간을 그대로 적는다. 점추정만으로 라벨을 만들지 않는다.</li>
+</ul>
+<table>
+<tr><th>Q 라벨("둘 다")</th><th>뜻</th><th>쓸 수 없는 말</th></tr>
+<tr><td>A_ABOVE</td><td>재생에서 a가 기존 기법 기준선보다 위. 서빙 비교(G6)에 그 짝을 넣을 근거</td><td>"서빙에서 a가 낫다"</td></tr>
+<tr><td>A_BELOW</td><td>재생에서 기존 기법 기준선이 위. 그 기법을 넘는다는 주장 후보를 접고, 기준선을 G6의 주 비교 상대로 둔다</td><td>"a가 쓸모없다"(서빙 미확인)</td></tr>
+<tr><td>UNRESOLVED</td><td>재생에서 구별되지 않음. G6에 기준선을 포함한다</td><td>"같다"</td></tr>
+</table>
+
+<h2>6. 예보 (실행 전)</h2>
+<p>이전 비용 식 평가에서 창 16개 합산 차이의 95 % 폭은 약 3 %p였다(FP1 − FN [4.1, 6.1] 폭 2.0, 튜닝 창 SD 2.7 → 폭 약 2.7–3.7). 이번 구간 폭도 2–4 %p로 예보한다. 참 차이가 2 %p 이하면 UNRESOLVED가 될 가능성이 크다. 조건 두 개가 일치해야 하므로 UNRESOLVED 쪽으로 기운다.</p>
+
+<h2>7. 기술값 (라벨 없음)</h2>
+<p>원 논문 재현 판과 기준(Sarathi@b* − FCFS, 적응덩어리 − FCFS), 새 arm − SEDF, SEDF+기한문 − SEDF, 경계정지1 − 기한문, 고정보호+경계선점 − 고정보호, 적응덩어리 − Sarathi, noa0 행, 첫 토큰 p50/p95/p99, 섞인 반복 수, 적응덩어리의 c = 0 반복 비율, 평균 c.</p>
+
+<h2>8. 하지 않는 것</h2>
+<ul><li>평가 결과로 b·배수·arm을 다시 고르지 않는다.</li>
+<li>봉인 파일(<code>ps_*.py</code>, <code>cost_rule_sim.py</code>, <code>cost_rule_budgetfix.py</code>, <code>posthoc_engine_retune.py</code>, <code>kpark_sim.py</code>)을 고치지 않는다.</li>
+<li>서빙 이득으로 인용하지 않는다.</li></ul>
+</body></html>
