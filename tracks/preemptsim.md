@@ -13,20 +13,19 @@
 - 이전 결과 요약(12-14~12-18): 1대 재생 관문 통과[유도] · 엔진 GPU 정확성 시험 · 1대 서빙 P−N6 UNRESOLVED(+4.78 [−0.65, 10.20]) · 2대 CPU 5건 GAIN 0 · 비용 식 재생 Q1 GAIN(결함 수리 뒤 +5.1 [4.1, 6.1]) · 단일 구간 재판정. 세부와 링크는 `workspace/engine-port/results/preempt_sim/MAP_techniques_engine_experiments_verdicts_2026-12-19.html`(기법·엔진·실험·판정서 대조표).
 - **arm 이름 = 기존 기법 기준(12-19 결정)**: FCFS(F0)·SEDF(N3)·SEDF+고정보호(N6)·SEDF+고정보호+경계선점(P)·SEDF+기한문(FN)·SEDF+기한문+경계정지1(FP1), 기준선 Sarathi@b·적응덩어리. 대응 기존 연구 = MAP 1-2절(Niyama·Medha·FlowPrefill·SCORPIO·SLOWEAVE 본문 확인).
 - **기준선 재생**(`RESULT_BASELINE_2026-12-19.html` rev1): 계산 CONFIRMED, 라벨 승계 BLOCKER(섞인 반복 고정비 의존). FN·FP1이 기존 기법을 넘는다는 주장 서지 않음. "경계정지1이 비용 오차에 강하다" REFUTED.
-- **GPU 관문 Job(G5) — 봉인 완료(68036b82, 2026-12-20), 제출 승인 대기.** `results/preempt_engine/SEAL_NOTE_COSTGATE_2026-12-20.txt`: CG_HARNESS_SHA256 34개(PREREG rev1.1 `PREREG_COSTGATE_GATE_rev1_2026-12-19.html` 포함), config sha·R 14창 hash 채움, 엔진 preempt_pb 90d06dad. 봉인 시 시험 6개를 봉인 트리에 맞게 고침(공시, 재감사 없음). 시험 228 OK. 변이 장부 218: 잡음 203·생존 2(등록 대조 + 알려진 동치)·뒤 등록 변경으로 사라진 앵커 11·삭제된 시험 2.
+- **GPU 관문 Job(G5) — 봉인 완료(68036b82, 2026-12-20), 제출됨(사용자 "진행" 2026-12-20).** `results/preempt_engine/SEAL_NOTE_COSTGATE_2026-12-20.txt`: CG_HARNESS_SHA256 34개(PREREG rev1.1 `PREREG_COSTGATE_GATE_rev1_2026-12-19.html` 포함), config sha·R 14창 hash 채움, 엔진 preempt_pb 90d06dad. 봉인 시 시험 6개를 봉인 트리에 맞게 고침(공시, 재감사 없음). 시험 228 OK. 변이 장부 218: 잡음 203·생존 2(등록 대조 + 알려진 동치)·뒤 등록 변경으로 사라진 앵커 11·삭제된 시험 2.
   - 감사 기록: `AUDIT_costgate_gate_prereg_r1/r2`, `AUDIT_cg_harness_r1/r2`, `AUDIT_cg_analyze_r1/r2`. 결과 문서 승계 인용 금지 = C_closed 4·R_Q10 5(상한)·M 3·L 1. 23 boot·46 칸·약 6 h(예측).
 ### 결정 (사용자)
 - **12-19 prefill 실행 단위 = (나) 2차원 격자(chunk × 층)** + G5 봉인·실행 진행(봉인 대기 해소). 확인(범위 감사 1회 포함)은 G5 실행 뒤. G5 등록 불변(chunk 축만 잼, 층 축 정지 비용은 미측정 칸). 원문 `results/preempt_sim/DECISION_2026-12-19_prefill_unit.md`.
 - 12-14 엔진 착수(`results/preempt_sim/DECISION_2026-12-14_engine_start.md`) · 12-15/16 서빙 설계·Job 시간 제한 없음·P 면책(PREREG_SERVE rev1 0·0-1절) · 12-16 Job A·B 승인(완료).
 - 12-18~12-19(이 세션 대화): 감사 규칙 단일 점·구간(main 7e1baeff) · 결함 수리 재계산 · 비용 식 보호 엔진 착수 · GPU 관문 rev1 권고안 · arm 이름 변경 + 기준선 추가 · 섞인 반복 칸 추가·측정 뒤 재생 재등록·적응덩어리 엔진은 그 뒤 · 하네스 결정 4건 · S2 변형 방식 (다) · 분석기 U1–U6. 원문은 각 PREREG·AUDIT의 "사용자 결정" 문단.
 ## 다음 행동
-1. launch.sh dry-run 보고 → **사용자 제출 승인** → `--submit` → `vesslctl job show/logs` → `fetch.sh`(DONE+sha256).
+1. `vesslctl job show/logs`로 진행 확인 → 끝나면 `fetch.sh`(DONE+sha256).
 2. Job 뒤: 2차원 격자 확인(층 경계 정지 비용·layer span arm·범위 감사) + cg_analyze → Q10 재생(1,000회) 병합 → 결과 감사 → §8 분기 → 기준선 재생 재등록(f 측정값) → G6 비교 PREREG.
 ## 사용자 결정 대기
-- **G5 Job 제출** / 왜: 봉인 완료, dry-run 명령 확정 / 선택: 제출(권고) · 보류.
 - **G6 이후 방향**(G5 결과 뒤): 주 지표("둘 다" 주 + 첫 토큰 라벨 권고), 주 짝(FN−N3 권고, Q10 분기대로), 기준선 arm — **실행 단위 (나) 2차원 격자 결정에 맞춰 layer span(MuxWise·Bullet형) 선행 arm 포함 여부 추가** —, 적응덩어리 엔진 착수(= 정지 단위 질문과 겹침), 층 경계 정지 엔진 작업 착수, K>1 보류, 선점을 논문 중심으로 유지할지(이득 원천이 출력 보호 정지라 "선점" 정의 재검토).
 ## 실행 중·미회수 Job
-- 없음. 원장 `workspace/engine-port/results/preempt_serve/vessl_jobs.tsv`, `results/preempt_engine/vessl_jobs.tsv`.
+- G5 `pdmux-preempt-engine-180cd92-20261219160505`(job-8qe5fva6ftq6, commit 180cd92b, A100×1) — 제출 2026-12-20, 미회수. 원장 `results/preempt_engine/vessl_jobs.tsv`. 회수 = `scripts/vessl/fetch.sh preempt_engine <job>`.
 ## 금지 서술 (링크만)
 `VERDICT_mismatch_cpu_r1_2026-12-14.html` 인용 금지 · PREREG_SERVE rev1 11절 · 시뮬레이터 값을 서빙 이득으로 인용 금지 · RESULT_BASELINE 4-2절 · 각 AUDIT의 인용 금지 문장.
 ## 최근 로그 (최근 5개)
