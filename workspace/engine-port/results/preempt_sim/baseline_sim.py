@@ -205,6 +205,7 @@ def _job(x):
     r = K._score(outs, e)
     r["stats"] = {k: e.stats.get(k, 0) for k in ("prefill_iters", "decode_iters", "mixed_iters", "pause_p", "cap_stops", "no_token_blocks", "retractions")}
     r["kc"], r["ac"], r["viol"] = dict(e.kc), dict(e.ac_log), len(e.kp_viol)
+    r["resv_kv_tok_s"], r["slot_s"] = e.kp_resv_tok_s, sum(q["paused_s"] for q in outs if q["n_pause_p"])
     return name, w, r
 
 
@@ -270,6 +271,8 @@ def main():
     res = run(split, rate, arms)
     crashed = {a: [r["crash"] for r in v.values() if "crash" in r] for a, v in res.items() if any("crash" in r for r in v.values())}
     S = {a: K.pooled(v) for a, v in res.items() if a not in crashed}
+    for a in S:
+        S[a]["ac"] = {k: sum(r["ac"][k] for r in res[a].values()) for k in res[a][next(iter(res[a]))]["ac"]}
     out = {"label": LABEL, "split": split, "rate": rate, "windows": PR.TUNE if split == "tune" else PR.EVAL, "arms": S, "crashed": crashed}
     if split == "tune":
         out["pick"] = pick_budgets(S)

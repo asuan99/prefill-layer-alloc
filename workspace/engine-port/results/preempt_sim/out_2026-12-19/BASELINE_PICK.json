@@ -1,0 +1,16 @@
+{
+ "label": "CPU 재분석·[유도]·투자 관문 입력·서빙 이득 아님 · 규칙 BASELINE_RULES_2026-12-19.html",
+ "rule": "max tune joint, no-error condition, ties -> larger b",
+ "pick": {
+  "Sarathi": 8192,
+  "SEDF+Sarathi": 256
+ },
+ "grid": [
+  256,
+  512,
+  1024,
+  2048,
+  4096,
+  8192
+ ]
+}
