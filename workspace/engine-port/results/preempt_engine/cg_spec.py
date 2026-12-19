@@ -182,6 +182,13 @@ CG_SEAL_FILES = (
     "results/preempt/pf_spec.py", "results/preempt/pf_runner.py", "results/preempt/pf_trace.py", "results/preempt/pf_logparse.py", "results/preempt/pf_rules.py", "results/preempt/pf_analyze.py",
     "results/xfer_time/xt_runner.py", "results/xfer_time/xt_spec.py", "scripts/costmodel/analytic_terms.py",
     "results/preempt_engine/preempt_config_nano_costgate_2026-12-18.json",
+    # analyzer audit r1 B-1 (2026-12-19): the analyzer, the Q10 replay, their tests, every repo module a fresh interpreter loads for them (a test lists them) and the tracked inputs
+    # the replay reads (a test lists the files one replay opens).  The git-ignored Job 3 idle.json files are recorded by sha256 in the Q10 output (raw_inputs_sha256).
+    "results/preempt_engine/cg_analyze.py", "tests/test_cg_analyze.py",
+    "results/preempt_sim/cg_q10_replay.py", "results/preempt_sim/kpark_sim.py", "results/preempt_sim/cost_rule_sim.py", "results/preempt_sim/posthoc_engine_retune.py",
+    "results/preempt_sim/ps_engine.py", "results/preempt_sim/ps_run.py", "results/preempt_sim/ps_gate.py", "results/preempt_sim/ps_load.py", "results/preempt_sim/ps_metrics.py",
+    "results/preempt_sim/ps_policy.py", "results/preempt_sim/ps_views.py",
+    "results/preempt_sim/ps_config.json", "results/preempt_sim/out_2026-12-14/coeffs_job2.json", "results/preempt_sim/out_2026-12-17/coeffs_job3_policy.json",
 )
 CG_SEAL_PREREG_GLOB = "results/preempt_engine/PREREG_COSTGATE_GATE_rev1_*.html"   # the sealed rules: exactly one file must match at the seal
 

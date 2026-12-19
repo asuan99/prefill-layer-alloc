@@ -172,7 +172,8 @@ def world(b, k, reqs, r_rs=1.0, r_cn=1.0, r_cc=1.0, mut=(), lag=0.002, t0=T0, de
             b.e({"ev": "cost", "iter": it, "t": t, "t_sync": t, "use": "cost", "n_running": n_run, "ctx": ctx, "chunk_rid": None if chunked is None else chunked["rid"],
                  "chunk_left": cl, "parked_rid": None if parked is None else parked["rid"], "gate": False, "mode": "Pd"})
         comp, kind_it = None, None
-        if parked is not None and chunked is None and it - parked["park_iter"] >= parked["q"]["park"]["dwell"]:
+        if parked is not None and chunked is None and (it - parked["park_iter"] >= parked["q"]["park"]["dwell"] or ("r14" not in mut and not waiting and not running)):
+            # the engine's D2 forced resume: a parked request never waits through an iteration in which nothing else progresses (R14); mut "r14" removes it
             p = parked["q"]["park"]
             n = min(S.CHUNK if hasattr(S, "CHUNK") else 8192, parked["q"]["L"] - parked["pre"])
             ev = {"ev": "resume", "iter": it, "t": t, "wall": t + OFF, "rid": parked["rid"], "kind": p.get("kind", "parked"), "forced": p.get("forced", False), "position": 0,
@@ -210,7 +211,7 @@ def world(b, k, reqs, r_rs=1.0, r_cn=1.0, r_cc=1.0, mut=(), lag=0.002, t0=T0, de
             else:
                 rr = r_cc
             dt = rr * den + C0
-            b.l(pline(t + OFF + dt - 0.0005, fc + 2, 1, n, len(running), len(waiting)))
+            b.l(pline(t + OFF + dt - 0.0005 + (5.0 if "late_stamp" in mut else 0.0), fc + 2 + (1 if "fwd+1" in mut else 0), 1, n, len(running), len(waiting)))
             comp["pre"] += n
             comp["last_n"] = n
             comp["done_chunks"] += 1
@@ -313,6 +314,16 @@ class TestRules(unittest.TestCase):
         m, (lo, hi), sd = A.t_interval(xs[:8])
         self.assertAlmostEqual(hi - m, 2.3646243 * sd / math.sqrt(8), places=9)
 
+    def test_t_quantile_exact_beyond_the_old_table(self):
+        """Analyzer audit r1 MINOR: the df <= 15 table raised KeyError for > 16 prompts; t_quantile is exact (stdlib incomplete beta) and matches the table."""
+        table = {1: 12.7062047, 2: 4.3026527, 3: 3.1824463, 4: 2.7764451, 5: 2.5705818, 6: 2.4469119, 7: 2.3646243, 8: 2.3060041, 9: 2.2621572, 10: 2.2281389,
+                 11: 2.2009852, 12: 2.1788128, 13: 2.1603687, 14: 2.1447867, 15: 2.1314495, 20: 2.0859634, 30: 2.0422725, 100: 1.9839715}
+        for df, v in table.items():
+            self.assertAlmostEqual(A.t_quantile(0.975, df), v, places=6, msg=df)
+        m, (lo, hi), sd = A.t_interval([1.0 + 0.01 * i for i in range(21)])          # 21 prompts: df 20
+        self.assertAlmostEqual(hi - m, 2.0859634 * sd / math.sqrt(21), places=6)
+        self.assertFalse(hasattr(A, "T975"))
+
     def test_grid_both_ends(self):
         self.assertEqual(A.grid(0.75, 1.25), [0.75, 0.85, 0.95, 1.05, 1.15, 1.25])
         g = A.grid(0.42, 0.67)
@@ -342,6 +353,9 @@ class TestRules(unittest.TestCase):
         self.assertFalse(br["automatic"])
         self.assertTrue(br["8-4"]["g6_submission_blocked"])
         self.assertEqual(br["8-3"]["f_grid"], A.grid(0.75, 1.25))
+        br = A.branch(dict(base, Q10="UNRESOLVED", Q7="INCONCLUSIVE", Q7_cells={"C1b": "INCONCLUSIVE(NOT_REALIZED)", "C1c": "PASS", "R": "PASS", "C3_vs_C4.c1b": "INCONCLUSIVE"}))
+        self.assertEqual(br["8-4"]["q7_cells_not_pass"], ["C1b", "C3_vs_C4.c1b"])           # analyzer audit r1 MINOR: the cell to redesign is named
+        self.assertTrue(br["8-4"]["g6_submission_blocked"])
         br = A.branch(dict(base, Q10="UNRESOLVED", Q12="INCONCLUSIVE(NOT_REALIZED)", Q6="FAIL"))
         self.assertIn("재현 불가", br["8-3"]["action"])
         self.assertIn("엔진 구현으로 되돌림", br["8-4"]["action"])
@@ -483,6 +497,47 @@ class TestR(TmpCase):
         self.assertEqual(len(r["RS_rows"]), 4)
         self.assertTrue(all(x["o"] == 8192 for x in r["RS_rows"]))
 
+    def test_u1_q7_r_concurrent_parks(self):
+        """U1: Q7-R from the event sequence.  Sequential parks of the world are fine; a counter of 2 alone is no violation; a second park while one is parked is FAIL."""
+        w = build_r(self.tmp / "a", rs_reqs(5))
+        r = A.q7_r(A.Raw(w.finish()))
+        self.assertEqual(r["label"], "PASS")
+        self.assertEqual(r["max_concurrent_parked"], 1)
+        w = build_r(self.tmp / "b", rs_reqs(5))
+        b = w.boots[0]
+        i = next(j for j, ln in enumerate(b.ev) if '"ev": "park"' in ln)
+        e = json.loads(b.ev[i])
+        e2 = dict(e, rid=e["rid"] + "x", c={"max_parked": 1})
+        new = json.dumps(e2, sort_keys=True) + "\n"                   # another park right after, before the first one's resume
+        b.ev.insert(i + 1, new)
+        b.evb += len(new.encode())
+        bw = list(w.cells[0])
+        bw[6] = (bw[6][0], None)
+        w.cells[0] = tuple(bw)
+        r = A.q7_r(A.Raw(w.finish()))
+        self.assertEqual(r["label"], "FAIL")
+        self.assertEqual(r["max_concurrent_parked"], 2)
+        w = build_r(self.tmp / "c", rs_reqs(5))
+        b = w.boots[0]
+        b.ev = [ln.replace('"max_parked": 1', '"max_parked": 2') for ln in b.ev]
+        b.evb = sum(len(x.encode()) for x in b.ev)
+        bw = list(w.cells[0])
+        bw[6] = (bw[6][0], None)
+        w.cells[0] = tuple(bw)
+        r = A.q7_r(A.Raw(w.finish()))
+        self.assertEqual((r["label"], r["max_parked_counter_descriptive"]), ("PASS", 2))
+
+    def test_cc_filter_n_and_request_error(self):
+        """Sec 10 Q4 = the Q1 filter with the resume condition changed: CC needs n >= 2048 and no request error (analyzer audit r1 MINOR)."""
+        reqs = [{"name": f"c{i}", "arr": i * 5.0, "L": 8192 + (1024 if i < 3 else 4096), "out": 2} for i in range(6)]
+        w = build_r(self.tmp / "raw", reqs)
+        recs = w.cells[0][3]
+        for r in recs:
+            if r["request_id"] == "c5":
+                r["error"] = "Scheduler hit an exception"
+        r = A.q1_q3_q4(A.Raw(w.finish()), B=50)
+        self.assertEqual(r["per_cell"][0]["n"]["CC"], 2)                 # c3, c4 (4096); c0-c2 (1024 < 2048) and c5 (error) out
+
     def test_q3_labels(self):
         for j, (rc, lab) in enumerate(((1.0, "OK_FOR_MARGIN"), (1.08, "MARGIN_TOO_SMALL"))):
             raw = A.Raw(build_r(self.tmp / f"q3{j}", rs_reqs(40, lambda i: 1.0), r_cn=rc).finish())
@@ -552,6 +607,18 @@ class TestQ6(TmpCase):
         self.assertFalse(A.edge_in_zone([b + d + 1e-6], a, b))
         self.assertTrue(A.edge_in_zone([10.0, 100.2, 500.0], a, b))
         self.assertFalse(A.edge_in_zone([10.0, 500.0], a, b))
+
+    def test_log_join_unverified_blocks_fail_too(self):
+        """Analyzer audit r1 MINOR (E6): with the line numbers shifted by one the join is unverified -> chunk_left INCONCLUSIVE(LOG_JOIN) whatever Wilson says, FAIL included."""
+        r = self.q6(mut=("m1", "late_stamp"))              # numbers join right, stamps disagree -> unverified; the Wilson FAIL of m1 must not stand
+        f = r["fields"]["chunk_left"]
+        self.assertEqual(f["wilson_label_before_join_check"], "FAIL")
+        self.assertEqual(f["label"], "INCONCLUSIVE(LOG_JOIN)")
+        self.assertEqual(r["log_join_time_consistency"][0], 0)
+        r = self.q6(mut=("fwd+1",))                         # E6: line numbers shifted by one
+        self.assertEqual(r["fields"]["chunk_left"]["label"], "INCONCLUSIVE(LOG_JOIN)")
+        self.assertLess(r["log_join_time_consistency"][0], 0.99 * r["log_join_time_consistency"][1])
+        self.assertNotEqual(r["label"], "PASS")
 
     def test_m2_survives_with_a_huge_delta(self):
         """B-2 reverse test: with delta -> infinity every iteration is undeterminable and the m2 defect is no longer FAIL (why delta is fixed before the data)."""
@@ -828,6 +895,17 @@ class TestQ12(TmpCase):
         r = self.run12("f", realized=False)
         self.assertEqual(r["label"], "INCONCLUSIVE(NOT_REALIZED)")
 
+    def test_m0_scene_error_flagged(self):
+        ref = {n: [1, 2, 3] for n in names46()}
+        w = RawW(self.tmp / "m0e")
+        build_q12(w, dict(ref), dict(ref), ref)
+        m0cell = next(c for c in w.cells if c[0].bid == "M0" and c[1] == "q12")
+        m0cell[3][5]["error"] = "stream error: x"
+        r = A.q12(A.Raw(w.finish()), B=50)
+        self.assertTrue(r["m0_scene_error_flag"])
+        self.assertEqual(r["m0_scene_request_errors"], ["D5"])
+        self.assertIn("no M1 group realized", r["not_realized_rule"])
+
     def test_unstable_ref_excluded(self):
         r = self.run12("g", ref_unstable=("P3", "P4"))
         self.assertEqual(r["ref_unstable_excluded"], ["P3", "P4"])
@@ -981,13 +1059,16 @@ class TestQ8(TmpCase):
         self.assertEqual(r["label"], "INCONCLUSIVE(NOT_REALIZED)")
 
 
-def c1b_trial(b, tid, phase, parks=1, refuse=1, complete=True, max_parked=1, t=None):
+def c1b_trial(b, tid, phase, parks=1, refuse=1, complete=True, max_parked=1, t=None, resume_between=False, problems=(), resume_end=False):
     e0, l0 = b.mark()
     t = t if t is not None else T0 + 1000 + 50 * len(b.ev)
     it = getattr(b, "_it", 0)
     for j in range(parks):
         it += 1
         b.e({"ev": "park", "iter": it, "t": t - OFF + 1.0, "wall": t + 1.0, "rid": f"C1.{tid}.L", "reason": "urgent", "c": {"max_parked": max_parked}})
+        if resume_between or (resume_end and j == parks - 1):
+            it += 1
+            b.e({"ev": "resume", "iter": it, "t": t - OFF + 1.5, "wall": t + 1.5, "rid": f"C1.{tid}.L", "kind": "parked", "position": 0, "prefilled": 8192, "c": {"max_parked": max_parked}})
     for j in range(refuse):
         it += 1
         b.e({"ev": "refuse", "iter": it, "t": t - OFF + 2.8, "wall": t + 2.8, "rid": f"C1.{tid}.S1", "why": "max_parked", "c": {"max_parked": max_parked}})
@@ -995,7 +1076,7 @@ def c1b_trial(b, tid, phase, parks=1, refuse=1, complete=True, max_parked=1, t=N
     e1, l1 = b.mark()
     recs = [{"rid": f"C1.{tid}.{n}", "name": n, "meta": {"trial": tid, "phase": phase}, "max_new": m, "n_tokens": m if (complete or n != "S2") else 0, "error": None,
              "finish": "length"} for n, m in (("L", 64), ("S1", 1), ("S2", 1))]
-    return {"tid": tid, "phase": phase, "problems": [], "t0": t, "events_bytes0": e0, "events_bytes1": e1, "log_bytes0": l0, "log_bytes1": l1}, recs
+    return {"tid": tid, "phase": phase, "problems": list(problems), "t0": t, "events_bytes0": e0, "events_bytes1": e1, "log_bytes0": l0, "log_bytes1": l1}, recs
 
 
 class TestQ7(TmpCase):
@@ -1016,6 +1097,7 @@ class TestQ7(TmpCase):
 
     def test_c1b_pass_on_first_realized(self):
         r, sel = self.c1b("a", [[{"refuse": 0}] * 3, [{}, {}, {"refuse": 0}], [{}] * 3, [{}] * 3])
+        self.assertEqual(r["zero_park_trials_not_realized"], [])
         self.assertEqual(sel["c1b"]["variant"], 1)
         self.assertEqual(r["label"], "PASS")
         self.assertAlmostEqual(r["table"][1]["trials"][0]["t3_s_after_t0"], 2.8, places=6)
@@ -1026,8 +1108,43 @@ class TestQ7(TmpCase):
         self.assertEqual(r["label"], "FAIL")
         r, _ = self.c1b("c", [[{}] * 3, [{}] * 3, [{}] * 3, [{"complete": False}, {}, {}]])
         self.assertEqual(r["label"], "FAIL")
-        r, _ = self.c1b("d", [[{"max_parked": 2}, {}, {}]] + [[{}] * 3] * 3)
+        r, _ = self.c1b("d2", [[{}] * 3, [{"parks": 2, "resume_between": True}, {}, {}]] + [[{}] * 3] * 2)     # two sequential parks: parks >= 2
         self.assertEqual(r["label"], "FAIL")
+
+    def test_u1_counter_is_not_the_quantity(self):
+        """U1: the engine counter max_parked (cannot exceed 1 in the K = 1 engine) no longer decides; a counter of 2 with one park and its resume is no violation."""
+        r, _ = self.c1b("u1", [[{"max_parked": 2, "resume_end": True}, {}, {}]] + [[{}] * 3] * 3)
+        self.assertEqual(r["label"], "PASS")
+        self.assertEqual(r["table"][0]["trials"][0]["max_parked_counter_descriptive"], 2)
+        self.assertEqual(r["table"][0]["trials"][0]["concurrent_park_violations"], 0)
+
+    def test_u1_concurrent_parks_reconstruction(self):
+        ev = [{"ev": "park", "rid": "a", "iter": 1}, {"ev": "resume", "rid": "a", "iter": 2}, {"ev": "park", "rid": "b", "iter": 3}, {"ev": "abort_parked", "rid": "b", "iter": 4},
+              {"ev": "park", "rid": "c", "iter": 5}]
+        cp = A.concurrent_parks(ev)
+        self.assertEqual((cp["violations"], cp["max_concurrent"], cp["unmatched_ends"]), ([], 1, 0))
+        cp = A.concurrent_parks(ev + [{"ev": "park", "rid": "d", "iter": 6}])
+        self.assertEqual(len(cp["violations"]), 1)
+        self.assertEqual(cp["violations"][0]["while_parked"], ["c"])
+        self.assertEqual(cp["max_concurrent"], 2)
+        self.assertTrue(A.c1b_violation({"parks": 1, "concurrent_park_violations": 1, "complete": True}))
+        self.assertFalse(A.c1b_violation({"parks": 1, "concurrent_park_violations": 0, "complete": True}))
+
+    def test_u3_zero_parks_is_not_realized_not_fail(self):
+        """U3: a trial with 0 parks is "not realized" in any variant (was FAIL by the literal (ii))."""
+        r, sel = self.c1b("u3", [[{"parks": 0, "refuse": 0}] * 3, [{}] * 3, [{"parks": 0, "refuse": 0}, {}, {}], [{}] * 3])
+        self.assertEqual(sel["c1b"]["variant"], 1)
+        self.assertEqual(r["label"], "PASS")
+        self.assertEqual(len(r["zero_park_trials_not_realized"]), 4)
+        r, sel = self.c1b("u3b", [[{"parks": 0, "refuse": 0}] * 3] * 4)
+        self.assertEqual(r["label"], "INCONCLUSIVE(NOT_REALIZED)")
+
+    def test_c1b_problem_trials_excluded_like_the_other_closed_cells(self):
+        """Analyzer audit r1 MINOR: a trial with problems counts neither for realization nor as a violation (listed with what it would have been)."""
+        r, sel = self.c1b("pr", [[{"parks": 2, "problems": ("server died during the trial",)}, {}, {"problems": ("x",)}], [{}] * 3, [{}] * 3, [{}] * 3])
+        self.assertEqual(r["label"], "PASS")
+        self.assertEqual(sel["c1b"]["variant"], 1)                       # variant 0 has 1 clean trial with a refuse: not >= 2
+        self.assertEqual([x["would_violate"] for x in r["excluded_problem_trials"]], [True, False])
 
     def test_c1b_not_realized(self):
         r, sel = self.c1b("e", [[{"refuse": 0}] * 3, [{"refuse": 0}, {}, {"refuse": 0}], [{"refuse": 0}] * 3, [{"refuse": 0}] * 3])
@@ -1043,11 +1160,13 @@ class TestQ7(TmpCase):
             e0, l0 = b.mark()
             t = T0 + 500 * (i + 1)
             it0 = getattr(b, "_it", 0)
-            for j, (gate, ch, cp, pr, refused, park, ln) in enumerate(its):
+            for j, row in enumerate(its):
+                gate, ch, cp, pr, refused, park, ln = row[:7]
+                left = row[7] if len(row) > 7 else None
                 it = it0 + j + 1
                 if sync:
                     b.e({"ev": "iter_sync", "iter": it, "t": t, "t_sync": t, "forward_ct": 1})
-                b.e({"ev": "cost", "iter": it, "t": t, "gate": gate, "chunk_rid": ch, "can_pause": cp, "parked_rid": pr, "decode_park_refused": refused, "use": "cost"})
+                b.e({"ev": "cost", "iter": it, "t": t, "gate": gate, "chunk_rid": ch, "can_pause": cp, "parked_rid": pr, "decode_park_refused": refused, "use": "cost", "chunk_left": left})
                 if park:
                     b.e({"ev": "park", "iter": it, "t": t, "wall": t + OFF, "rid": ch, "reason": "decode", "c": {"max_parked": 1}})
                 if ln is not None:
@@ -1073,6 +1192,15 @@ class TestQ7(TmpCase):
         ne = [[(False, None, False, None, False, False, 2)]]
         self.assertEqual(self.gate_cell("f4", "C2", "FN", ne, sync=False)["label"], "INCONCLUSIVE(NOT_ENGAGED)")
 
+    def test_fn_new_token_against_chunk_left(self):
+        """Analyzer audit r1 MINOR: a #new-seq 1 line of a gate-on FN iteration with #new-token (1024 here) > chunk_left is a contradiction."""
+        ok = [[(True, "x", False, None, False, False, 1, 1024)]]
+        self.assertEqual(self.gate_cell("n1", "C2", "FN", ok, sync=False)["label"], "PASS")
+        over = [[(True, "x", False, None, False, False, 1, 1000)]]
+        r = self.gate_cell("n2", "C2", "FN", over, sync=False)
+        self.assertEqual(r["label"], "FAIL")
+        self.assertIn("chunk_left", r["contradictions"][0]["what"])
+
     def test_fp1_gate(self):
         ok = [[(True, "x", True, None, False, True, None), (True, "y", False, "x", True, False, 1), (True, None, False, "x", False, False, None)]]
         self.assertEqual(self.gate_cell("p1", "C1", "FP1", ok)["label"], "PASS")
@@ -1083,7 +1211,7 @@ class TestQ7(TmpCase):
         admitted = [[(True, "x", True, None, False, True, 1)]]
         self.assertEqual(self.gate_cell("p4", "C1", "FP1", admitted)["label"], "FAIL")
 
-    def c34(self, name, diff=None, sigdiff=False, empty_prog=None):
+    def c34(self, name, diff=None, sigdiff=False, empty_prog=None, no_ids=(), extra_park_c4=False):
         w = RawW(self.tmp / name)
         for bid in ("C3", "C4"):
             b = w.boot(bid, bid)
@@ -1097,22 +1225,118 @@ class TestQ7(TmpCase):
                         b.l(pline(t + OFF + 1, 6, 1, 8192 if not (sigdiff and bid == "C4") else 4096))
                         b.e({"ev": "park", "iter": 1, "t": t, "wall": t + OFF, "reason": "urgent" if not (diff == "reason" and bid == "C4" and i == 1) else "decode"})
                         b.e({"ev": "resume", "iter": 2, "t": t, "wall": t + OFF, "kind": "parked", "position": 0, "prefilled": 8192})
+                        if extra_park_c4 and bid == "C4" and i == 1:             # COST_LOG-free arm parks once more: changes the signature (resume list) -> mismatched pair
+                            b.e({"ev": "park", "iter": 3, "t": t, "wall": t + OFF, "reason": "urgent"})
+                            b.e({"ev": "resume", "iter": 4, "t": t, "wall": t + OFF, "kind": "parked", "position": 0, "prefilled": 16384})
                         e1, l1 = b.mark()
                         tid = f"{prog}-{i}"
                         trials.append({"tid": tid, "phase": "x", "problems": [], "t0": t, "events_bytes0": e0, "events_bytes1": e1, "log_bytes0": l0, "log_bytes1": l1})
-                        ids = [1, 2] if not (diff == "ids" and bid == "C4" and prog == "c1a" and i == 2) else [1, 3]
-                        recs.append({"rid": f"{bid}.{tid}.L", "name": "L", "meta": {"trial": tid}, "out_ids": ids if prog == "c1a" else None, "lp": [0.1, 0.2] if prog == "c1a" else None})
+                        ids = [1, 2] if not (diff == "ids" and bid == "C4" and prog == "c1b" and i == 2) else [1, 3]
+                        names = {"c1a": ("L", "S1", "S2"), "c1b": ("L", "S1", "S2"), "c1c": ("F0", "F1")}[prog]
+                        for nm in names:
+                            keep = not ((prog, nm) in A.C34_NOT_STORED or (bid == "C4" and prog in no_ids and nm != "L"))
+                            recs.append({"rid": f"{bid}.{tid}.{nm}", "name": nm, "kind": "closed", "meta": {"trial": tid}, "out_ids": ids if keep else None, "lp": None})
+                        recs.append({"rid": f"{bid}.{tid}.D0", "name": "D0", "kind": "decoder", "meta": {"trial": tid}, "out_ids": None, "lp": None})
                 w.cell(b, prog, "closed", recs, trials=trials)
         return A.q7_c3c4(A.Raw(w.finish()))
 
     def test_c3_c4(self):
-        self.assertEqual(self.c34("a")["label"], "PASS")
-        self.assertEqual(self.c34("b", diff="ids")["label"], "FAIL")
+        r = self.c34("a")
+        self.assertEqual(r["label"], "PASS")
+        self.assertEqual(r["c1a"]["requests_not_stored_by_design"], 3)          # c1a S1 (runner keeps no ids), disclosed
+        self.assertEqual([r[p]["output_not_compared_pairs"] for p in ("c1a", "c1b", "c1c")], [0, 0, 0])
+        b = self.c34("b", diff="ids")
+        self.assertEqual(b["label"], "FAIL")
+        self.assertEqual(b["c1b"]["label"], "FAIL")                             # c1b outputs are compared now (M-4)
         self.assertEqual(self.c34("c", diff="reason")["label"], "FAIL")
         r = self.c34("d", sigdiff=True)
         self.assertEqual(r["label"], "INCONCLUSIVE")
         self.assertEqual(r["c1a"]["pairs"], 0)
         self.assertEqual(self.c34("e", empty_prog="c1c")["c1c"]["label"], "INCONCLUSIVE")
+
+    def test_m4_output_not_compared_is_inconclusive(self):
+        """M-4: a signature-equal pair whose compared outputs are not all stored (c1b S1 / S2 ids missing on C4) is counted; > 0 -> that program INCONCLUSIVE (never a silent PASS)."""
+        r = self.c34("m4", no_ids=("c1b",))
+        self.assertEqual(r["c1b"]["label"], "INCONCLUSIVE")
+        self.assertEqual(r["c1b"]["output_not_compared_pairs"], 3)
+        self.assertEqual(r["c1b"]["output_not_compared"][0]["requests_without_stored_output"], ["S1", "S2"])
+        self.assertEqual(r["c1a"]["label"], "PASS")
+        self.assertEqual(r["label"], "INCONCLUSIVE")
+
+    def test_u2_signature_mismatch_descriptive(self):
+        """U2: a COST_LOG-free extra park makes the pair signature-mismatched (no FAIL, registered (iii)); the mismatch and its park / resume difference are reported."""
+        r = self.c34("u2", extra_park_c4=True)
+        self.assertEqual(r["c1a"]["label"], "PASS")
+        d = r["c1a"]["descriptive_signature_mismatch"]
+        self.assertEqual((d["pairs"], d["park_resume_seq_differs"]), (1, 1))
+        self.assertEqual(r["c1a"]["pairs"], 2)
+        self.assertIn("C3 대 C4 PASS는 서명이 같은 짝의 출력과 정지 reason이 같다는 뜻이다. COST_LOG가 정지·재개 궤적을 바꾸지 않았다는 뜻이 아니다.", A.CAVEATS["C_closed"])
+        self.assertEqual(len(A.CAVEATS["C_closed"]), 4)
+
+
+# ------------------------------------------------------------------ Q5 (b): serve_chunk_time rev2 method on the A/B pair --------------------------------------------------
+def dline(wall, fwd, b, ctx):
+    return f"[{stamp(wall)}] Decode batch [{fwd}], #running-req: {b}, #full token: {ctx}, full token usage: 0.01, mamba usage: 0.01, cuda graph: True, gen throughput (token/s): 1.00, #queue-req: 0\n"
+
+
+def ab_cell(w, bid, kind, k, r_new, n_groups=40, orphan=True, t0=T0):
+    """Two decoders stream one token per decode step (s = the job2 decode model at b 2, ctx 4000, exactly); between two of their tokens a new request of length L is prefilled
+    in one Prefill line (time r_new x F(L) + c0).  The rev2 gap minus s minus c0 over F(L) is r_new by construction.  `orphan`: one extra Prefill line whose length matches no request."""
+    dm = CFG["decode_model"]
+    s_model = dm["a0_s"] + dm["a1_s_per_req"] * 2 + dm["a2_s_per_tok"] * 4000
+    b = w.boot(bid, kind)
+    a = b.mark()
+    t, fc, lag = t0, 50, 0.002
+    dec = {f"d{i}": [] for i in range(2)}
+    news = []
+    for g in range(n_groups + (1 if orphan else 0)):
+        for _ in range(3):
+            t += s_model
+            fc += 1
+            b.l(dline(t + OFF - 0.0003, fc, 2, 4000))
+            for d in dec.values():
+                d.append(t + lag)
+        L = 2048 + 97 * g if g < n_groups else 3001
+        P = r_new * Fn(L) + C0
+        fc += 1
+        b.l(pline(t + OFF + P - 0.0005, fc, 1, L, 2))
+        t += P + s_model
+        fc += 1
+        for d in dec.values():
+            d.append(t + lag)
+        if g < n_groups:
+            news.append({"request_id": f"n{g}", "rid": f"{bid}.n{g}", "input_len": L, "t_send_ns": (t - P - s_model) * 1e9, "t_first_ns": (t - s_model + lag) * 1e9,
+                         "chunks_ms": [[(P + lag) * 1e3, 1]], "n_tokens": 1, "error": None})
+    recs = [{"request_id": n, "rid": f"{bid}.{n}", "input_len": 512, "t_send_ns": (t0 - 1.0) * 1e9, "t_first_ns": (t0 - 0.5) * 1e9,
+             "chunks_ms": [[(x - t0 + 1.0) * 1e3, j + 1] for j, x in enumerate(v)], "n_tokens": len(v), "error": None} for n, v in dec.items()] + news
+    w.cell(b, f"w{k}" if kind == "R" else f"ab_off_w{k}", "window", recs, extra=window_extra(k), ev=(a[0], None), lg=(a[1], None), plan_cell={"k": k})
+    return w
+
+
+class TestQ5(TmpCase):
+    def test_u5_new_request_r_c0_on_both_cells(self):
+        k = S.AB_WINDOWS[0]
+        w = RawW(self.tmp / "ab")
+        ab_cell(w, f"R_w{k}", "R", k, 1.05)
+        ab_cell(w, f"AB_OFF_w{k}", "AB_OFF", k, 1.00)
+        raw = A.Raw(w.finish())
+        r = A.q5(raw, B=300)[str(k)]["new_request_r_c0_client_method"]
+        self.assertEqual(r["on"]["n"], 40)
+        self.assertEqual(r["off"]["n"], 40)
+        self.assertEqual(r["on"]["n_all_lengths"], 40)                     # the orphan line (L 3001, no such request) is dropped by rev2 (i)
+        self.assertAlmostEqual(r["on"]["median"], 1.05, places=3)
+        self.assertAlmostEqual(r["off"]["median"], 1.00, places=3)
+        self.assertAlmostEqual(r["median_on_minus_off"], 0.05, places=3)
+        lo, hi = r["median_on_minus_off_ci95"]
+        self.assertTrue(lo <= 0.05 <= hi)
+        self.assertNotIn("label", r)
+        self.assertIn("rev2", r["method"])
+
+    def test_sct_groups_rule_a(self):
+        L = [{"kind": "Decode", "ct": 1, "ns": None, "nt": None, "ca": None, "t": 0.0}, {"kind": "Prefill", "ct": 2, "ns": 1, "nt": 3000, "ca": 0, "t": 1.0},
+             {"kind": "Prefill", "ct": 3, "ns": 1, "nt": 3000, "ca": 0, "t": 2.0}, {"kind": "Prefill", "ct": 5, "ns": 1, "nt": 3000, "ca": 100, "t": 3.0},
+             {"kind": "Prefill", "ct": 7, "ns": 2, "nt": 3000, "ca": 0, "t": 4.0}, {"kind": "Prefill", "ct": 9, "ns": 1, "nt": 8192, "ca": 0, "t": 5.0}]
+        self.assertEqual([g["t0"] for g in A.sct_groups(L)], [1.0])          # counter-1 predecessor, cached tokens, 2 seqs, a full chunk: all out
 
 
 # ------------------------------------------------------------------ Q9 / end to end ---------------------------------------------------------------------------------
@@ -1143,6 +1367,47 @@ class TestQ9(TmpCase):
         self.assertEqual(r["label"], "FAIL")
         self.assertIn("M1.r1", [f["dir"] for f in r["failed"]])
 
+    def test_m1_window_request_error_fails(self):
+        """Analyzer audit r1 M-1 (E1): a request error in an R window (not aborted at drain) is a Q9 FAIL; an abort at drain is not."""
+        w = build_r(self.tmp / "w", rs_reqs(3))
+        recs = w.cells[0][3]
+        recs[1]["error"] = "Scheduler hit an exception"
+        r = A.q9(A.Raw(w.finish()))
+        self.assertEqual(r["label"], "FAIL")
+        self.assertIn("request error in w31", " ".join(r["failed"][0]["why"]))
+        w = build_r(self.tmp / "w2", rs_reqs(3))
+        recs = w.cells[0][3]
+        recs[1]["error"], recs[1]["aborted_at_drain"] = "abort", True
+        self.assertEqual(A.q9(A.Raw(w.finish()))["label"], "PASS")
+
+    def test_m2_r14_progress(self):
+        """Analyzer audit r1 M-2: DESIGN_kpark_engine R14 on ITER_SYNC boots.  The world without the D2-like forced resume leaves a parked request through idle iterations -> FAIL."""
+        ok = A.q9(A.Raw(build_r(self.tmp / "ok", rs_reqs(4)).finish()))
+        self.assertEqual(ok["label"], "PASS")
+        row = ok["r14"]["R_w31.r1"]
+        self.assertGreater(row["parked_iterations"], 0)
+        self.assertEqual((row["violations_a"], row["violations_b"]), (0, 0))
+        bad = A.q9(A.Raw(build_r(self.tmp / "bad", rs_reqs(4), mut=("r14",)).finish()))
+        self.assertEqual(bad["label"], "FAIL")
+        self.assertGreater(bad["r14"]["R_w31.r1"]["violations_b"], 0)
+        self.assertGreater(bad["r14"]["R_w31.r1"]["violations_a"], 0)
+        self.assertIn("R14 progress violation", " ".join(bad["failed"][0]["why"]))
+
+    def test_r14_rules_and_scope(self):
+        class Bt:
+            sync = {1: {"parked_rid": "p", "n_running": 0, "chunk_rid": None}, 2: {"parked_rid": "p", "n_running": 3, "chunk_rid": None},
+                    3: {"parked_rid": "p", "n_running": 0, "chunk_rid": None}, 4: {"parked_rid": "p", "n_running": 0, "chunk_rid": None}, 5: {"parked_rid": None}}
+            comp = {1: {"comp": [["p", 8192, 8192]]}, 3: {"comp": [["x", 100, 0]]}}
+        r = A.r14_check(Bt)
+        self.assertEqual([v["iter"] for v in r["violations_a"]], [4])          # 1: parked progresses; 2: decode runs; 3: another request admitted (premise of (a) false)
+        self.assertEqual([v["iter"] for v in r["violations_b"]], [4])
+        self.assertEqual(r["undeterminable_no_next_sync"], 1)
+        w = RawW(self.tmp / "c4")
+        b = w.boot("C4", "C4")
+        w.cell(b, "c1a", "closed", [], trials=[])
+        r = A.q9(A.Raw(w.finish()))
+        self.assertEqual([x["id"] for x in r["r14_not_judgeable"]], ["C4"])
+
     def test_cost_events_against_echo(self):
         w = RawW(self.tmp / "e")
         b = w.boot("M1", "M1")
@@ -1151,6 +1416,12 @@ class TestQ9(TmpCase):
         r = A.q9(A.Raw(w.finish()))
         self.assertEqual(r["label"], "FAIL")
         self.assertIn("cost events without a cost block", " ".join(r["failed"][0]["why"]))
+
+
+def registered_q10(sha, n_r):
+    import hashlib
+    return {"label": "UNRESOLVED", "input_sha256": sha, "registered_reps": True, "reps": 1000, "seed": 20261218, "windows": list(A.Q10_WINDOWS), "kinds_multiplied": ["parked", "yield"],
+            "arms": ["K1", "FN kpark"], "N_R": n_r, "script_sha256": hashlib.sha256(A.Q10_SCRIPT.read_bytes()).hexdigest()}
 
 
 class TestEndToEnd(TmpCase):
@@ -1176,6 +1447,9 @@ class TestEndToEnd(TmpCase):
         self.assertTrue(res["not_measured"])
         js = json.loads((out / "CG_RESULT.json").read_text())
         self.assertEqual(list(js)[0], "first_line")
+        ck = res["clock"][0]                                  # analyzer audit r1 MINOR: boot-event-only offset beside the registered one
+        self.assertAlmostEqual(ck["offset_boot_event_only"], OFF, places=3)
+        self.assertIsNotNone(ck["offset_minus_boot_only_s"])
         rs = json.loads((out / "rs_distribution.json").read_text())
         self.assertEqual(rs["N_R"], 105)
         # Q10 merge guard: a result from another input is refused
@@ -1184,9 +1458,33 @@ class TestEndToEnd(TmpCase):
         with self.assertRaises(RuntimeError):
             A.analyze(raw, out, q10_path=bad, B=50)
         good = self.tmp / "q10g.json"
-        good.write_text(json.dumps({"label": "UNRESOLVED", "input_sha256": res["rs_distribution_sha256"]}))
+        reg = registered_q10(res["rs_distribution_sha256"], 105)
+        good.write_text(json.dumps(reg))
         res2 = A.analyze(raw, out, q10_path=good, B=50)
         self.assertIn("FN − N3", res2["branch_sec8"]["8-1"])
+        # B-1: the result carries the analyzer's and the replay's own sha256
+        import hashlib
+        self.assertEqual(res2["analyzer_sha256"], hashlib.sha256(Path(A.__file__).read_bytes()).hexdigest())
+        self.assertEqual(res2["q10_replay_sha256"], hashlib.sha256(A.Q10_SCRIPT.read_bytes()).hexdigest())
+        # M-6: a non-registered replay (dry run reps 50, other seed / windows / kinds / arms / script) is refused
+        for bad_field in ({"registered_reps": False, "reps": 50}, {"registered_reps": False}, {"reps": 50}, {"seed": 1}, {"windows": reg["windows"][:15]}, {"kinds_multiplied": ["parked"]}, {"arms": ["K1", "FN"]},
+                          {"script_sha256": "0" * 64}, {"N_R": 104}, {"label": "PASS"}, {"input_sha256": "0" * 64}):
+            p = self.tmp / "q10x.json"
+            p.write_text(json.dumps(dict(reg, **bad_field)))
+            with self.assertRaises(RuntimeError, msg=bad_field):
+                A.analyze(raw, out, q10_path=p, B=50)
+
+    def test_q12_pass_goes_on_the_first_line(self):
+        w = RawW(self.tmp / "raw")
+        ref = {n: [1, 2, 3] for n in names46()}
+        build_q12(w, dict(ref), dict(ref), ref)
+        res = A.analyze(w.finish(), self.tmp / "out", B=50)
+        self.assertEqual(res["labels"]["Q12"], "PASS")
+        self.assertTrue(res["first_line"].startswith(A.FIRST_LINE))
+        self.assertIn("Q12 = PASS: 출력이 같다는 확인이 아니다(46요청, 한 장면).", res["first_line"])
+        a4 = res["branch_sec8"]["8-4"]
+        self.assertEqual(set(a4["q7_cells"]), {"C1b", "C1c", "C2a", "C3_vs_C4", "R", "C3_vs_C4.c1a", "C3_vs_C4.c1b", "C3_vs_C4.c1c"})
+        self.assertIn("C1b", a4["q7_cells_not_pass"])                       # no closed cell in this raw dir: every closed Q7 cell is named for redesign
 
     def test_no_arm_comparison_or_serving_label(self):
         src = Path(A.__file__).read_text()
@@ -1232,6 +1530,24 @@ class TestQ10(unittest.TestCase):
         self.assertLess(Q.run_arm("K1", w, lambda: 3.0)["ok"], base)
         fn = Q.run_arm("FN kpark", w, lambda: 3.0)
         self.assertEqual(fn["applied"], {"parked": 0, "yield": 0, "trivial_unmultiplied": 0})
+
+    def test_registered_constants_match_the_analyzer_merge_guard(self):
+        import posthoc_engine_retune as PR
+        self.assertEqual(tuple(PR.TUNE), A.Q10_WINDOWS)
+        self.assertEqual(tuple(self.Q.WINDOWS), A.Q10_WINDOWS)
+        self.assertEqual((self.Q.SEED, tuple(self.Q.KINDS), (self.Q.ARM_P, self.Q.ARM_N)), (A.Q10_SEED, A.Q10_KINDS, A.Q10_ARMS))
+
+    def test_output_carries_script_and_raw_input_sha(self):
+        d = Path(tempfile.mkdtemp())
+        try:
+            p = d / "rs.json"
+            p.write_text(json.dumps({"units": [{"unit": f"u{i}", "r_sim": [1.0]} for i in range(99)]}))
+            r = self.Q.run(p, reps=3)
+            import hashlib
+            self.assertEqual(r["script_sha256"], hashlib.sha256(Path(self.Q.__file__).read_bytes()).hexdigest())
+            self.assertEqual(len(r["raw_inputs_sha256"]), 2)
+        finally:
+            shutil.rmtree(d)
 
     def test_insufficient_runs_no_replay(self):
         d = Path(tempfile.mkdtemp())

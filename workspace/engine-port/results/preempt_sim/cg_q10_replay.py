@@ -17,6 +17,8 @@ Registered (copied before any code):
   meaning            FP1_ABOVE: with the measured resume-chunk time distribution the replay still puts FP1 above FN (not a serving gain).  FP1_BELOW: the resume cost
                      exceeds the parking gain in the replay ("parking hurts in serving" is not written).  UNRESOLVED: not distinguished in the replay ("equal" is not written).
 kpark_sim.py is not edited: Q10Engine subclasses kpark_sim.KEngine and is injected as kpark_sim.KEngine only inside run_arm (restored afterwards).
+Output carries script_sha256 (this file) and raw_inputs_sha256 (git-ignored Job 3 idle.json files the replay reads, ps_digest.raw_inputs convention); cg_analyze.py merges
+the result only for the registered run (registered_reps, seed, 16 TUNE windows, kinds, arms, script sha; analyzer audit r1 M-6 / B-1).
 
   cg_q10_replay.py --rs DIR/rs_distribution.json --out Q10.json [--reps 1000] [--procs N]
 """
@@ -38,6 +40,7 @@ import cost_rule_sim as CRS  # noqa: E402
 import kpark_sim as KP  # noqa: E402
 import posthoc_engine_retune as PR  # noqa: E402
 import ps_engine as E  # noqa: E402
+import ps_load as LD  # noqa: E402
 import ps_run as R  # noqa: E402
 
 SEED = 20261218
@@ -176,12 +179,25 @@ def point(units, windows):
     return 100.0 * sum(v["ok_K1"] for v in per.values()) / tot - 100.0 * sum(v["ok_FN"] for v in per.values()) / tot, per
 
 
+def script_sha256():
+    return hashlib.sha256(Path(os.path.abspath(__file__)).read_bytes()).hexdigest()
+
+
+def raw_inputs_sha256():
+    out = {}
+    for b in LD.JOB3_BOOTS:
+        p = LD.boot_dir(LD.JOB3, b) / "idle.json"
+        out[f"{LD.JOB3}/{b}/idle.json"] = hashlib.sha256(p.read_bytes()).hexdigest() if p.exists() else None
+    return out
+
+
 def run(rs_path, reps=REPS, procs=None, windows=WINDOWS):
     txt = Path(rs_path).read_text()
     sha = hashlib.sha256(txt.encode()).hexdigest()
     rs = json.loads(txt)
     units = [u["r_sim"] for u in rs["units"] if u["r_sim"]]
-    out = {"label_note": LABEL, "input_sha256": sha, "N_R": len(units), "reps": reps, "seed": SEED, "windows": list(windows), "arms": [ARM_P, ARM_N], "kinds_multiplied": list(KINDS)}
+    out = {"label_note": LABEL, "input_sha256": sha, "N_R": len(units), "reps": reps, "seed": SEED, "windows": list(windows), "arms": [ARM_P, ARM_N], "kinds_multiplied": list(KINDS),
+           "script_sha256": script_sha256(), "raw_inputs_sha256": raw_inputs_sha256()}
     if len(units) < MIN_NR:
         out.update(label="INSUFFICIENT", note="N_R < 100: replay not run")
         return out

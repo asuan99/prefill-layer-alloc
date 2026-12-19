@@ -431,6 +431,17 @@ class TestRunnerFlow(RunnerBase):
         self.check_s2_variant_wiring(recs, self.read_recs(out / "cells" / "C1" / "c1b"))      # harness audit r2 N-1
         c1c = self.read_recs(out / "cells" / "C1" / "c1c")
         self.assertEqual(len(c1c), S.FLOOD_REPS * (S.FLOOD_DEC_N + S.FLOOD_N))
+        # analyzer audit r1 M-4: c1b (L, S1, S2) and c1c flood requests keep their output ids (for C3 vs C4 (i)) without asking for logprobs
+        for r in self.read_recs(out / "cells" / "C1" / "c1b") + [x for x in c1c if x["kind"] != "decoder"]:
+            self.assertTrue(r.get("out_ids"), r["rid"])
+            self.assertIsNone(r.get("lp"), r["rid"])
+        asked = {x["rid"]: x["logprob"] for x in self.engine.requests}
+        self.assertTrue(any(".c1b-" in rid for rid in asked) and any(".c1c-" in rid for rid in asked))
+        for rid, lp in asked.items():
+            if ".c1b-" in rid or ".c1c-" in rid:
+                self.assertFalse(lp, rid)
+        for r in self.read_recs(out / "cells" / "C2" / "c2a"):
+            self.assertNotIn("out_ids", r)
         dec = [r for r in c1c if r["kind"] == "decoder"]
         for r in dec:                                            # per-chunk client receive times + cumulative token counts, decoders included
             ns = [c[1] for c in r["chunks_ms"]]
@@ -883,6 +894,75 @@ class TestRegisteredValues(unittest.TestCase):
         joined = "\n".join(S.SEAL_NOTES)
         for needle in ("PDMUX_CG_BOOTS", "M1 group order", "boot id is NOT in the seed", "Q9 / Q12 FAIL"):
             self.assertIn(needle, joined)
+
+
+class TestAnalyzerAuditR1(unittest.TestCase):
+    """Analyzer audit r1 (2026-12-19): B-1 seal list covers the analyzer and the Q10 replay; M-4 the runner keeps c1b / c1c ids without changing the request body."""
+
+    def test_b1_seal_list_covers_analyzer_and_replay_closure(self):
+        for f in ("results/preempt_engine/cg_analyze.py", "results/preempt_sim/cg_q10_replay.py", "tests/test_cg_analyze.py"):
+            self.assertIn(f, S.CG_SEAL_FILES)
+        for d, mod in ((PE, "cg_analyze"), (ENG / "results" / "preempt_sim", "cg_q10_replay")):
+            code = ("import sys, json; sys.path.insert(0, %r); import %s; print(json.dumps([m.__file__ for m in sys.modules.values() if getattr(m, '__file__', None)]))" % (str(d), mod))
+            r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=300, env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            rel = set()
+            for f in json.loads(r.stdout.strip().splitlines()[-1]):
+                try:
+                    x = Path(f).resolve().relative_to(ENG.resolve())
+                except ValueError:
+                    continue
+                if x.parts[0] in ("results", "scripts"):
+                    rel.add(str(x))
+            self.assertIn(f"results/{'preempt_engine' if mod == 'cg_analyze' else 'preempt_sim'}/{mod}.py", rel)
+            self.assertEqual(sorted(rel - set(S.CG_SEAL_FILES)), [], mod)
+        for f in S.CG_SEAL_FILES:
+            self.assertTrue((ENG / f).is_file(), f)
+
+    def test_b1_seal_list_covers_files_one_replay_opens(self):
+        code = r"""
+import sys, json, builtins, pathlib
+seen = set()
+_o = builtins.open
+def o(f, *a, **k):
+    seen.add(str(f)); return _o(f, *a, **k)
+builtins.open = o
+_rt, _rb = pathlib.Path.read_text, pathlib.Path.read_bytes
+pathlib.Path.read_text = lambda s, *a, **k: (seen.add(str(s)), _rt(s, *a, **k))[1]
+pathlib.Path.read_bytes = lambda s, *a, **k: (seen.add(str(s)), _rb(s, *a, **k))[1]
+sys.path.insert(0, %r)
+import cg_q10_replay as Q
+Q.run_arm("K1", Q.WINDOWS[0], lambda: 1.0); Q.run_arm("FN kpark", Q.WINDOWS[0])
+print(json.dumps(sorted(seen)))
+""" % str(ENG / "results" / "preempt_sim")
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=600, env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rel = set()
+        for f in json.loads(r.stdout.strip().splitlines()[-1]):
+            try:
+                x = Path(f).resolve().relative_to(ENG.resolve())
+            except ValueError:
+                continue
+            rel.add(str(x))
+        self.assertTrue(rel)
+        self.assertEqual(sorted(rel - set(S.CG_SEAL_FILES)), [])
+
+    def test_prereg_carries_the_decisions_u1_u6(self):
+        txt = sorted(PE.glob("PREREG_COSTGATE_GATE_rev1_*.html"))[0].read_text()
+        i = txt.index("<b>분석기 감사 r1 뒤 사용자 결정 (2026-12-19)</b>")
+        self.assertLess(txt.index("하네스 감사 r2(마지막) 등록 문장"), i)
+        self.assertLess(i, txt.index("<h2>0. 결정 근거와 상태</h2>"))
+        for u in ("<b>U1</b>", "<b>U2</b>", "<b>U3</b>", "<b>U4</b>", "<b>U5</b>", "<b>U6</b>", "<b>기계적 수리</b>"):
+            self.assertIn(u, txt[i:txt.index("<h2>0. 결정 근거와 상태</h2>")])
+        self.assertIn("C3 대 C4 PASS는 서명이 같은 짝의 출력과 정지 reason이 같다는 뜻이다. COST_LOG가 정지·재개 궤적을 바꾸지 않았다는 뜻이 아니다.", txt)
+        self.assertIn("\"Q7-C1b: 정지 ≥ 2 · 동시 정지 위반(U1) · 전 요청 미완료는 어느 변형에서든 FAIL. 정지 0회 trial은 미실현으로 센다(FAIL 아님). refuse 실현 판정만 첫 변형.\"", txt)
+        self.assertIn("<td>PASS / FAIL / INCONCLUSIVE</td><td>R 칸 <span", txt)
+        self.assertNotIn("<td>R 칸 · 닫힌 칸</td>", txt)
+
+    def test_m4_keep_ids_does_not_change_the_body(self):
+        spec = {"rid": "C1.c1b-v0-0.S2", "tag": "S-2048", "n": 2048, "max_new": 1, "slo": 1.5}
+        self.assertEqual(R.request_body(dict(spec, keep_ids=True)), R.request_body(spec))
+        self.assertNotIn("return_logprob", R.request_body(dict(spec, keep_ids=True)))
 
 
 class TestAuditRepairs(RunnerBase):

@@ -420,11 +420,11 @@ def cell_closed(cc: CellCtx) -> str:
         for v, (n2, d, m) in enumerate(S.C1B_S2_VARIANTS):
             s2 = {"name": "S2", "tag": f"S-{n2}", "n": n2, "out": 1, "delay": d, "slo": S.s_slo(cfg, n2, m)}
             for i in range(S.K1_REPS):
-                run_trial(cc, f"c1b-v{v}-{i}", f"k1_v{v}", [dict(L, delay=0.0), s1, s2])
+                run_trial(cc, f"c1b-v{v}-{i}", f"k1_v{v}", [dict(L, delay=0.0, keep_ids=True), dict(s1, keep_ids=True), dict(s2, keep_ids=True)])   # analyzer audit r1 M-4: ids kept for C3 vs C4 (i); body unchanged
     elif prog in ("c1c", "c2a"):
         dec = {"n": S.FLOOD_DEC_N, "prompt": S.FLOOD_DEC_PROMPT, "out": S.FLOOD_DEC_OUT}
         for i in range(S.FLOOD_REPS):
-            flood = [{"name": f"F{j}", "tag": f"flood-{j}", "n": S.FLOOD_LEN, "out": 1, "delay": S.FLOOD_DELAY_S} for j in range(S.FLOOD_N)]
+            flood = [{"name": f"F{j}", "tag": f"flood-{j}", "n": S.FLOOD_LEN, "out": 1, "delay": S.FLOOD_DELAY_S, "keep_ids": prog == "c1c"} for j in range(S.FLOOD_N)]   # M-4 (c1c only)
             run_trial(cc, f"{prog}-{i}", "flood", flood, decoders=dec)
     else:
         raise ValueError(f"unknown closed program {prog}")

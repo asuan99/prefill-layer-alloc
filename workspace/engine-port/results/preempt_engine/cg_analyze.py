@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Analyzer of the cost-formula-protection GPU gate Job, PREREG_COSTGATE_GATE rev1.1 (2026-12-19) + harness audits r1 / r2 conditions.
+"""Analyzer of the cost-formula-protection GPU gate Job, PREREG_COSTGATE_GATE rev1.1 (2026-12-19) + harness audits r1 / r2 conditions + analyzer audit r1 repairs and user decisions U1-U6 (2026-12-19).
 DRAFT, UNSEALED, not yet run on GPU raw data (none exists).  CPU only, stdlib only.  Reads a fetched raw dir (layout of cg_runner.py), writes JSON.
 Investment gate, not a serving result: nothing here is a serving gain, an arm comparison label or a sign of FP1 - FN in serving.
 
@@ -27,21 +27,41 @@ Q3 (CN r_k, pooled median, unit = request (R) / prompt (L first chunk), cluster 
 Q4, Q5: no label (descriptive).
 Q6 (per field n_running / ctx / chunk_left: agreement rate p over determinable iterations, Wilson 95 %, c = 0.99)
    determinable < 381 -> INCONCLUSIVE;  lo >= 0.99 -> PASS;  hi < 0.99 -> FAIL;  otherwise INCONCLUSIVE.   Overall: all three PASS -> PASS; any FAIL -> FAIL; else INCONCLUSIVE.
-Q7 (per cell)  C1b: a violation of {exactly 1 park, max_parked <= 1, every request complete} in ANY variant / trial -> FAIL; else the FIRST variant (registered order) with
-               refuse(why=max_parked) in >= 2 of 3 trials -> PASS; no such variant -> INCONCLUSIVE(NOT_REALIZED).
+   chunk_left only: the log-line join is unverified (line stamps inside the joined iteration interval in < 99 % of the time-checked lines, or none checked) -> INCONCLUSIVE(LOG_JOIN)
+   whatever the Wilson label, FAIL included (analyzer audit r1 MINOR: a wrong join can make FAIL as well as PASS).  Population = R window cells only (U4).
+Q7 (per cell)  Concurrent parks (U1, replaces the max_parked counter, which the K = 1 engine cannot raise above 1): events in file order; a park while another park has neither a
+               resume nor an abort_parked of its rid yet = a violation.
+               C1b (U3): trials with problems are excluded from realization and from violations (as in C1c / C2a / C3-C4; listed, their errors reach Q9).  A violation of
+               {parks >= 2, a concurrent park (U1), some request incomplete} in ANY variant / trial -> FAIL (a trial with 0 parks is "not realized", never FAIL); else the FIRST
+               variant (registered order) with refuse(why=max_parked) in >= 2 of its clean trials -> PASS; no such variant -> INCONCLUSIVE(NOT_REALIZED).
                C1c (FP1) / C2a (FN): any contradiction between a gate=true record and the behaviour (server log / events) -> FAIL; no gate-on iteration -> INCONCLUSIVE(NOT_ENGAGED); else PASS.
-               C3 vs C4: every signature-equal pair over all variants / trials compared; one difference -> FAIL; a program with 0 signature-equal pairs -> INCONCLUSIVE; else PASS.
-               R: max_parked counter > 1 in any R boot -> FAIL; else PASS.
+                 FN also: a #new-seq 1 line of a gate-on iteration with #new-token > the record's chunk_left is a contradiction (independent of cost.chunk_rid).
+               C3 vs C4: every signature-equal pair over all variants / trials compared (outputs of the compared requests + park / resume kind sequence); one difference -> FAIL;
+                 else a program with 0 signature-equal pairs, or with >= 1 pair whose compared outputs are not all stored ("output not compared", M-4) -> INCONCLUSIVE; else PASS.
+                 Compared requests = every non-decoder request of the trial except c1a S1 (the runner does not store its ids: disclosed); decoders end by a timed abort.
+                 Signature-mismatched pairs and their park / resume sequence differences are descriptive values (U2).
+               R: a concurrent park (U1) in any R boot -> FAIL; else PASS.
 Q8 (C1a)       REF_solo (L, S2) not bit-equal over its 3 repeats -> INCONCLUSIVE(BASELINE_UNSTABLE) (never FAIL);
                any valid-signature TEST of ANY variant whose L / S2 token ids differ from REF_solo, or valid TESTs of one signature within a variant not bit-equal -> FAIL;
                PASS only on the first variant (registered order) with >= 3 valid TESTs of one signature, which are bit-equal; no such variant -> INCONCLUSIVE(NOT_REALIZED).
 Q9             any boot run of any Job (isolated / failed / re-run included) with a server error, leak string, invalid boot (cudagraph / facts), mode mismatch, dead server,
-               or cost / iter_sync events contradicting the boot echo -> FAIL; else PASS.
+               a request error (error and not aborted_at_drain) in ANY cell, window cells included (M-1), cost / iter_sync events contradicting the boot echo, or an R14 progress
+               violation -> FAIL; else PASS.
+               R14 (DESIGN_kpark_engine sec R14, M-2), judged on every boot whose echo has iter_sync (R, C1, L, M1, M0), on iterations k with iter_sync(k) and iter_sync(k + 1):
+                 (a) parked_rid != None, n_running == 0, chunk_rid None and no other rid in iter_comp(k) -> the parked rid must be in iter_comp(k);
+                 (b) parked_rid != None -> iter_comp(k) non-empty or n_running > 0 (some request progresses).
+                 (iter_sync is written at the end of hook 1: chunk_rid / parked_rid / n_running are the state after the hook-1 park / forced resume.)  Boots without iter_sync
+                 (C2, C3, C4, AB_OFF) are listed as "not judgeable" -- R14 is not checked there.
 Q10 (computed by cg_q10_replay.py from DIR/rs_distribution.json; merged here)  N_R < 100 -> INSUFFICIENT;  lo > 0 -> FP1_ABOVE;  hi < 0 -> FP1_BELOW;  else UNRESOLVED.
+               Merged only when input_sha256 = this rs_distribution.json, registered_reps is True, seed 20261218, windows = the 16 TUNE windows, kinds (parked, yield),
+               arms (K1, FN kpark) and script_sha256 = the cg_q10_replay.py next to this analyzer (M-6); otherwise the merge is refused.
 Q11 (f_i over valid probes c <= 1024, nr >= 1, realized groups; stratified (group x c) bootstrap 10,000; [Lu, Uu] = union of pooled-median, pooled-mean and the 5 nr-layer median
      intervals (seeds 20261219 and 20261219 + nr))   valid probes < 100 -> INSUFFICIENT;  (Uu - Lu) / 2 <= 0.1 -> F_PRECISE;  else F_IMPRECISE.
 Q12            server error / exception / boot failure of any M1 boot run -> FAIL;  no realized mixing (J-2) -> INCONCLUSIVE(NOT_REALIZED);  D_M1 = 0 -> PASS;
                else D_M1 - D_M0 paired request bootstrap 10,000, seed 20261220: hi <= 0 -> PASS; lo > 0 -> MIXED_WORSE; otherwise UNRESOLVED.
+               NOT_REALIZED = J-2 not realized on the M1 scene, or no M1 group realized by J-2 (registered sentence).  Q12 = PASS / UNRESOLVED -> the result first line carries
+               "Q12 = ...: 출력이 같다는 확인이 아니다(46요청, 한 장면)." (PREREG sec 7).  M0 scene request errors are flagged (they raise D_M0; Q9 FAILs on them).
+Q5 (descriptive, no label): (a) TTFT ratio on / off; (b) new-request r_c0 by the serve_chunk_time.py rev2 method on BOTH cells (U5); (c) counts.
 
 ---- REGISTERED CONVENTIONS USED (PREREG 0-r2 / harness audits) ----------------------------------------------------------------------------------
 Clock (B-2): offset of a boot run = median of (wall - t) over its boot / park / resume / gate events; engine time t -> wall t + offset.  Client perf ns -> wall through the cell's
@@ -97,8 +117,12 @@ Q11_MIN_DEC = 3
 LOG_FWD_OFFSET = 2                  # prefill line number = forward_ct at the hook + 2 (see the docstring)
 OFFSET_EVENTS = ("boot", "park", "resume", "gate")
 Q10_KINDS = ("parked", "yield")     # PREREG sec 4 Q10: kind parked, and "RB / RY use the same distribution"; trivial x 1
-T975 = {1: 12.7062047, 2: 4.3026527, 3: 3.1824463, 4: 2.7764451, 5: 2.5705818, 6: 2.4469119, 7: 2.3646243, 8: 2.3060041, 9: 2.2621572, 10: 2.2281389,
-        11: 2.2009852, 12: 2.1788128, 13: 2.1603687, 14: 2.1447867, 15: 2.1314495}
+Q10_SEED, Q10_ARMS = 20261218, ("K1", "FN kpark")
+Q10_WINDOWS = (1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31)   # posthoc_engine_retune.TUNE (a test checks the equality)
+Q10_LABELS = ("FP1_ABOVE", "FP1_BELOW", "UNRESOLVED", "INSUFFICIENT")
+Q10_SCRIPT = HERE.parent / "preempt_sim" / "cg_q10_replay.py"
+C34_NOT_STORED = {("c1a", "S1")}    # the runner keeps no ids for c1a S1 (harness choice): never an output-compared request, disclosed
+SCT_SEED, SCT_B = 20261217, 2000    # Q5 (b): serve_chunk_time.py rev2 bootstrap over distinct L (2,000 draws, seed 20261217)
 Q4_BINS = (("0-1", 0, 2), ("2-3", 2, 4), ("4-7", 4, 8), ("8+", 8, 10 ** 9))   # offset // 8192 in [lo, hi)
 CHUNK = S.EXPECT_BOOT.get("chunked_prefill_size", 8192)
 C1A_L_EXT, C1A_S2_EXT = 6144, 2048
@@ -120,6 +144,7 @@ CAVEATS = {
         "C1b의 refuse 실현은 식 시간 [유도]에서만 예보됐다. 실제 반복이 식보다 약 9.7 % 이상 길면 C1(비용 θ_p)에서 네 변형 모두 NOT_REALIZED이고, 그때 Q7-C1b는 INCONCLUSIVE, §8-4로 G6 제출 금지다.",
         "Q8·Q7-C1b의 PASS 라벨은 실현 순서로 정한 한 변형의 것이다. 나머지 변형은 FAIL 증거로만 쓰인다.",
         "C1b는 PG 칸 K1과 같은 칸이 아니다(S2 2048 변형이 우선).",
+        "C3 대 C4 PASS는 서명이 같은 짝의 출력과 정지 reason이 같다는 뜻이다. COST_LOG가 정지·재개 궤적을 바꾸지 않았다는 뜻이 아니다.",
     ],
     "handed_to_G6_prereg": ["설계 감사 C5(FP1−FN이 정지 가능·θ_g B 분기·θ_p 식 셋을 함께 바꿈)는 G6 PREREG로 넘긴다."],
 }
@@ -195,11 +220,73 @@ def wilson_label(k, n):
     return "INCONCLUSIVE", [lo, hi]
 
 
+def _betacf(a, b, x):
+    """Continued fraction of the regularized incomplete beta function (modified Lentz)."""
+    tiny, qab, qap, qam = 1e-300, a + b, a + 1.0, a - 1.0
+    c, d = 1.0, 1.0 - qab * x / qap
+    d = 1.0 / (d if abs(d) > tiny else tiny)
+    h = d
+    for m in range(1, 10000):
+        m2 = 2 * m
+        aa = m * (b - m) * x / ((qam + m2) * (a + m2))
+        d = 1.0 + aa * d
+        d = 1.0 / (d if abs(d) > tiny else tiny)
+        c = 1.0 + aa / c
+        c = c if abs(c) > tiny else tiny
+        h *= d * c
+        aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
+        d = 1.0 + aa * d
+        d = 1.0 / (d if abs(d) > tiny else tiny)
+        c = 1.0 + aa / c
+        c = c if abs(c) > tiny else tiny
+        de = d * c
+        h *= de
+        if abs(de - 1.0) < 1e-15:
+            break
+    return h
+
+
+def betainc(a, b, x):
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    lb = math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b) + a * math.log(x) + b * math.log(1.0 - x)
+    if x < (a + 1.0) / (a + b + 2.0):
+        return math.exp(lb) * _betacf(a, b, x) / a
+    return 1.0 - math.exp(lb) * _betacf(b, a, 1.0 - x) / b
+
+
+def t_cdf(t, df):
+    """Student t CDF (exact, stdlib only)."""
+    x = df / (df + t * t)
+    tail = 0.5 * betainc(df / 2.0, 0.5, x)
+    return 1.0 - tail if t >= 0 else tail
+
+
+def t_quantile(p, df):
+    """Student t quantile by bisection on t_cdf (|error| < 1e-10); replaces the df <= 15 table (analyzer audit r1 MINOR, KeyError beyond 15)."""
+    if not 0.5 <= p < 1.0:
+        raise ValueError("t_quantile: 0.5 <= p < 1")
+    lo, hi = 0.0, 1.0
+    while t_cdf(hi, df) < p:
+        hi *= 2.0
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        if t_cdf(mid, df) < p:
+            lo = mid
+        else:
+            hi = mid
+        if hi - lo < 1e-12:
+            break
+    return 0.5 * (lo + hi)
+
+
 def t_interval(xs):
     n = len(xs)
     m = mean(xs)
     sd = statistics.stdev(xs) if n > 1 else 0.0
-    t = T975[n - 1]
+    t = t_quantile(P_HI, n - 1)
     h = t * sd / math.sqrt(n)
     return m, [m - h, m + h], sd
 
@@ -289,6 +376,10 @@ class Boot:
         offs = [e["wall"] - e["t"] for e in self.events if e.get("ev") in OFFSET_EVENTS and e.get("wall") is not None and e.get("t") is not None]
         self.offset_n = len(offs)
         self.offset = median(offs) if offs else None
+        # analyzer audit r1 MINOR: park / resume / gate carry t = hook-1 start but wall = write time -> (wall - t) is biased up by the in-hook delay; the boot-event-only
+        # offset (t and wall read together) is reported beside it (descriptive; the registered offset above is unchanged)
+        ob = [e["wall"] - e["t"] for e in self.events if e.get("ev") == "boot" and e.get("wall") is not None and e.get("t") is not None]
+        self.offset_boot_only = median(ob) if ob else None
         self._log = None
         self._fwd_iter = None
 
@@ -513,7 +604,8 @@ def classify_window(raw, cell, window_filter=True, recover=True):
         rec = recs.get(rid)
         if o == 0 and ext >= MIN_RS_N and rec is not None and (ext == rec.get("input_len") or ext == CHUNK):
             out["CN"].append({"unit": rid, "iter": k, "o": 0, "n": ext, "dt": dt, "r_k": (dt - c0(cfg)) / F(cfg, ext)})
-        elif o >= CHUNK and (rid not in parked_before or parked_before[rid] > k):
+        elif o >= CHUNK and ext >= MIN_RS_N and not (rec is not None and rec.get("error") and not rec.get("aborted_at_drain")) and \
+                (rid not in parked_before or parked_before[rid] > k):            # sec 10 Q4 = the Q1 filter with the resume condition changed (n >= 2048, request errors out)
             den = F(cfg, o + ext) - F(cfg, o)
             out["CC"].append({"unit": rid, "iter": k, "o": o, "n": ext, "dt": dt, "r_k": (dt - c0(cfg)) / den})
     return {**out, "counts": cnt}
@@ -773,9 +865,10 @@ def q6(raw, delta=DELTA_S):
     for k, (m, n) in tot.items():
         lab, ci = wilson_label(m, n)
         out["fields"][k] = {"label": lab, "agree": m, "determinable": n, "wilson95": ci}
-    if join[1] and join[0] / join[1] < 0.99 and out["fields"]["chunk_left"]["label"] != "FAIL":
-        out["fields"]["chunk_left"]["label"] = "INCONCLUSIVE"
-        out["fields"]["chunk_left"]["why"] = "LOG_JOIN_UNVERIFIED (prefill line number join disagrees with line stamps in > 1 % of lines)"
+    if not join[1] or join[0] / join[1] < 0.99:          # analyzer audit r1 MINOR: an unverified join decides nothing, FAIL included
+        out["fields"]["chunk_left"]["wilson_label_before_join_check"] = out["fields"]["chunk_left"]["label"]
+        out["fields"]["chunk_left"]["label"] = "INCONCLUSIVE(LOG_JOIN)"
+        out["fields"]["chunk_left"]["why"] = "LOG_JOIN_UNVERIFIED (prefill line number join disagrees with line stamps in > 1 % of the time-checked lines, or no line was time-checked)"
     ls = [v["label"] for v in out["fields"].values()]
     out["label"] = "FAIL" if "FAIL" in ls else ("PASS" if all(x == "PASS" for x in ls) else "INCONCLUSIVE")
     return out
@@ -842,9 +935,29 @@ def c1a_signature(tv, boot_id, cfg):
     return {"L_offset": d[Lr][2], "iter": c["iter"]}, "valid"
 
 
+def concurrent_parks(events):
+    """U1 (analyzer audit r1 M-3): concurrent parks reconstructed from the event sequence (file order).  A park while another rid is parked (its park has neither a resume nor an
+    abort_parked yet) is a violation.  -> {violations: [...], max_concurrent, unmatched_ends}  (the engine counter max_parked cannot exceed 1 by construction: not used)."""
+    parked, viol, mx, unmatched = [], [], 0, 0
+    for e in events:
+        ev = e.get("ev")
+        if ev == "park":
+            if parked:
+                viol.append({"iter": e.get("iter"), "rid": e.get("rid"), "while_parked": list(parked)})
+            parked.append(e.get("rid"))
+            mx = max(mx, len(parked))
+        elif ev in ("resume", "abort_parked"):
+            if e.get("rid") in parked:
+                parked.remove(e.get("rid"))
+            else:
+                unmatched += 1
+    return {"violations": viol, "max_concurrent": mx, "unmatched_ends": unmatched}
+
+
 def select_variants(view_c1a, view_c1b, boot_id, cfg):
     """Variant selection by realization only (user decision (다), audit r2 condition 1).  Input = timing_view objects (no output ids, no logprobs).
-    C1a: the first variant (registered order) with >= 3 valid TESTs of one signature (L offset).  C1b: the first variant with refuse(why=max_parked) in >= 2 of 3 trials."""
+    C1a: the first variant (registered order) with >= 3 valid TESTs of one signature (L offset).  C1b: the first variant with refuse(why=max_parked) in >= 2 of its trials without
+    problems (trials with problems are excluded from realization and violations, as in C1c / C2a / C3-C4; analyzer audit r1 MINOR)."""
     sel = {"c1a": None, "c1b": None, "c1a_table": [], "c1b_table": []}
     for v in range(len(S.C1A_S2_VARIANTS)):
         groups, reasons = {}, {}
@@ -868,12 +981,14 @@ def select_variants(view_c1a, view_c1b, boot_id, cfg):
             ev = tv["events"]
             refuse = [e for e in ev if e.get("ev") == "refuse" and e.get("why") == "max_parked"]
             t3 = (refuse[0]["t"] + tv["offset"] - tv["t0"]) if (refuse and tv["offset"] is not None and tv["t0"] is not None) else None
+            cp = concurrent_parks(ev)
             rows.append({"tid": tv["tid"], "parks": sum(1 for e in ev if e.get("ev") == "park"), "refuse_max_parked": len(refuse),
-                         "max_parked": max([(e.get("c") or {}).get("max_parked", 0) for e in ev if "c" in e] or [0]),
+                         "concurrent_park_violations": len(cp["violations"]), "max_concurrent_parked": cp["max_concurrent"],
+                         "max_parked_counter_descriptive": max([(e.get("c") or {}).get("max_parked", 0) for e in ev if "c" in e] or [0]),
                          "complete": all((r.get("error") is None) and r.get("n_tokens") == r.get("max_new") and r.get("finish") != "abort" for r in tv["requests"]) and bool(tv["requests"]),
-                         "problems": tv["problems"], "t3_s_after_t0": t3})
+                         "problems": tv["problems"], "excluded_problems": bool(tv["problems"]), "t3_s_after_t0": t3})
         sel["c1b_table"].append({"variant": v, "values": list(S.C1B_S2_VARIANTS[v]), "trials": rows})
-        if sel["c1b"] is None and sum(1 for r in rows if r["refuse_max_parked"] >= 1) >= 2:
+        if sel["c1b"] is None and sum(1 for r in rows if r["refuse_max_parked"] >= 1 and not r["excluded_problems"]) >= 2:
             sel["c1b"] = {"variant": v}
     return sel
 
@@ -929,19 +1044,31 @@ def q8(trials, boot_id, sel):
     return res
 
 
+def c1b_violation(t):
+    """U3: parks >= 2, a concurrent park (U1) or an incomplete request.  0 parks = not realized (never a violation)."""
+    return t["parks"] >= 2 or t["concurrent_park_violations"] > 0 or not t["complete"]
+
+
 def q7_c1b(sel, have):
     if not have:
         return {"label": "INCONCLUSIVE(NOT_REALIZED)", "why": "C1 c1b cell not DONE"}
-    viol = []
+    viol, excluded, unrealized = [], [], []
     for row in sel["c1b_table"]:
         for t in row["trials"]:
-            if t["parks"] != 1 or t["max_parked"] > 1 or not t["complete"]:
-                viol.append({"variant": row["variant"], "tid": t["tid"], "parks": t["parks"], "max_parked": t["max_parked"], "complete": t["complete"]})
+            rec = {"variant": row["variant"], "tid": t["tid"], "parks": t["parks"], "concurrent_park_violations": t["concurrent_park_violations"], "complete": t["complete"]}
+            if t["excluded_problems"]:
+                excluded.append(dict(rec, problems=t["problems"], would_violate=c1b_violation(t)))
+                continue
+            if t["parks"] == 0:
+                unrealized.append(rec)
+            if c1b_violation(t):
+                viol.append(rec)
+    base = {"table": sel["c1b_table"], "t3_forecast_s": 2.818, "excluded_problem_trials": excluded, "zero_park_trials_not_realized": unrealized}
     if viol:
-        return {"label": "FAIL", "violations": viol, "selected": sel["c1b"], "table": sel["c1b_table"], "t3_forecast_s": 2.818}
+        return dict(base, label="FAIL", violations=viol, selected=sel["c1b"])
     if sel["c1b"] is None:
-        return {"label": "INCONCLUSIVE(NOT_REALIZED)", "table": sel["c1b_table"], "t3_forecast_s": 2.818}
-    return {"label": "PASS", "selected": sel["c1b"], "table": sel["c1b_table"], "t3_forecast_s": 2.818}
+        return dict(base, label="INCONCLUSIVE(NOT_REALIZED)")
+    return dict(base, label="PASS", selected=sel["c1b"])
 
 
 def gate_iterations(events):
@@ -984,6 +1111,10 @@ def q7_gate(trials, arm):
                 bad = [ln for ln in ls if (chunk is None) or (ln["new_seq"] or 0) >= 2]
                 if bad:
                     contra.append({"tid": t["tid"], "iter": k, "what": "new admission in a gate-on iteration", "lines": len(bad)})
+                left = rec.get("chunk_left")
+                over = [ln for ln in ls if ln["new_seq"] == 1 and left is not None and ln["new_token"] is not None and ln["new_token"] > left]
+                if over:                                           # analyzer audit r1 MINOR: the continuing chunk cannot exceed what is left (independent of cost.chunk_rid)
+                    contra.append({"tid": t["tid"], "iter": k, "what": "#new-token of a #new-seq 1 line > chunk_left of the gate-on record", "lines": len(over)})
             else:
                 if chunk is not None and rec.get("can_pause") and rec.get("parked_rid") is None and k not in parks:
                     contra.append({"tid": t["tid"], "iter": k, "what": "gate on, can_pause, seat free, no park event"})
@@ -1009,7 +1140,13 @@ def c34_signature(t):
             tuple((e.get("kind"), e.get("position"), e.get("prefilled")) for e in t["events"] if e.get("ev") == "resume"))
 
 
+def _pr_seq(t):
+    return [(e["ev"], e.get("reason") or e.get("kind")) for e in t["events"] if e.get("ev") in ("park", "resume")]
+
+
 def q7_c3c4(raw):
+    """Registered sentence (iii) + M-4 (outputs of c1b / c1c are stored by the runner; a pair whose compared outputs are not all stored is counted, > 0 -> INCONCLUSIVE)
+    + U2 (signature-mismatched pairs and their park / resume sequence differences: descriptive)."""
     res, labels = {}, []
     for prog in ("c1a", "c1b", "c1c"):
         a, b = closed_trials(raw, "C3", prog), closed_trials(raw, "C4", prog)
@@ -1018,35 +1155,57 @@ def q7_c3c4(raw):
             labels.append("INCONCLUSIVE")
             continue
         bt = {t["tid"]: t for t in b}
-        pairs, diffs = 0, []
+        pairs, diffs, uncompared, mism, not_stored = 0, [], [], [], 0
         for t in a:
             u = bt.get(t["tid"])
-            if u is None or t["problems"] or u["problems"] or c34_signature(t) != c34_signature(u):
+            if u is None or t["problems"] or u["problems"]:
+                continue
+            if c34_signature(t) != c34_signature(u):
+                sa, sb = _pr_seq(t), _pr_seq(u)
+                mism.append({"tid": t["tid"], "park_resume_seq_C3": sa, "park_resume_seq_C4": sb, "park_resume_seq_equal": sa == sb})
                 continue
             pairs += 1
-            seq = lambda x: [(e["ev"], e.get("reason") or e.get("kind")) for e in x["events"] if e.get("ev") in ("park", "resume")]  # noqa: E731
-            if seq(t) != seq(u):
+            if _pr_seq(t) != _pr_seq(u):
                 diffs.append({"tid": t["tid"], "what": "park / resume sequence differs"})
-            ra = {r["name"]: r for r in t["requests"]}
-            for r in u["requests"]:
-                x = ra.get(r["name"])
-                if x is not None and r.get("out_ids") is not None and x.get("out_ids") is not None and not bit_equal(x, r):
-                    diffs.append({"tid": t["tid"], "what": f"output of {r['name']} not bit-equal"})
-        lab = "FAIL" if diffs else ("INCONCLUSIVE" if pairs == 0 else "PASS")
+            ra = {r["name"]: r for r in t["requests"] if r.get("kind") != "decoder"}
+            rb = {r["name"]: r for r in u["requests"] if r.get("kind") != "decoder"}
+            missing = []
+            for name in sorted(set(ra) | set(rb)):
+                if (prog, name) in C34_NOT_STORED:
+                    not_stored += 1
+                    continue
+                x, y = ra.get(name), rb.get(name)
+                if x is None or y is None or x.get("out_ids") is None or y.get("out_ids") is None:
+                    missing.append(name)
+                    continue
+                if not bit_equal(x, y):
+                    diffs.append({"tid": t["tid"], "what": f"output of {name} not bit-equal"})
+            if missing or not (set(ra) | set(rb)):
+                uncompared.append({"tid": t["tid"], "requests_without_stored_output": missing})
+        lab = "FAIL" if diffs else ("INCONCLUSIVE" if (pairs == 0 or uncompared) else "PASS")
         labels.append(lab)
-        res[prog] = {"label": lab, "pairs": pairs, "differences": diffs}
+        res[prog] = {"label": lab, "pairs": pairs, "differences": diffs, "output_not_compared_pairs": len(uncompared), "output_not_compared": uncompared,
+                     "requests_not_stored_by_design": not_stored,
+                     "descriptive_signature_mismatch": {"pairs": len(mism), "park_resume_seq_differs": sum(1 for m in mism if not m["park_resume_seq_equal"]), "rows": mism}}
     res["label"] = "FAIL" if "FAIL" in labels else ("PASS" if all(x == "PASS" for x in labels) else "INCONCLUSIVE")
     return res
 
 
 def q7_r(raw):
-    worst = 0
+    """U1: concurrent parks reconstructed from each R boot's whole event sequence; the engine counter is descriptive only."""
+    viol, worst_counter, mx, unmatched = [], 0, 0, 0
     for cell in raw.cells_of("window", "R"):
         meta = cell["meta"]
         boot = raw.boot(meta["boot_dir"])
+        cp = concurrent_parks(boot.events)
+        mx = max(mx, cp["max_concurrent"])
+        unmatched += cp["unmatched_ends"]
+        viol += [dict(v, boot=cell["boot"]) for v in cp["violations"]]
         for e in boot.events:
-            worst = max(worst, (e.get("c") or {}).get("max_parked", 0))
-    return {"label": "FAIL" if worst > 1 else "PASS", "max_parked_seen": worst}
+            worst_counter = max(worst_counter, (e.get("c") or {}).get("max_parked", 0))
+        raw.release(meta["boot_dir"])
+    return {"label": "FAIL" if viol else "PASS", "concurrent_park_violations": viol, "max_concurrent_parked": mx, "unmatched_resume_or_abort": unmatched,
+            "max_parked_counter_descriptive": worst_counter}
 
 
 # ---------------------------------------------------------------- Q9 ------------------------------------------------------------------------------
@@ -1082,9 +1241,32 @@ def boot_fail_reasons(raw_dir, row):
     return why
 
 
+def r14_check(bt):
+    """M-2: DESIGN_kpark_engine sec R14, the two sentences, on one ITER_SYNC boot run (module docstring Q9).  -> {iterations, parked_iterations, violations_a, violations_b}."""
+    out = {"iterations": 0, "parked_iterations": 0, "undeterminable_no_next_sync": 0, "violations_a": [], "violations_b": []}
+    for k in sorted(bt.sync):
+        if (k + 1) not in bt.sync:
+            out["undeterminable_no_next_sync"] += 1
+            continue
+        out["iterations"] += 1
+        sy = bt.sync[k]
+        p = sy.get("parked_rid")
+        if p is None:
+            continue
+        out["parked_iterations"] += 1
+        comp = (bt.comp.get(k) or {}).get("comp") or []
+        rids = {m[0] for m in comp}
+        nrun = sy.get("n_running") or 0
+        if nrun == 0 and sy.get("chunk_rid") is None and rids <= {p} and p not in rids:
+            out["violations_a"].append({"iter": k, "parked_rid": p})
+        if not comp and nrun == 0:
+            out["violations_b"].append({"iter": k, "parked_rid": p})
+    return out
+
+
 def q9(raw):
     runs = all_boot_runs(raw.raw)
-    fails = []
+    fails, r14, r14_not_judged = [], {}, []
     for r in runs:
         why = boot_fail_reasons(raw.raw, r)
         bd = raw.raw / "boots" / r["dir"]
@@ -1107,15 +1289,24 @@ def q9(raw):
                     why.append("iter_sync events without iter_sync in the boot echo")
                 if echo.get("iter_sync") and not bt.sync and len(bt.events) > 1:
                     why.append("iter_sync in the boot echo but no iter_sync event")
-        for c in raw.cells:
-            if c["meta"]["boot_dir"].endswith("/" + r["dir"]) and c["type"] != "window":
+            if echo is not None and echo.get("iter_sync"):
+                rr = r14_check(bt)
+                r14[r["dir"]] = {k: (len(v) if isinstance(v, list) else v) for k, v in rr.items()}
+                if rr["violations_a"] or rr["violations_b"]:
+                    why.append(f"R14 progress violation: (a) {len(rr['violations_a'])}, (b) {len(rr['violations_b'])} iterations "
+                               f"(first {(rr['violations_a'] + rr['violations_b'])[0]})")
+            else:
+                r14_not_judged.append({"dir": r["dir"], "id": r.get("id"), "why": "no iter_sync in the boot echo (no iter_sync / iter_comp records)" if echo is not None else "no boot event"})
+        for c in raw.cells:                                          # every cell type, R / A-B windows included (analyzer audit r1 M-1)
+            if c["meta"]["boot_dir"].endswith("/" + r["dir"]):
                 for rec in read_gz_jsonl(c["dir"] / "requests.jsonl.gz"):
                     if rec.get("error") and not rec.get("aborted_at_drain"):
                         why.append(f"request error in {c['cell']}: {str(rec['error'])[:80]}")
                         break
         if why:
             fails.append({"dir": r["dir"], "id": r.get("id"), "why": why})
-    return {"label": "FAIL" if fails else "PASS", "boot_runs": len(runs), "failed": fails}
+    return {"label": "FAIL" if fails else "PASS", "boot_runs": len(runs), "failed": fails, "r14": r14, "r14_not_judgeable": r14_not_judged,
+            "r14_scope": "R14 judged on boots with iter_sync (R, C1, L, M1, M0); C2 / C3 / C4 / AB_OFF have no iteration records -> not judgeable (disclosed)"}
 
 
 # ---------------------------------------------------------------- M cells: Q11 / Q12 -------------------------------------------------------------------
@@ -1325,13 +1516,17 @@ def q12(raw, B=B_BOOT):
     stable = {n: v[0] for n, v in refs.items() if len(v) >= S.Q12_REF_REPS and v[0] is not None and all(x == v[0] for x in v)}
     unstable = sorted(set(refs) - set(stable))
     m1 = {r["name"]: r.get("out_ids") for r in recs.values()}
-    m0 = {r["name"]: r.get("out_ids") for r in read_gz_jsonl(scene["M0"]["dir"] / "requests.jsonl.gz")}
+    m0_recs = read_gz_jsonl(scene["M0"]["dir"] / "requests.jsonl.gz")
+    m0 = {r["name"]: r.get("out_ids") for r in m0_recs}
+    m0_err = sorted(r["name"] for r in m0_recs if r.get("error"))      # analyzer audit r1 MINOR: an M0 error raises D_M0 (toward PASS); Q9 FAILs on it, flagged here
     names = sorted(n for n in stable if n in m1 and n in m0)
     x1 = [int(m1[n] != stable[n]) for n in names]
     x0 = [int(m0[n] != stable[n]) for n in names]
     first_div = [next((i for i, (a, b) in enumerate(zip(m1[n] or [], stable[n])) if a != b), None) for n, x in zip(names, x1) if x]
     D1, D0 = (mean(x1) if names else None), (mean(x0) if names else None)
-    res = {"D_M1": D1, "D_M0": D0, "n_requests": len(names), "ref_unstable_excluded": unstable, "first_divergence_positions": first_div, "j2_scene": j2}
+    res = {"D_M1": D1, "D_M0": D0, "n_requests": len(names), "ref_unstable_excluded": unstable, "first_divergence_positions": first_div, "j2_scene": j2,
+           "m0_scene_request_errors": m0_err, "m0_scene_error_flag": bool(m0_err),
+           "not_realized_rule": "NOT_REALIZED = J-2 not realized on the M1 scene, or no M1 group realized by J-2"}
     if not names:
         res["label"] = "INCONCLUSIVE(NOT_REALIZED)"
         return res
@@ -1350,6 +1545,128 @@ def q12(raw, B=B_BOOT):
 
 
 # ---------------------------------------------------------------- Q5 (A/B, descriptive) -----------------------------------------------------------------
+_SCT_RX = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)(\.\d+)?[^\]]*\] (Prefill|Decode) batch \[(\d+)\], (.*)$")
+
+
+def _sct_int(rx, s):
+    m = re.search(rx, s)
+    return int(m.group(1)) if m else None
+
+
+def sct_lines(raw_lines):
+    """Prefill AND Decode lines (serve_chunk_time.py rev2 log_lines): t (UTC wall), kind, ct, ns, nt, ca, b (#running-req), ctx (#full token)."""
+    out = []
+    for ln in raw_lines:
+        m = _SCT_RX.search(ln)
+        if not m:
+            continue
+        t = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp() + (float(m.group(2)) if m.group(2) else 0.0)
+        rest = m.group(5)
+        out.append({"t": t, "kind": m.group(3), "ct": int(m.group(4)), "ns": _sct_int(r"#new-seq: (\d+)", rest), "nt": _sct_int(r"#new-token: (\d+)", rest),
+                    "ca": _sct_int(r"#cached-token: (\d+)", rest), "b": _sct_int(r"#running-req: (\d+)", rest), "ctx": _sct_int(r"#full token: (\d+)", rest)})
+    return out
+
+
+def sct_groups(L):
+    """rev2 rule (a) "single" groups only: one Prefill line, #new-seq 1, #cached-token 0, #new-token < 8192, the previous log line not a Prefill line of counter - 1.
+    (Rule (b) chains is registered for arms F0 / N3 only; the A/B cells are FP1.)"""
+    res = []
+    for i, x in enumerate(L):
+        prev = L[i - 1] if i else None
+        if x["kind"] == "Prefill" and x["ns"] == 1 and x["ca"] == 0 and x["nt"] is not None and x["nt"] < CHUNK and \
+                not (prev and prev["kind"] == "Prefill" and prev["ct"] == x["ct"] - 1):
+            res.append({"t0": x["t"], "L": x["nt"], "lines": [i]})
+    return res
+
+
+def sct_cell(raw, cell, cfg):
+    """U5 (analyzer audit r1, PREREG sec 3-3 (b)): new-request r_c0 of one window cell by the serve_chunk_time.py rev2 method -- client token gaps that contain exactly the
+    log line(s) of a clean group, minus the decode step s from the Decode lines bracketing the group (job2 decode coefficients), r_c0 = (median gap - s - c0 x lines) / F(L),
+    a group kept only when L equals the input length of a request of the cell (rev2 (i)).  Same method on the ITER_SYNC-on and -off cells (the method difference cancels in the pair).
+    -> rows (one per group)."""
+    meta = cell["meta"]
+    bt = raw.boot(meta["boot_dir"])
+    la, lb = meta["server_log_bytes"]
+    L = sct_lines(read_range_lines(bt.dir / "server.log", la, lb))
+    pre_t = [x["t"] for x in L if x["kind"] == "Prefill"]
+    dec = [x for x in L if x["kind"] == "Decode" and x["b"] is not None and x["ctx"] is not None]
+    dec_t = [x["t"] for x in dec]
+    dm = cfg["decode_model"]
+    cw = client_wall_fn(meta["extra"].get("wall_ref_replay") or meta["wall_ref"])
+    recs = read_gz_jsonl(cell["dir"] / "requests.jsonl.gz")
+    lens = {r.get("input_len") for r in recs}
+    starts = []
+    for r in recs:
+        if r.get("t_send_ns") is None:
+            continue
+        ts = [cw(r["t_send_ns"] + c[0] * 1e6) for c in (r.get("chunks_ms") or [])]
+        starts += list(zip(ts, ts[1:]))
+    starts.sort()
+    st_t = [a for a, _ in starts]
+    rows = []
+    for g in sct_groups(L):
+        k = bisect.bisect_left(st_t, g["t0"] - 30.0)
+        vals = []
+        while k < len(starts) and starts[k][0] <= g["t0"]:
+            a, b = starts[k]
+            k += 1
+            if b <= L[g["lines"][-1]]["t"]:
+                continue
+            if bisect.bisect_left(pre_t, b) - bisect.bisect_right(pre_t, a) != len(g["lines"]):
+                continue
+            j = bisect.bisect_left(dec_t, g["t0"])
+            br = [dec[x] for x in (j - 1, j) if 0 <= x < len(dec)]
+            if not br:
+                continue
+            s = statistics.mean(dm["a0_s"] + dm["a1_s_per_req"] * d["b"] + dm["a2_s_per_tok"] * d["ctx"] for d in br)
+            vals.append(b - a - s)
+        if vals and g["L"] in lens:
+            gap = statistics.median(vals)
+            rows.append({"L": g["L"], "n_req": len(vals), "r_c0": (gap - c0(cfg) * len(g["lines"])) / F(cfg, g["L"]), "r_without_c0": gap / F(cfg, g["L"])})
+    return rows
+
+
+def _sct_summary(rows, seed, B=SCT_B):
+    big = [x for x in rows if x["L"] >= MIN_RS_N]
+    v = [x["r_c0"] for x in big]
+    if not v:
+        return {"n": 0, "n_all_lengths": len(rows)}
+    byL = {}
+    for x in big:
+        byL.setdefault(x["L"], []).append(x["r_c0"])
+    keys = sorted(byL)
+    rng = random.Random(seed)
+    med, p95 = [], []
+    for _ in range(B):
+        w = [r for kk in (rng.choice(keys) for _ in keys) for r in byL[kk]]
+        med.append(statistics.median(w))
+        p95.append(q(w, 0.95))
+    return {"n": len(v), "n_all_lengths": len(rows), "distinct_L": len(keys), "median": statistics.median(v), "p95": q(v, 0.95),
+            "median_ci95_by_L": [q(med, P_LO), q(med, P_HI)], "p95_ci95_by_L": [q(p95, P_LO), q(p95, P_HI)], "byL": byL}
+
+
+def q5b(raw, on, off, k, B=SCT_B):
+    """Descriptive pair: on - off difference of the median r_c0 (L >= 2048), bootstrap drawing distinct L independently on each side (2,000, seed 20261217 + k).  No label."""
+    cfg = raw.cfg
+    son, soff = _sct_summary(sct_cell(raw, on, cfg), SCT_SEED, B), _sct_summary(sct_cell(raw, off, cfg), SCT_SEED, B)
+    out = {"method": "serve_chunk_time.py rev2 (single groups, client token gaps, bracketing Decode lines, r_c0, L >= 2048; statistics.median as in rev2), no label",
+           "on": {x: y for x, y in son.items() if x != "byL"}, "off": {x: y for x, y in soff.items() if x != "byL"}}
+    if son["n"] and soff["n"]:
+        a, b = son["byL"], soff["byL"]
+        ka, kb = sorted(a), sorted(b)
+        rng = random.Random(SCT_SEED + k)
+        reps = []
+        for _ in range(B):
+            wa = [r for kk in (rng.choice(ka) for _ in ka) for r in a[kk]]
+            wb = [r for kk in (rng.choice(kb) for _ in kb) for r in b[kk]]
+            reps.append(statistics.median(wa) - statistics.median(wb))
+        out["median_on_minus_off"] = son["median"] - soff["median"]
+        out["median_on_minus_off_ci95"] = [q(reps, P_LO), q(reps, P_HI)]
+    else:
+        out["note"] = "no clean new-request group with L >= 2048 on one side"
+    return out
+
+
 def q5(raw, B=B_BOOT):
     out = {}
     cells = raw.cells_of("window")
@@ -1381,7 +1698,7 @@ def q5(raw, B=B_BOOT):
             return {"park": sum(1 for e in bt.events if e.get("ev") == "park"), "resume": sum(1 for e in bt.events if e.get("ev") == "resume"),
                     "iters": last.get("iters"), "host_s": last.get("host_s"), "log_bytes": (bt.dir / "server.log").stat().st_size if (bt.dir / "server.log").exists() else None}
         row["on"], row["off"] = counts(on), counts(off)
-        row["new_request_r_c0_client_method"] = "NOT_COMPUTED (serve_chunk_time rev2 method not ported into this analyzer; descriptive item (b) open)"
+        row["new_request_r_c0_client_method"] = q5b(raw, on, off, k, B=min(B, SCT_B))
         out[str(k)] = row
     return out
 
@@ -1392,7 +1709,8 @@ def clock_report(raw):
     for c in raw.cells:
         bt = raw.boot(c["meta"]["boot_dir"])
         wr = c["meta"]["extra"].get("wall_ref_replay") or c["meta"]["wall_ref"]
-        rows.append({"boot": c["boot"], "cell": c["cell"], "offset_events": bt.offset_n, "offset": bt.offset,
+        rows.append({"boot": c["boot"], "cell": c["cell"], "offset_events": bt.offset_n, "offset": bt.offset, "offset_boot_event_only": bt.offset_boot_only,
+                     "offset_minus_boot_only_s": (bt.offset - bt.offset_boot_only) if (bt.offset is not None and bt.offset_boot_only is not None) else None,
                      "client_minus_engine_mapping_s": (wr["wall_s"] - wr["perf_ns"] / 1e9 - bt.offset) if bt.offset is not None else None})
     return rows
 
@@ -1432,13 +1750,45 @@ def branch(L):
     corr = {k: L[k] for k in ("Q6", "Q7", "Q8", "Q9")}
     any_fail = [k for k, v in corr.items() if v.startswith("FAIL")]
     any_inc = [k for k, v in corr.items() if v.startswith("INCONCLUSIVE")]
+    q7c = L.get("Q7_cells") or {}
     a4 = {"g6_submission_blocked": bool(any_fail or any_inc), "fail": any_fail, "inconclusive": any_inc,
+          "q7_cells": q7c, "q7_cells_not_pass": sorted(k for k, v in q7c.items() if v != "PASS"),       # analyzer audit r1 MINOR: which Q7 cell to redesign
           "action": ("G6 제출 금지, 엔진 구현으로 되돌림" if any_fail else ("해당 칸을 새 사전등록으로 재설계, PASS까지 G6 제출 금지" if any_inc else "정확성 칸 통과"))}
     return {"automatic": auto, "why_not_automatic": None if auto else f"Q3 = {L['Q3']} (계측 대조 미통과): 사용자 결정", "8-1": a1, "8-2": a2, "8-3": a3, "8-4": a4,
             "q1_q10_disagreement": (L["Q1"] == "MARGIN_TOO_SMALL" and q10 == "FP1_ABOVE")}
 
 
 # ---------------------------------------------------------------- main -----------------------------------------------------------------------------
+def file_sha256(p):
+    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+
+
+def q10_merge_refusal(q10, dist_sha, n_r):
+    """M-6 (+ B-1): reasons to refuse a Q10 result; [] -> merge."""
+    why = []
+    if q10.get("input_sha256") != dist_sha:
+        why.append("input_sha256 != this rs_distribution.json")
+    if q10.get("registered_reps") is not True:
+        why.append(f"registered_reps = {q10.get('registered_reps')!r} (not the registered 1,000-replicate run)")
+    if q10.get("label") != "INSUFFICIENT" and q10.get("reps") != 1000:
+        why.append(f"reps = {q10.get('reps')!r}")
+    if q10.get("seed") != Q10_SEED:
+        why.append(f"seed = {q10.get('seed')!r}")
+    if tuple(q10.get("windows") or ()) != Q10_WINDOWS:
+        why.append(f"windows = {q10.get('windows')!r} (not the 16 TUNE windows)")
+    if tuple(q10.get("kinds_multiplied") or ()) != Q10_KINDS:
+        why.append(f"kinds_multiplied = {q10.get('kinds_multiplied')!r}")
+    if tuple(q10.get("arms") or ()) != Q10_ARMS:
+        why.append(f"arms = {q10.get('arms')!r}")
+    if q10.get("label") not in Q10_LABELS:
+        why.append(f"label = {q10.get('label')!r}")
+    if q10.get("N_R") != n_r:
+        why.append(f"N_R = {q10.get('N_R')!r} != {n_r}")
+    if q10.get("script_sha256") != file_sha256(Q10_SCRIPT):
+        why.append("script_sha256 != the cg_q10_replay.py next to this analyzer")
+    return why
+
+
 def analyze(raw_dir, out_dir, q10_path=None, B=B_BOOT):
     raw = Raw(raw_dir)
     out = Path(out_dir)
@@ -1460,7 +1810,7 @@ def analyze(raw_dir, out_dir, q10_path=None, B=B_BOOT):
     q3["parts"] = {"R_units": len(r["CN_R_units"]), "L_units": len(cn_l),
                    "R_median": median([x for u in r["CN_R_units"] for x in u]), "L_median": median([x for u in cn_l for x in u])}
     res = {"first_line": FIRST_LINE, "what": "PREREG_COSTGATE_GATE rev1.1 analyzer output.  투자 관문 · 서빙 이득 인용 금지 · arm 비교 라벨 없음.",
-           "selection_sha256": sel_sha, "rs_distribution_sha256": dist_sha, "Q1": r["Q1"], "Q2": q2, "Q3": q3, "Q4": r["Q4"], "RB_RY": r["RB_RY"], "R_cells": r["per_cell"]}
+           "analyzer_sha256": file_sha256(os.path.abspath(__file__)), "q10_replay_sha256": file_sha256(Q10_SCRIPT), "selection_sha256": sel_sha, "rs_distribution_sha256": dist_sha, "Q1": r["Q1"], "Q2": q2, "Q3": q3, "Q4": r["Q4"], "RB_RY": r["RB_RY"], "R_cells": r["per_cell"]}
     res["Q5"] = q5(raw, B=B)
     res["Q6"] = q6(raw)
     res["Q7"] = {"C1b": q7_c1b(sel, c1b is not None), "C1c": q7_gate(closed_trials(raw, "C1", "c1c"), "FP1"), "C2a": q7_gate(closed_trials(raw, "C2", "c2a"), "FN"),
@@ -1473,22 +1823,28 @@ def analyze(raw_dir, out_dir, q10_path=None, B=B_BOOT):
     res["Q12"] = q12(raw, B=B)
     if q10_path:
         q10 = read_json(q10_path)
-        if q10.get("input_sha256") != dist_sha:
-            raise RuntimeError("Q10 result was computed from a different rs_distribution.json")
+        why = q10_merge_refusal(q10, dist_sha, dist["N_R"])
+        if why:
+            raise RuntimeError("Q10 merge refused (not the registered replay of this rs_distribution.json): " + "; ".join(why))
         res["Q10"] = q10
     elif dist["N_R"] < MIN_NR:
         res["Q10"] = {"label": "INSUFFICIENT", "N_R": dist["N_R"], "note": "replay not run (N_R < 100)"}
     else:
         res["Q10"] = {"label": "PENDING", "note": "run results/preempt_sim/cg_q10_replay.py on rs_distribution.json, then analyze --q10"}
+    q7_cells = {k: v["label"] for k, v in res["Q7"].items() if isinstance(v, dict)}
+    q7_cells.update({f"C3_vs_C4.{p}": res["Q7"]["C3_vs_C4"][p]["label"] for p in ("c1a", "c1b", "c1c")})
     labels = {"Q1": r["Q1"]["label"], "Q2": q2["combined"], "Q3": q3["label"], "Q6": res["Q6"]["label"], "Q7": res["Q7"]["label"], "Q8": res["Q8"]["label"],
-              "Q9": res["Q9"]["label"], "Q10": res["Q10"]["label"], "Q11": res["Q11"]["label"], "Q12": res["Q12"]["label"], "Q11_union": res["Q11"].get("union")}
+              "Q9": res["Q9"]["label"], "Q10": res["Q10"]["label"], "Q11": res["Q11"]["label"], "Q12": res["Q12"]["label"], "Q11_union": res["Q11"].get("union"),
+              "Q7_cells": q7_cells}
     if labels["Q3"] != "OK_FOR_MARGIN":
         res["Q1"]["note"] = f"계측 대조 미통과(Q3={labels['Q3']})"
         res["Q2"]["note"] = f"계측 대조 미통과(Q3={labels['Q3']})"
-    res["labels"] = {k: v for k, v in labels.items() if k != "Q11_union"}
+    res["labels"] = {k: v for k, v in labels.items() if k not in ("Q11_union", "Q7_cells")}
     res["branch_sec8"] = branch(labels)
     if res["branch_sec8"]["q1_q10_disagreement"]:
-        res["first_line"] = FIRST_LINE + " | Q1 = MARGIN_TOO_SMALL 이고 Q10 = FP1_ABOVE: 두 라벨이 어긋남(§8-1)."
+        res["first_line"] = res["first_line"] + " | Q1 = MARGIN_TOO_SMALL 이고 Q10 = FP1_ABOVE: 두 라벨이 어긋남(§8-1)."
+    if labels["Q12"] in ("PASS", "UNRESOLVED"):                  # PREREG sec 7 (analyzer audit r1 MINOR): written on the first line
+        res["first_line"] = res["first_line"] + f" | Q12 = {labels['Q12']}: 출력이 같다는 확인이 아니다(46요청, 한 장면)."
     res["caveats"] = CAVEATS
     res["not_measured"] = NOT_MEASURED
     res["clock"] = clock_report(raw)
