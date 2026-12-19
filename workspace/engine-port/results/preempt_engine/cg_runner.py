@@ -399,23 +399,28 @@ def cell_closed(cc: CellCtx) -> str:
     L = {"name": "L", "tag": f"L-{S.L_LEN}", "n": S.L_LEN, "out": S.L_OUT, "delay": 0.0}
     if prog == "c1a":
         s1 = {"name": "S1", "tag": f"S-{S.S1_LEN}", "n": S.S1_LEN, "out": S.S1_OUT, "delay": S.S1_DELAY_S, "slo": S.s_slo(cfg, S.S1_LEN)}
-        s2 = {"name": "S2", "tag": f"S2-{S.S2_LEN}", "n": S.S2_LEN, "out": S.S2_OUT, "delay": S.S2_DELAY_S, "slo": S.s_slo(cfg, S.S2_LEN, S.S2_SLACK_MARGIN_S)}   # J-3 deadline = placeholder until the B-2 decision (S.S2_DEADLINE_PLACEHOLDER)
-        items = [("refL", i) for i in range(S.C1A_REF_REPS)] + [("refS2", i) for i in range(S.C1A_REF_REPS)] + [("test", i) for i in range(S.C1A_TEST_TRIES)]
+        s2 = {"name": "S2", "tag": f"S2-{S.S2_LEN}", "n": S.S2_LEN, "out": S.S2_OUT}
+        items = [("refL", None, i) for i in range(S.C1A_REF_REPS)] + [("refS2", None, i) for i in range(S.C1A_REF_REPS)] + \
+            [("test", v, i) for v in range(len(S.C1A_S2_VARIANTS)) for i in range(S.C1A_TEST_TRIES)]
         rng.shuffle(items)
-        cc.extra["order"] = [f"{k}{i}" for k, i in items]
-        for kind, i in items:
+        cc.extra["order"] = [f"{k}{'' if v is None else f'-v{v}'}-{i}" for k, v, i in items]
+        cc.extra["s2_variants"] = [list(x) for x in S.C1A_S2_VARIANTS]
+        for kind, v, i in items:
             if kind == "refL":
-                reqs = [dict(L, logprob=True)]
+                reqs, label = [dict(L, logprob=True)], f"c1a-refL{i}"
             elif kind == "refS2":
-                reqs = [dict(s2, delay=0.0, slo=None, logprob=True)]
+                reqs, label = [dict(s2, delay=0.0, slo=None, logprob=True)], f"c1a-refS2{i}"
             else:
-                reqs = [dict(L, logprob=True), s1, dict(s2, logprob=True)]
-            run_trial(cc, f"c1a-{kind}{i}", kind, reqs)
+                d, m = S.C1A_S2_VARIANTS[v]
+                reqs, label = [dict(L, logprob=True), s1, dict(s2, delay=d, slo=S.s_slo(cfg, S.S2_LEN, m), logprob=True)], f"c1a-test-v{v}-{i}"
+            run_trial(cc, label, kind if v is None else f"test_v{v}", reqs)
     elif prog == "c1b":
         s1 = {"name": "S1", "tag": f"S-{S.K1_S1_LEN}", "n": S.K1_S1_LEN, "out": 1, "delay": S.K1_S1_DELAY_S, "slo": S.s_slo(cfg, S.K1_S1_LEN)}
-        s2 = {"name": "S2", "tag": f"S-{S.K1_S2_LEN}", "n": S.K1_S2_LEN, "out": 1, "delay": S.K1_S2_DELAY_S, "slo": S.s_slo(cfg, S.K1_S2_LEN)}
-        for i in range(S.K1_REPS):
-            run_trial(cc, f"c1b-{i}", "k1", [dict(L, delay=0.0), s1, s2])
+        cc.extra["s2_variants"] = [list(x) for x in S.C1B_S2_VARIANTS]
+        for v, (n2, d, m) in enumerate(S.C1B_S2_VARIANTS):
+            s2 = {"name": "S2", "tag": f"S-{n2}", "n": n2, "out": 1, "delay": d, "slo": S.s_slo(cfg, n2, m)}
+            for i in range(S.K1_REPS):
+                run_trial(cc, f"c1b-v{v}-{i}", f"k1_v{v}", [dict(L, delay=0.0), s1, s2])
     elif prog in ("c1c", "c2a"):
         dec = {"n": S.FLOOD_DEC_N, "prompt": S.FLOOD_DEC_PROMPT, "out": S.FLOOD_DEC_OUT}
         for i in range(S.FLOOD_REPS):

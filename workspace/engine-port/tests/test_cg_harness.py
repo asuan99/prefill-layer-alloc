@@ -160,7 +160,7 @@ class TestPlan(unittest.TestCase):
         pr = S.seal_problems()
         self.assertTrue(any("CONFIG_SHA256" in x for x in pr))
         self.assertTrue(any("WINDOW_HASH[31]" in x for x in pr))
-        self.assertTrue(any("J-3" in x for x in pr))    # B-2 pending: the J-3 values are placeholders again, a sealed run refuses
+        self.assertFalse(any("J-3" in x for x in pr))   # J-3 registered as variants (user decision 2026-12-19 (다))
         self.assertFalse(any("EXPECT_PB_SHA256" in x for x in pr))
 
     def test_time_estimate_in_the_prereg_ballpark(self):
@@ -417,17 +417,17 @@ class TestRunnerFlow(RunnerBase):
         self.assertEqual(sorted(x.name for x in (out / "cells" / "C2").iterdir()), ["c2a"])
         recs = self.read_recs(out / "cells" / "C1" / "c1a")
         lp = [r for r in recs if r["name"] == "L"]
-        self.assertEqual(len(lp), S.C1A_REF_REPS + S.C1A_TEST_TRIES)
+        self.assertEqual(len(lp), S.C1A_REF_REPS + len(S.C1A_S2_VARIANTS) * S.C1A_TEST_TRIES)
         for r in lp:
             self.assertEqual(len(r["out_ids"]), S.L_OUT)
             self.assertEqual(len(r["lp"]), S.L_OUT)
         s1 = [r for r in recs if r["name"] == "S1"]
-        self.assertEqual(len(s1), S.C1A_TEST_TRIES)
+        self.assertEqual(len(s1), len(S.C1A_S2_VARIANTS) * S.C1A_TEST_TRIES)
         self.assertTrue(all("out_ids" not in r for r in s1))
         self.assertTrue(all(r["slo"] is not None for r in s1))
         trials = json.loads((out / "cells" / "C1" / "c1a" / "trials.json").read_text())
-        self.assertEqual(len(trials), S.C1A_REF_REPS * 2 + S.C1A_TEST_TRIES)
-        self.assertEqual(len(self.read_recs(out / "cells" / "C1" / "c1b")), 3 * S.K1_REPS)
+        self.assertEqual(len(trials), S.C1A_REF_REPS * 2 + len(S.C1A_S2_VARIANTS) * S.C1A_TEST_TRIES)
+        self.assertEqual(len(self.read_recs(out / "cells" / "C1" / "c1b")), 3 * S.K1_REPS * len(S.C1B_S2_VARIANTS))
         c1c = self.read_recs(out / "cells" / "C1" / "c1c")
         self.assertEqual(len(c1c), S.FLOOD_REPS * (S.FLOOD_DEC_N + S.FLOOD_N))
         dec = [r for r in c1c if r["kind"] == "decoder"]
@@ -794,7 +794,7 @@ class TestEngineValidate(unittest.TestCase):
 
 
 class TestRegisteredValues(unittest.TestCase):
-    """MAJOR 4: the 2026-12-19 user decisions are pinned (a reverted value must fail a test).  S2_DELAY_S / S2_SLACK_MARGIN_S are placeholders again (B-2 waits for the user): pinned as such."""
+    """MAJOR 4: the 2026-12-19 user decisions are pinned (a reverted value must fail a test).  J-3 S2 values are registered as ordered variants (user decision 2026-12-19 (다)): pinned."""
 
     def test_decisions_of_2026_12_19(self):
         self.assertEqual(S.M_DEC_OUT, 8192)
@@ -809,9 +809,10 @@ class TestRegisteredValues(unittest.TestCase):
         self.assertLess(max(S.M_NR) * (max(S.M_CTX) + S.M_DEC_OUT), 1702371)
 
     def test_j3_values_are_placeholders_until_b2(self):
-        self.assertEqual((S.S2_DELAY_S, S.S2_SLACK_MARGIN_S), (1.2, 0.5))
-        self.assertTrue(S.S2_DEADLINE_PLACEHOLDER)
-        self.assertTrue(any("J-3" in x for x in S.seal_problems()))
+        self.assertEqual(S.C1A_S2_VARIANTS, ((1.2, 3.0), (1.2, 4.0), (1.2, 2.0)))
+        self.assertEqual(S.C1B_S2_VARIANTS, ((2048, 2.3, 1.0), (2048, 2.3, 0.8), (2048, 2.3, 1.3), (8192, 1.5, 2.0)))
+        self.assertFalse(S.S2_DEADLINE_PLACEHOLDER)
+        self.assertFalse(any("J-3" in x for x in S.seal_problems()))
 
     def test_engine_module_sha_is_the_registered_one(self):
         self.assertEqual(S.file_sha256(ENG / "src" / "multiplex" / "preempt_pb.py"), S.EXPECT_PB_SHA256)
@@ -895,7 +896,7 @@ class TestAuditRepairs(RunnerBase):
         o = {b: self.cj(out, b, "c1a")["extra"]["order"] for b in ("C1", "C3", "C4")}
         self.assertEqual(o["C1"], o["C3"])                                        # the boot id is not in the order seed
         self.assertEqual(o["C3"], o["C4"])
-        self.assertEqual(len(o["C1"]), 2 * S.C1A_REF_REPS + S.C1A_TEST_TRIES)
+        self.assertEqual(len(o["C1"]), 2 * S.C1A_REF_REPS + len(S.C1A_S2_VARIANTS) * S.C1A_TEST_TRIES)
 
     def test_m_probes_never_ask_for_logprob(self):
         rc, out = self.run_job({"M1"})

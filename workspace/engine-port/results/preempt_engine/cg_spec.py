@@ -5,7 +5,7 @@ DRAFT harness, UNSEALED: nothing here is sealed or submitted.  CPU only, stdlib 
 Reuses by import (edits none of them): sv_spec (-> pf_spec / pf_trace: Mooncake window builder, trace sha, server argv), pg_spec is NOT imported (its seeds / config are PG's own).
 
 Every value that the PREREG leaves open is a PLACEHOLDER and is listed by seal_problems(); a sealed Job (cg_job.sh, PDMUX_CG_SEALED=1) refuses to run while the list is non-empty:
-  WINDOW_HASH (odd windows), CONFIG_SHA256, S2_DEADLINE_* (J-3 rule values: B-2, waiting for the user's decision; the numbers below are placeholders, not registered values).
+  WINDOW_HASH (odd windows), CONFIG_SHA256.  (J-3 S2 values: registered as variants C1A_S2_VARIANTS / C1B_S2_VARIANTS, user decision 2026-12-19 (다).)
 EXPECT_PB_SHA256 is fixed (engine module after the B-1 repair, commit 5db7dc1d); it is the ONLY source of that value: cg_job.sh reads it through `cg_runner.py pb-sha`.
 SEAL_NOTES / CG_SEAL_FILES at the end of the constants are CANDIDATES for the seal note and for CG_HARNESS_SHA256 (harness audit r1, 2026-12-19); nothing is sealed.
 """
@@ -136,13 +136,19 @@ L_LEN, L_OUT = 32768, 64
 S1_LEN, S1_OUT = 8192, 1                      # one chunk: parks L for exactly one iteration
 S2_LEN, S2_OUT = 2048, 16                     # joins L in the resume iteration (S2 + L's 6144 remainder, J-3)
 S1_DELAY_S = 0.4                              # PG S_DELAY_S
-S2_DELAY_S = 1.2                              # PLACEHOLDER (J-3, B-2: audit r1 found that this value does not realize C1a under the cost theta_p; the value is the user's decision, pending)
 S_SLACK_MARGIN_S = 2.0                        # PG: S1 deadline override = P_hat(S1) + c0 + margin
-S2_SLACK_MARGIN_S = 0.5                       # PLACEHOLDER (J-3, B-2, pending the user's decision); a test pins the numbers so that a change is visible
-S2_DEADLINE_PLACEHOLDER = True                # set False only together with the user's B-2 decision (seal_problems() refuses a sealed run while True)
+# J-3 / B-2 (user decision 2026-12-19 (다)): S2 variants run on the GPU in this registered order; the analyzer judges Q8 on the FIRST variant
+# whose valid-TEST signature (iter_comp: S2 2048 + L 6144 in one resume iteration, kind parked) is realized in >= 3 trials -- selection by
+# realization only, never by the output comparison.  (send delay s, deadline override margin s; deadline = P_hat(S2) + c0 + margin)
+C1A_S2_VARIANTS = ((1.2, 3.0), (1.2, 4.0), (1.2, 2.0))
+# C1b (K=1 refuse): S2 (len, send delay s, margin s).  The first three use a short S2 so that should_park's s_i(S1) > P_hat(S2) can hold under the
+# cost theta_p (audit r1 B-2: with S2 8192, P_hat 0.917 > s_i 0.499); the last is the PG K1 value.  Judged on the first variant with >= 2 of 3
+# trials showing refuse(why=max_parked) (the registered C1b criterion), by realization only.
+C1B_S2_VARIANTS = ((2048, 2.3, 1.0), (2048, 2.3, 0.8), (2048, 2.3, 1.3), (8192, 1.5, 2.0))
+S2_DEADLINE_PLACEHOLDER = False
 C1A_REF_REPS, C1A_TEST_TRIES = 3, 5           # REF_solo x 3 each for L and S2; TEST tries (valid TEST >= 3 needed, the analyzer decides validity)
-K1_REPS = 3                                   # C1b = PG K1: L + S1(32768, +0.4) + S2(8192, +1.5), 3 trials
-K1_S1_LEN, K1_S1_DELAY_S, K1_S2_LEN, K1_S2_DELAY_S = 32768, 0.4, 8192, 1.5
+K1_REPS = 3                                   # C1b: L + S1(32768, +0.4) + S2(variant), 3 trials per variant
+K1_S1_LEN, K1_S1_DELAY_S = 32768, 0.4                        # S2 of C1b: C1B_S2_VARIANTS
 FLOOD_DEC_N, FLOOD_DEC_PROMPT, FLOOD_DEC_OUT = 4, 512, 300     # PG G6 / G3 shape
 FLOOD_N, FLOOD_LEN, FLOOD_DELAY_S, FLOOD_REPS = 12, 1024, 0.3, 3
 CELL_DONE_STATUSES = ("OK", "PROBES_SHORT")   # a cell with one of these statuses gets DONE; PROBES_SHORT = every probe sent finished, fewer than planned were sent (decoder rounds ran out): shortfall recorded, never re-run silently
@@ -327,7 +333,7 @@ def seal_problems() -> list:
         if WINDOW_N.get(k) is None:
             p.append(f"WINDOW_N[{k}] not set")
     if S2_DEADLINE_PLACEHOLDER:
-        p.append("J-3 S2 deadline value (S2_DELAY_S / S2_SLACK_MARGIN_S) not fixed")
+        p.append("J-3 S2 variants not registered")
     return p
 
 
@@ -403,9 +409,9 @@ def estimate_minutes(plan: dict, cfg: dict = None) -> dict:
                 p = c["program"]
                 if p == "c1a":
                     t += (C1A_REF_REPS * (F(cfg, L_LEN) + L_OUT * step(1, L_LEN) + 3) + C1A_REF_REPS * (F(cfg, S2_LEN) + 3)
-                          + C1A_TEST_TRIES * (F(cfg, L_LEN) + F(cfg, S1_LEN) + F(cfg, S2_LEN) + L_OUT * step(3, L_LEN) + 3)) / 60.0
+                          + len(C1A_S2_VARIANTS) * C1A_TEST_TRIES * (F(cfg, L_LEN) + F(cfg, S1_LEN) + F(cfg, S2_LEN) + L_OUT * step(3, L_LEN) + 3)) / 60.0
                 elif p == "c1b":
-                    t += K1_REPS * (F(cfg, L_LEN) + F(cfg, K1_S1_LEN) + F(cfg, K1_S2_LEN) + L_OUT * step(3, L_LEN) + 3) / 60.0
+                    t += len(C1B_S2_VARIANTS) * K1_REPS * (F(cfg, L_LEN) + F(cfg, K1_S1_LEN) + F(cfg, 8192) + L_OUT * step(3, L_LEN) + 3) / 60.0
                 else:
                     t += FLOOD_REPS * (FLOOD_DEC_N * F(cfg, FLOOD_DEC_PROMPT) + FLOOD_DEC_OUT * step(FLOOD_DEC_N, 600) + 3) / 60.0
             elif c["type"] == "m_group":
