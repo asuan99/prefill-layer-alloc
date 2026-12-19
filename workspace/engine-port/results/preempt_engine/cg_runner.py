@@ -4,6 +4,8 @@
   cg_runner.py plan      [--json]
   cg_runner.py preflight --trace FILE [--print-registry]
   cg_runner.py seal-check
+  cg_runner.py pb-sha                      (prints cg_spec.EXPECT_PB_SHA256: the single source cg_job.sh reads)
+  cg_runner.py check-sidecar FILE          (rc 0 when the install sidecar's preempt_pb_sha256= equals cg_spec.EXPECT_PB_SHA256)
   cg_runner.py run --out RAW --py PYTHON --cache-root DIR --trace FILE [--resume-from DIR] [--boots ID,ID,..]
 
 One Job = 23 boots in the order of cg_spec.make_plan (closed cells C1-C4, M1, M0, L, then the R windows with the A/B 'off' boot next to its 'on' window).  Every boot is a FRESH server (env only differs).
@@ -11,7 +13,9 @@ Per boot: spawn (patched tree installed in place; PDMUX_* of the Job env strippe
 -> mode check from the SERVER's own boot event (not from the env we set) -> the boot's cells -> stop.
 A CELL is the unit of completion: its directory cells/<boot>/<cell>/ holds requests.jsonl.gz (EVERY request: per-chunk client receive time + cumulative token count, decoders included), cell.json, SHA256SUMS and,
 last, DONE.  A cell that did not finish gets FAILED instead and is redone on the next run; a cell with a verified DONE is never redone (a rerun in the same raw dir, or --resume-from an earlier Job's raw dir:
-verified cells are carried over together with the boot directories they point into).  There is NO automatic retry inside a Job (operating model): a failed boot / cell is recorded and the Job goes on.
+verified cells are carried over together with EVERY boot directory of the origin, every failed / unverified cell directory and the origin's RUN_DONE / PLAN / substrate files, after the origin's plan_sha, harness
+seal digest and engine module sha were compared: a re-run never erases a failure; Q9 / Q12 FAIL are counted over all boot runs).  A cell whose probes all finished but fewer than planned were sent (M group,
+decoder rounds ran out) is DONE with a recorded shortfall (PROBES_SHORT) and is not re-run.  There is NO automatic retry inside a Job (operating model): a failed boot / cell is recorded and the Job goes on.
 Not here: any analysis, any verdict.  Nothing here prints the environment.  Every I/O object is injectable (the tests use a loopback fake server and a fake process).
 """
 from __future__ import annotations
@@ -391,11 +395,11 @@ def metrics_snapshot(ctx) -> dict:
 def cell_closed(cc: CellCtx) -> str:
     cfg = S.load_config()
     prog = cc.cell["program"]
-    rng = random.Random(f"{S.SEED_ORDER}:{cc.boot['id']}:{prog}")
+    rng = random.Random(f"{S.SEED_ORDER}:{prog}")                       # NOT the boot id: C1 / C3 / C4 run the same c1a trial order (a pair differing only by the arm)
     L = {"name": "L", "tag": f"L-{S.L_LEN}", "n": S.L_LEN, "out": S.L_OUT, "delay": 0.0}
     if prog == "c1a":
         s1 = {"name": "S1", "tag": f"S-{S.S1_LEN}", "n": S.S1_LEN, "out": S.S1_OUT, "delay": S.S1_DELAY_S, "slo": S.s_slo(cfg, S.S1_LEN)}
-        s2 = {"name": "S2", "tag": f"S2-{S.S2_LEN}", "n": S.S2_LEN, "out": S.S2_OUT, "delay": S.S2_DELAY_S, "slo": S.s_slo(cfg, S.S2_LEN, S.S2_SLACK_MARGIN_S)}   # J-3 placeholder deadline
+        s2 = {"name": "S2", "tag": f"S2-{S.S2_LEN}", "n": S.S2_LEN, "out": S.S2_OUT, "delay": S.S2_DELAY_S, "slo": S.s_slo(cfg, S.S2_LEN, S.S2_SLACK_MARGIN_S)}   # J-3 deadline = placeholder until the B-2 decision (S.S2_DEADLINE_PLACEHOLDER)
         items = [("refL", i) for i in range(S.C1A_REF_REPS)] + [("refS2", i) for i in range(S.C1A_REF_REPS)] + [("test", i) for i in range(S.C1A_TEST_TRIES)]
         rng.shuffle(items)
         cc.extra["order"] = [f"{k}{i}" for k, i in items]
@@ -426,9 +430,10 @@ def cell_closed(cc: CellCtx) -> str:
 
 # ------------------------------------------------------------------ M cells (mixed iterations) ------------------------------------------------------------
 def cell_m_group(cc: CellCtx) -> str:
-    """One (nr x decoder-context) group: nr long decoders (max_new 4096), then the probe sequence one probe at a time, each a fresh unique prompt of chunk length c, max_new 1, no logprob.
-    A round ends when a decoder finished or is within M_DEC_MARGIN_TOK of its max_new (later probes would see fewer than nr decoders); the next round restarts the same decoder prompts (radix hits) --
-    at most M_MAX_ROUNDS rounds.  Probes not sent are counted, never replaced silently.  Which probe iterations are valid (n_running = nr, mixed realized) is the analyzer's decision."""
+    """One (nr x decoder-context) group: nr long decoders (max_new S.M_DEC_OUT), then the probe sequence one probe at a time, each a fresh unique prompt of chunk length c, max_new 1, no logprob.
+    A round ends when a decoder finished or is within M_DEC_MARGIN_TOK of its max_new (later probes would see fewer than nr decoders); the next round restarts the same decoder prompts after settle()
+    (which flushes the radix cache: the decoders are re-prefilled) -- at most M_MAX_ROUNDS rounds.  Probes not sent are counted, never replaced silently: a group that sent probes without any error but ran out
+    of rounds returns PROBES_SHORT (DONE + shortfall, harness audit r1 MAJOR 3); an error / not-ready round / dead server is a failure.  Which probe iterations are valid is the analyzer's decision."""
     ctx, g = cc.ctx, cc.cell
     nr, cx, seq = g["nr"], g["ctx"], list(g["probes"])
     fl = PFR.flush_cache(ctx)
@@ -487,10 +492,13 @@ def cell_m_group(cc: CellCtx) -> str:
         ended.append(why)
         if why in ("SERVER_DEAD", "PROBE_ERROR"):
             break
-    cc.extra.update({"probes_sent": sent, "rounds": rounds, "log_bytes1": log_size(cc.bdir), "events_bytes1": complete_size(cc.events_path)})
+    cc.extra.update({"probes_sent": sent, "shortfall_probes": len(seq) - sent, "rounds": rounds, "log_bytes1": log_size(cc.bdir), "events_bytes1": complete_size(cc.events_path)})
     if cc.srv is not None and not cc.srv.alive():
         return "SERVER_DEAD"
-    return "OK" if sent == len(seq) else "PROBES_SHORT"
+    if sent == len(seq):
+        return "OK"
+    clean = (not cc.problems) and all(r.get("ended_by") in ("DECODERS_NEAR_END", "ALL_PROBES_SENT") for r in rounds)
+    return "PROBES_SHORT" if clean else "PROBES_FAILED"
 
 
 def q12_requests(rid_prefix: str) -> list:
@@ -498,7 +506,7 @@ def q12_requests(rid_prefix: str) -> list:
 
 
 def cell_q12_scene(cc: CellCtx) -> str:
-    """Q12 scene: 16 decoders (2k, max_new 256) started together, 30 probes (256-2048, max_new 32) every 0.5 s from the moment all decoders produced tokens.  Every request keeps its output ids."""
+    """Q12 scene: 16 decoders (2k, max_new S.Q12_DEC_OUT) started together, 30 probes (256-2048, max_new 32) every 0.5 s from the moment all decoders produced tokens.  Every request keeps its output ids."""
     ctx = cc.ctx
     fl = PFR.flush_cache(ctx)
     cc.extra["flush"] = fl
@@ -623,8 +631,28 @@ def cell_dir(out: Path, boot_id: str, cell_id: str) -> Path:
 
 
 def cell_is_done(out: Path, boot_id: str, cell_id: str) -> bool:
+    """A cell is done only if: DONE exists, every file of the cell verifies against CELL_SHA256SUMS, DONE's sums_sha256 is the sha of that sums file, DONE's byte-range hashes equal cell.json's, and those ranges
+    hash to the same value in the boot directory's server.log / preempt_events.jsonl (harness audit r1 minor: a cell whose boot files were altered afterwards is not done)."""
     d = cell_dir(out, boot_id, cell_id)
-    return (d / "DONE").exists() and not verify_sums(d, CELL_SUMS)
+    out = Path(out)
+    if not (d / "DONE").exists() or verify_sums(d, CELL_SUMS):
+        return False
+    try:
+        done = json.loads((d / "DONE").read_text())
+        meta = json.loads((d / "cell.json").read_text())
+        if done.get("status") not in S.CELL_DONE_STATUSES or done.get("sums_sha256") != sha_file(d / CELL_SUMS):
+            return False
+        for k in ("server_log_range_sha256", "events_range_sha256"):
+            if done.get(k) != meta.get(k):
+                return False
+        bd = out / meta["boot_dir"]
+        a, b = meta["server_log_bytes"]
+        if range_sha(bd / "server.log", a, b) != meta["server_log_range_sha256"]:
+            return False
+        a, b = meta["events_bytes"]
+        return range_sha(bd / "preempt_events.jsonl", a, b) == meta["events_range_sha256"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def quarantine(d: Path, why: str) -> None:
@@ -642,8 +670,10 @@ def run_cell(ctx, out: Path, boot: dict, boot_run: int, bdir: Path, cell: dict, 
     quarantine(cdir, "failed" if (cdir / "FAILED").exists() else "unverified")
     cdir.mkdir(parents=True, exist_ok=True)
     cc = CellCtx(ctx, boot, cell, cdir, bdir, srv, events_path, state)
+    cc.extra["log_bytes0"], cc.extra["events_bytes0"] = log_size(bdir), complete_size(events_path)   # the cell's own start (a cell function may move it later; a closed cell keeps it, its trials carry their own ranges)
     wr = {"perf_ns": ctx.now_ns(), "wall_s": ctx.wall()}
     smi0 = PFR.smi_snapshot(ctx)
+    metrics_before = metrics_snapshot(ctx)
     status = "ERROR"
     try:
         status = CELL_FUNCS[cell["type"]](cc)
@@ -655,6 +685,7 @@ def run_cell(ctx, out: Path, boot: dict, boot_run: int, bdir: Path, cell: dict, 
         status = "ERROR"
     finally:
         wall_end = ctx.wall()
+        metrics_after = metrics_snapshot(ctx)
         ctx.sleep(1.0)                                                       # the scheduler may still be writing the last iteration records of this cell
         a, ea = cc.extra.get("log_bytes0", 0), cc.extra.get("events_bytes0", 0)
         b, eb = log_size(bdir), complete_size(events_path)                   # the cell's ranges end here; the next cell starts at (or after) these offsets
@@ -662,18 +693,19 @@ def run_cell(ctx, out: Path, boot: dict, boot_run: int, bdir: Path, cell: dict, 
         meta = {"cell_id": cell["id"], "boot_id": boot["id"], "boot_run": boot_run, "boot_dir": str(bdir.relative_to(out)), "type": cell["type"], "status": status, "problems": cc.problems,
                 "wall_ref": wr, "t_start_wall": wr["wall_s"], "t_end_wall": wall_end, "n_requests": len(cc.records), "server_log_bytes": [a, b], "events_bytes": [ea, eb],
                 "server_log_range_sha256": range_sha(bdir / "server.log", a, b), "events_range_sha256": range_sha(bdir / "preempt_events.jsonl", ea, eb), "smi0": smi0, "smi1": PFR.smi_snapshot(ctx),
-                "params": {k: v for k, v in cell.items() if k not in ("probes", "trials")}, "extra": cc.extra}
+                "metrics_before": metrics_before, "metrics_after": metrics_after, "params": {k: v for k, v in cell.items() if k not in ("probes", "trials")}, "extra": cc.extra}
         dump_gz_jsonl(cc.records, cdir / "requests.jsonl.gz")
         if cc.trials:
             dump(cc.trials, cdir / "trials.json", indent=None)
         dump(meta, cdir / "cell.json")
-        if status == "OK":
+        if status in S.CELL_DONE_STATUSES:
             sums_sha = write_sums(cdir, CELL_SUMS, exclude=("DONE", "FAILED"))
-            dump({"cell_id": cell["id"], "boot_id": boot["id"], "boot_run": boot_run, "status": "OK", "n_requests": len(cc.records), "sums_sha256": sums_sha, "t_end_wall": wall_end,
+            shortfall = {"planned": cc.extra.get("probes_planned"), "sent": cc.extra.get("probes_sent")} if status == "PROBES_SHORT" else None
+            dump({"cell_id": cell["id"], "boot_id": boot["id"], "boot_run": boot_run, "status": status, "shortfall": shortfall, "n_requests": len(cc.records), "sums_sha256": sums_sha, "t_end_wall": wall_end,
                   "server_log_range_sha256": meta["server_log_range_sha256"], "events_range_sha256": meta["events_range_sha256"]}, cdir / "DONE")
         else:
             dump({"cell_id": cell["id"], "status": status, "problems": cc.problems}, cdir / "FAILED")
-    return {"cell": cell["id"], "status": status, "n_requests": len(cc.records)}
+    return {"cell": cell["id"], "status": status, "n_requests": len(cc.records), "shortfall": cc.extra.get("shortfall_probes") if status == "PROBES_SHORT" else None}
 
 
 def snap_events(events_path: str, bdir: Path) -> None:
@@ -769,7 +801,7 @@ def run_boot(ctx, out: Path, boot: dict, state: dict) -> dict:
             r = run_cell(ctx, out, boot, run, bdir, c, srv, events_path, state)
             res["cells"].append(r)
             clk.append({"at": f"cell_end:{c['id']}", **PFR.smi_snapshot(ctx)})
-            if r["status"] != "OK":
+            if r["status"] not in S.CELL_DONE_STATUSES:
                 res["status"] = "INCOMPLETE"
         return res
     except Terminated:
@@ -832,34 +864,147 @@ def registry_lines(pf: dict) -> str:
     return f"WINDOW_HASH = {{\n    {h}}}\nWINDOW_N = {{{n}}}\n"
 
 
+def first_token(path) -> str:
+    """First whitespace-separated token of a one-line file (sha256sum format or a bare sha), None when the file is absent / empty."""
+    p = Path(path)
+    if not p.is_file():
+        return None
+    t = p.read_text().split()
+    return t[0] if t else None
+
+
+def resume_problems(resume_from: Path, out: Path, psha: str) -> list:
+    """Cross-checks before anything is copied from an origin raw dir (harness audit r1 MAJOR 2): the origin's plan_sha, the sha of the sealed harness list it ran under (harness_seal_sha256.txt, written by
+    cg_job.sh after `sha256sum -c CG_HARNESS_SHA256` passed) and the engine module sha it ran (preempt_pb_sha256.txt) must equal this Job's.  A missing file equals a missing file only (CPU tests)."""
+    rf, out = Path(resume_from), Path(out)
+    prob = []
+    pj = rf / "PLAN.json"
+    if not pj.is_file():
+        prob.append("origin PLAN.json missing")
+    else:
+        try:
+            o = json.loads(pj.read_text()).get("plan_sha")
+        except ValueError:
+            o = None
+        if o != psha:
+            prob.append(f"origin plan_sha {str(o)[:12]} != this plan {psha[:12]}")
+    for name in ("harness_seal_sha256.txt", "preempt_pb_sha256.txt"):
+        a, b = first_token(rf / name), first_token(out / name)
+        if a != b:
+            prob.append(f"{name}: origin {str(a)[:12]} != this Job {str(b)[:12]}")
+    return prob
+
+
+def _copy_new(src: Path, dst: Path) -> bool:
+    if dst.exists():
+        return False
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(src, dst)
+    return True
+
+
 def carry_over(resume_from: Path, out: Path, plan: dict) -> list:
-    """Copy the cells with a verified DONE of an earlier Job's raw dir (and the boot directories they point into) into this raw dir.  Returns the carried cell list."""
+    """Bring an earlier Job's raw dir into this one WITHOUT erasing anything that failed (harness audit r1 MAJOR 1 / 2):
+      * cells with a verified DONE (cell_is_done in the origin) are copied to their place (carried list);
+      * EVERY boot directory boots/* of the origin (failed and isolated boot runs included: Q9 / Q12 FAIL are counted over all boot runs), existing names are kept;
+      * every other cell directory (FAILED, unverified, quarantined *.failedN / *.unverifiedN) as <name>.origin_<n> / under its own name;
+      * origin_jobs/<job>/: the origin's top-level files (RUN_DONE, PROGRESS, PLAN, substrate_*, clk.csv, preempt_pb_sha256.txt, harness_seal_sha256.txt ...) and its summary/ directory, plus its own origin_jobs/.
+    Returns the carried cell list."""
     carried = []
-    resume_from, out = Path(resume_from), Path(out)
-    need_boots = set()
+    rf, out = Path(resume_from), Path(out)
+    plan_ids = {(b["id"], c["id"]) for b in plan["boots"] for c in b["cells"]}
     for b in plan["boots"]:
         for c in b["cells"]:
-            src = cell_dir(resume_from, b["id"], c["id"])
-            if (src / "DONE").exists() and not verify_sums(src, CELL_SUMS):
-                dst = cell_dir(out, b["id"], c["id"])
+            if cell_is_done(rf, b["id"], c["id"]):
+                src, dst = cell_dir(rf, b["id"], c["id"]), cell_dir(out, b["id"], c["id"])
                 if dst.exists():
                     continue
+                meta = json.loads((src / "cell.json").read_text())
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copytree(src, dst)
-                meta = json.loads((src / "cell.json").read_text())
-                need_boots.add(meta["boot_dir"])
-                carried.append({"boot": b["id"], "cell": c["id"], "from": str(resume_from), "boot_dir": meta["boot_dir"]})
-    for bd in sorted(need_boots):
-        d = out / bd
-        if not d.exists():
-            d.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copytree(resume_from / bd, d)
+                carried.append({"boot": b["id"], "cell": c["id"], "from": str(rf), "boot_dir": meta["boot_dir"]})
+    for bd in sorted((rf / "boots").glob("*")) if (rf / "boots").is_dir() else []:
+        if bd.is_dir():
+            _copy_new(bd, out / "boots" / bd.name)
+    for bdir in sorted((rf / "cells").glob("*")) if (rf / "cells").is_dir() else []:
+        for cd in sorted(bdir.glob("*")):
+            if not cd.is_dir() or ((bdir.name, cd.name) in plan_ids and cell_is_done(rf, bdir.name, cd.name)):
+                continue
+            name = cd.name
+            if (bdir.name, name) in plan_ids:                                # an in-place FAILED / unverified / unfinished cell of the origin
+                k = 1
+                while (out / "cells" / bdir.name / f"{name}.origin_{k}").exists():
+                    k += 1
+                name = f"{name}.origin_{k}"
+            _copy_new(cd, out / "cells" / bdir.name / name)
+    tag = rf.parent.name if rf.name == "raw" else rf.name
+    dst, k = out / "origin_jobs" / tag, 1
+    while dst.exists():
+        k += 1
+        dst = out / "origin_jobs" / f"{tag}.{k}"
+    dst.mkdir(parents=True, exist_ok=True)
+    for f in sorted(rf.iterdir()):
+        if f.is_file() and f.name != "SHA256SUMS":
+            shutil.copy2(f, dst / f.name)
+    if (rf / "summary").is_dir():
+        shutil.copytree(rf / "summary", dst / "summary")
+    if (rf / "origin_jobs").is_dir():
+        shutil.copytree(rf / "origin_jobs", out / "origin_jobs", dirs_exist_ok=True)
     return carried
+
+
+def probe_table(out: Path, plan: dict) -> list:
+    """Per M-group layer: planned / sent probes and the shortfall (harness audit r1 MAJOR 3: the table the analysis side must report; short layers are not re-run)."""
+    rows = []
+    for b in plan["boots"]:
+        for c in b["cells"]:
+            if c["type"] != "m_group":
+                continue
+            row = {"boot": b["id"], "cell": c["id"], "nr": c["nr"], "ctx": c["ctx"], "planned": len(c["probes"]), "sent": None, "shortfall": None, "status": None, "done": False}
+            cj = cell_dir(out, b["id"], c["id"]) / "cell.json"
+            if cj.exists():
+                m = json.loads(cj.read_text())
+                row.update(sent=m["extra"].get("probes_sent"), status=m["status"], done=cell_is_done(out, b["id"], c["id"]))
+                row["shortfall"] = None if row["sent"] is None else row["planned"] - row["sent"]
+            rows.append(row)
+    return rows
+
+
+def boot_runs_all(out: Path) -> list:
+    """Every boot run directory of this raw dir (carried ones included) with its result: the population Q9 / Q12 FAIL are counted over."""
+    rows = []
+    for bd in sorted((Path(out) / "boots").glob("*")):
+        rj = bd / "result.json"
+        if rj.exists():
+            r = json.loads(rj.read_text())
+            rows.append({"dir": bd.name, "id": r.get("id"), "status": r.get("status"), "reason": r.get("reason"), "cells": r.get("cells")})
+        else:
+            rows.append({"dir": bd.name, "id": None, "status": "NO_RESULT_JSON", "reason": "", "cells": None})
+    return rows
+
+
+def sidecar_problem(path) -> str:
+    """'' when the install sidecar (runtime_source_manifest.sha256.preempt_engine) records preempt_pb_sha256 == cg_spec.EXPECT_PB_SHA256."""
+    p = Path(path)
+    if not p.is_file():
+        return f"sidecar {p} missing"
+    got = [ln.split("=", 1)[1].strip() for ln in p.read_text().splitlines() if ln.startswith("preempt_pb_sha256=")]
+    if len(got) != 1:
+        return f"sidecar {p.name}: {len(got)} preempt_pb_sha256 lines"
+    if S.EXPECT_PB_SHA256 is None or got[0] != S.EXPECT_PB_SHA256:
+        return f"sidecar preempt_pb_sha256 {got[0][:12]} != registered {str(S.EXPECT_PB_SHA256)[:12]}"
+    return ""
 
 
 def run_job(ctx, out: Path, trace_path, boots=None, resume_from=None, plan=None, state=None) -> int:
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
+    rd = out / "RUN_DONE.json"
+    if rd.exists():                                                       # an earlier run's RUN_DONE is evidence (failed boots / cells), never overwritten
+        k = 1
+        while (out / f"RUN_DONE.prev{k}.json").exists():
+            k += 1
+        rd.rename(out / f"RUN_DONE.prev{k}.json")
     plan = plan or S.make_plan()
     psha = S.plan_sha(plan)
     old = out / "PLAN.json"
@@ -867,6 +1012,11 @@ def run_job(ctx, out: Path, trace_path, boots=None, resume_from=None, plan=None,
         dump({"job": S.JOB, "status": "PLAN_CHANGED"}, out / "RUN_DONE.json")
         return EXIT_PREFLIGHT
     dump({"plan_sha": psha, **plan}, old)
+    if resume_from:
+        rp = resume_problems(resume_from, out, psha)
+        if rp:
+            dump({"job": S.JOB, "status": "RESUME_MISMATCH", "problems": rp, "resume_from": str(resume_from)}, out / "RUN_DONE.json")
+            return EXIT_PREFLIGHT
     if state is None:
         pf = preflight(trace_path)
         dump(pf, out / "preflight.json")
@@ -882,8 +1032,12 @@ def run_job(ctx, out: Path, trace_path, boots=None, resume_from=None, plan=None,
     results = []
 
     def write(status):
-        dump({"job": S.JOB, "status": status, "plan_sha": psha, "boots": results, "carried": carried, "boots_filter": sorted(boots) if boots else None, "elapsed_min": (time.time() - t0) / 60.0},
-             out / ("RUN_DONE.json" if status != "RUNNING" else "PROGRESS.json"))
+        d = {"job": S.JOB, "status": status, "plan_sha": psha, "boots": results, "carried": carried, "resume_from": str(resume_from) if resume_from else None,
+             "boots_filter": sorted(boots) if boots else None, "elapsed_min": (time.time() - t0) / 60.0}
+        if status != "RUNNING":
+            d["probe_table"] = probe_table(out, plan)
+            d["boot_runs_all"] = boot_runs_all(out)
+        dump(d, out / ("RUN_DONE.json" if status != "RUNNING" else "PROGRESS.json"))
     try:
         for b in plan["boots"]:
             if boots and b["id"] not in boots:
@@ -916,13 +1070,24 @@ def main(argv=None) -> int:
     r.add_argument("--cache-root", required=True)
     r.add_argument("--trace", required=True)
     r.add_argument("--resume-from", default="")
-    r.add_argument("--boots", default="")
+    r.add_argument("--boots", default="", help="RE-RUN ONLY: refused unless the raw dir already has a PLAN.json or --resume-from is given (a partial first run could leave a boot out of the Job)")
+    sub.add_parser("pb-sha")
+    sc = sub.add_parser("check-sidecar")
+    sc.add_argument("file")
     a = ap.parse_args(argv)
     if a.cmd == "plan":
         pl = S.make_plan()
         info = {"counts": S.plan_counts(pl), "estimate_min": S.estimate_minutes(pl), "boots": [b["id"] for b in pl["boots"]], "plan_sha": S.plan_sha(pl), "placeholders": S.seal_problems()}
         print(json.dumps(pl if a.json else info, indent=1, default=str))
         return EXIT_OK
+    if a.cmd == "pb-sha":
+        print(S.EXPECT_PB_SHA256 or "")
+        return EXIT_OK
+    if a.cmd == "check-sidecar":
+        pr = sidecar_problem(a.file)
+        if pr:
+            print(pr, file=sys.stderr)
+        return EXIT_OK if not pr else EXIT_SETUP
     if a.cmd == "seal-check":
         pr = S.seal_problems()
         print(json.dumps({"problems": pr}))
@@ -933,6 +1098,9 @@ def main(argv=None) -> int:
         if a.print_registry:
             print(registry_lines(res))
         return EXIT_OK if not res["problems"] else EXIT_PREFLIGHT
+    if a.boots and not (a.resume_from or (Path(a.out) / "PLAN.json").exists()):
+        print("ABORT_BOOTS: --boots / PDMUX_CG_BOOTS is for a re-run only (no PLAN.json in the raw dir and no --resume-from)", file=sys.stderr)
+        return EXIT_SETUP
     install_term_handler()
     ctx = make_ctx(a.py, a.cache_root)
     return run_job(ctx, Path(a.out), a.trace, boots=set(x for x in a.boots.split(",") if x) or None, resume_from=a.resume_from or None)

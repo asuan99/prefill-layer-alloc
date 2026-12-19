@@ -5,7 +5,9 @@ DRAFT harness, UNSEALED: nothing here is sealed or submitted.  CPU only, stdlib 
 Reuses by import (edits none of them): sv_spec (-> pf_spec / pf_trace: Mooncake window builder, trace sha, server argv), pg_spec is NOT imported (its seeds / config are PG's own).
 
 Every value that the PREREG leaves open is a PLACEHOLDER and is listed by seal_problems(); a sealed Job (cg_job.sh, PDMUX_CG_SEALED=1) refuses to run while the list is non-empty:
-  WINDOW_HASH (odd windows), CONFIG_SHA256, EXPECT_PB_SHA256 (module sha at seal, after the B-1 commit), S2_DEADLINE_* (J-3 rule value not fixed yet).
+  WINDOW_HASH (odd windows), CONFIG_SHA256, S2_DEADLINE_* (J-3 rule values: B-2, waiting for the user's decision; the numbers below are placeholders, not registered values).
+EXPECT_PB_SHA256 is fixed (engine module after the B-1 repair, commit 5db7dc1d); it is the ONLY source of that value: cg_job.sh reads it through `cg_runner.py pb-sha`.
+SEAL_NOTES / CG_SEAL_FILES at the end of the constants are CANDIDATES for the seal note and for CG_HARNESS_SHA256 (harness audit r1, 2026-12-19); nothing is sealed.
 """
 from __future__ import annotations
 
@@ -33,7 +35,7 @@ SEED_BOOT = 20261218                          # Q10 / Q1 bootstrap seed (analysi
 CONFIG_JSON = HERE / "preempt_config_nano_costgate_2026-12-18.json"
 CONFIG_SHA256 = None                          # PLACEHOLDER: fixed at the seal (the file is part of the seal list)
 ENGINE_DIGEST_PREEMPT = V.ENGINE_DIGEST_PREEMPT   # 8a1443fc... (patched tree; PREREG sec 2: scheduler patch sha f963279e unchanged)
-EXPECT_PB_SHA256 = None                       # PLACEHOLDER: sha256 of src/multiplex/preempt_pb.py at the seal (observed while writing this harness: eb99bbfc..., B-1 repair of 2026-12-19)
+EXPECT_PB_SHA256 = "90d06dadc503dd35c92c7369d1b1019858c331b2063a27974e79fbc4777793ac"   # sha256 of src/multiplex/preempt_pb.py after the B-1 repair (5db7dc1d); a test compares it to the file; the single source (cg_job.sh reads it via `cg_runner.py pb-sha`)
 TRACE_SHA256 = PS.TRACE_SHA256                # b8cbb061...
 PORT = PS.PORT                                # (the runner always reads PS.PORT at call time so that tests can move it)
 
@@ -99,9 +101,9 @@ LEAK_RX = V.LEAK_RX
 ABORT_WAIT_S = V.ABORT_WAIT_S
 
 # ---- boot kinds: env only differs (PREREG sec 3) -----------------------------------------------------------------------------
-# NOTE (PREREG sec 3-4 table vs J-3): the table lists ITER_SYNC=0 for C1; J-3 says the valid-TEST signature is read from iter_comp, which only exists with ITER_SYNC=1.  The harness follows the
-# TABLE (C boots without ITER_SYNC; the signature then comes from the stored server-log slice and the cost / resume events) and exposes the choice here -- flipping it is a registration change.
-C_ITER_SYNC = "0"                             # C2-C4 (C3/C4 are a pair: same setting); C1 = "1" (user decision 2026-12-19: J-3 signature needs iter_comp)
+# ITER_SYNC per closed boot (user decision 2026-12-19, PREREG "하네스 작성 뒤 사용자 결정" (1)): C1 = "1" (the J-3 signature is read from iter_comp, which exists only with ITER_SYNC=1); C2-C4 = "0"
+# (C3/C4 are a pair: same setting).  A test pins both values; flipping either is a registration change.
+C_ITER_SYNC = "0"                             # C2-C4
 BOOT_ENV = {
     "C1": {"PDMUX_PREEMPT_PB": "1", "PDMUX_PREEMPT_GATE": "1", "PDMUX_PREEMPT_COST": "1", "PDMUX_PREEMPT_MAX_PARKED": "1", "PDMUX_PREEMPT_ITER_SYNC": "1"},
     "C2": {"PDMUX_PREEMPT_GATE": "1", "PDMUX_PREEMPT_COST": "1", "PDMUX_PREEMPT_ITER_SYNC": C_ITER_SYNC},
@@ -126,22 +128,24 @@ BOOT_EXPECT = {
     "R": {"mode": "Pd", "pb": True, "gate": True, "max_parked": 1, "cost_use": "cost", "iter_sync": True},
     "AB_OFF": {"mode": "Pd", "pb": True, "gate": True, "max_parked": 1, "cost_use": "cost", "iter_sync": False},
 }
-BOOT_MIXED_EXPECT = {"M1": "True", "M0": "False"}      # ServerArgs dump enable_mixed_chunk; every other boot is not checked (SGLang default False)
+BOOT_MIXED_EXPECT = {"M1": "True", "M0": "False", "L": "False"}   # ServerArgs dump enable_mixed_chunk.  M0 and L run in the engine's order-only mode, where validate() ALLOWS mixed chunk (B-1 repair): only this
+                                                                  # check keeps the flag out of them.  The other kinds are rejected by validate() itself (a test pins that); SGLang default is False
 
 # ---- closed cells C (PREREG sec 3-4; PG constants where the PREREG says "PG's definition") -----------------------------------
 L_LEN, L_OUT = 32768, 64
 S1_LEN, S1_OUT = 8192, 1                      # one chunk: parks L for exactly one iteration
 S2_LEN, S2_OUT = 2048, 16                     # joins L in the resume iteration (S2 + L's 6144 remainder, J-3)
 S1_DELAY_S = 0.4                              # PG S_DELAY_S
-S2_DELAY_S = 1.2                              # J-3 value (user decision 2026-12-19): S2 waits before S1's iteration (~0.9-1.8 s) ends
+S2_DELAY_S = 1.2                              # PLACEHOLDER (J-3, B-2: audit r1 found that this value does not realize C1a under the cost theta_p; the value is the user's decision, pending)
 S_SLACK_MARGIN_S = 2.0                        # PG: S1 deadline override = P_hat(S1) + c0 + margin
-S2_SLACK_MARGIN_S = 0.5                       # J-3 value (user decision 2026-12-19): S2 slack ~0.5 s << L's (SLO 600 s) at the resume iteration
-S2_DEADLINE_PLACEHOLDER = False               # J-3 value fixed 2026-12-19
+S2_SLACK_MARGIN_S = 0.5                       # PLACEHOLDER (J-3, B-2, pending the user's decision); a test pins the numbers so that a change is visible
+S2_DEADLINE_PLACEHOLDER = True                # set False only together with the user's B-2 decision (seal_problems() refuses a sealed run while True)
 C1A_REF_REPS, C1A_TEST_TRIES = 3, 5           # REF_solo x 3 each for L and S2; TEST tries (valid TEST >= 3 needed, the analyzer decides validity)
 K1_REPS = 3                                   # C1b = PG K1: L + S1(32768, +0.4) + S2(8192, +1.5), 3 trials
 K1_S1_LEN, K1_S1_DELAY_S, K1_S2_LEN, K1_S2_DELAY_S = 32768, 0.4, 8192, 1.5
 FLOOD_DEC_N, FLOOD_DEC_PROMPT, FLOOD_DEC_OUT = 4, 512, 300     # PG G6 / G3 shape
 FLOOD_N, FLOOD_LEN, FLOOD_DELAY_S, FLOOD_REPS = 12, 1024, 0.3, 3
+CELL_DONE_STATUSES = ("OK", "PROBES_SHORT")   # a cell with one of these statuses gets DONE; PROBES_SHORT = every probe sent finished, fewer than planned were sent (decoder rounds ran out): shortfall recorded, never re-run silently
 CLOSED_PROGRAM = {"C1": ("c1a", "c1b", "c1c"), "C2": ("c2a",), "C3": ("c1a", "c1b", "c1c"), "C4": ("c1a", "c1b", "c1c")}
 
 # ---- mixed-iteration cells M (PREREG sec 3-5) ---------------------------------------------------------------------------------
@@ -151,7 +155,7 @@ M_PROBE_C = (128, 256, 320, 384, 448, 512, 1024, 2048, 8192)
 M_PROBES_PER_C = 30
 M_DEC_OUT = 8192                              # user decision 2026-12-19 (was 4096: decoders ended mid-probe at nr 56 x 16k); KV 56 x (16k + 8k) ~ 1.34M < 1,702,371
 M_DEC_MARGIN_TOK = 8                          # a round ends when a decoder is within this many tokens of its max_new (or finished): later probes would see n_running < nr
-M_MAX_ROUNDS = 3                              # decoder rounds per group (radix is NOT flushed between rounds: the decoder prompts are cache hits, so round 2 and 3 are cheap)
+M_MAX_ROUNDS = 3                              # decoder rounds per group.  Between rounds cc.settle() runs (/flush_cache answers 200 only when idle -> the radix cache IS flushed), so a new round re-prefills its decoders
 M_READY_TIMEOUT_S = 900.0
 M_SETTLE_S = 1.0                              # after all decoders produced >= 2 tokens (and before the first probe)
 Q12_DEC_N, Q12_DEC_CTX, Q12_DEC_OUT = 16, 2048, 1024   # user decision 2026-12-19 (was 256: decoders ended before the 15 s probe train)
@@ -163,6 +167,34 @@ L_PER_LEN, L_OUT_TOK = 12, 64
 
 
 # ---- prompts ---------------------------------------------------------------------------------------------------------------------
+# ---- CANDIDATES for the seal (harness audit r1, 2026-12-19; nothing here is sealed) ------------------------------------------------------------------
+# Files whose bytes decide what this Job measures: everything cg_spec / cg_runner import (a test lists the modules a fresh interpreter loads and requires each to be in this list) + the config + the PREREG +
+# the harness tests.  Paths relative to workspace/engine-port (the `sha256sum -c` working directory of cg_job.sh).  CG_HARNESS_SHA256 is written from this list at the seal (after the tree is final).
+CG_SEAL_FILES = (
+    "results/preempt_engine/cg_spec.py", "results/preempt_engine/cg_runner.py", "results/preempt_engine/cg_job.sh", "tests/test_cg_harness.py",
+    "results/preempt_engine/sv_spec.py", "results/preempt_engine/sv_runner.py",
+    "results/preempt/pf_spec.py", "results/preempt/pf_runner.py", "results/preempt/pf_trace.py", "results/preempt/pf_logparse.py", "results/preempt/pf_rules.py", "results/preempt/pf_analyze.py",
+    "results/xfer_time/xt_runner.py", "results/xfer_time/xt_spec.py", "scripts/costmodel/analytic_terms.py",
+    "results/preempt_engine/preempt_config_nano_costgate_2026-12-18.json",
+)
+CG_SEAL_PREREG_GLOB = "results/preempt_engine/PREREG_COSTGATE_GATE_rev1_*.html"   # the sealed rules: exactly one file must match at the seal
+
+# Candidate lines for the seal note (the user decides what goes into the sealed note; none of this is a registered rule yet).
+SEAL_NOTES = [
+    "PDMUX_CG_BOOTS (--boots) is for a re-run only: cg_runner.py refuses it unless the raw dir already has a PLAN.json or --resume-from is given.  A partial run is never a way to leave a boot out of the first Job.",
+    "Q9 / Q12 FAIL are counted over every boot run of every Job (isolated, FAILED and re-run boots included); a re-run never erases a FAIL: --resume-from carries the whole boots/ directory, every failed or unverified "
+    "cell directory and the origin RUN_DONE / PROGRESS / PLAN / substrate files (origin_jobs/<job>/).",
+    "M1 group order: ONE rng (seed 20261219) first shuffles the 16 groups, then each group's 270-probe sequence in that shuffled order (m1_groups); the order is part of PLAN.json.  The groups are not blocked by nr.",
+    "C1 / C3 / C4 closed cell c1a: the trial order (refL / refS2 / test) is seeded by (20261218, program) only -- the boot id is NOT in the seed, so the three boots run the SAME order.",
+    "M cell shortfall: a group that sent every probe it started without error but ran out of decoder rounds (PROBES_SHORT) is DONE with shortfall = {planned, sent}; the per-layer table is in RUN_DONE.json probe_table; "
+    "a short layer is not re-run (or, when re-run, the node is a covariate).",
+    "Radix cache between M rounds is flushed by settle(); the decoder prompts are re-prefilled in every round.",
+    "TEST_MODE + TEST_RUN refuses when a GPU is visible (ABORT_TEST_GPU, rc 16).",
+    "EXPECT_PB_SHA256 has one source (cg_spec.py); the installed module and the install sidecar runtime_source_manifest.sha256.preempt_engine (preempt_pb_sha256=) must both equal it (rc 20 otherwise).",
+    "Summary files of the Job (harness_check.txt, seal_check.json, preflight*.txt/json, nvidia_smi_q.txt, image_preflight.txt) are copied into raw/summary/ before SHA256SUMS; /metrics is stored before and after every cell.",
+]
+
+
 def prompt_ids(tag: str, n: int) -> list:
     """Deterministic pseudo-random token ids (range 1000..99999) of length n for a tag; same tag -> same prompt in every boot of every Job (no prefix sharing between different tags)."""
     rng = random.Random(f"{SEED_PROMPT}:{tag}")

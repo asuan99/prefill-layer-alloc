@@ -7,12 +7,16 @@ real engine does (the boot event comes from the REAL preempt_pb.PreemptConfig.fr
   runner    : a mini plan through every cell type -> layout, per-chunk token times, events (iter_sync / iter_comp only with ITER_SYNC), DONE + sums, ranges, env scrubbing, mixed-chunk flag only in M1
   resume    : done cells are skipped, a tampered cell is quarantined and redone alone, a dead server leaves FAILED (no DONE) and a rerun redoes only that cell, --resume-from carries cells over
   job script: gating, TEST_MODE return-code handling, sealed refusal without CG_HARNESS_SHA256, open placeholders refuse a sealed run
+Harness audit r1 (2026-12-19) additions: engine validate() for every boot kind (B-1), registered-value pins (MAJOR 4), re-runs never erase a FAIL and resume checks the origin (MAJOR 1 / 2),
+PROBES_SHORT is DONE with a shortfall (MAJOR 3), the minors (byte ranges, metrics, c1a order seed, mixed-flag boot fact, M probe logprob, cell_is_done range check, sidecar, summary in the raw sums, seal list).
+Run with PYTHONDONTWRITEBYTECODE=1 (a stale __pycache__ pollutes mutation runs).
 """
 import gzip
 import http.server
 import importlib.util
 import json
 import os
+import re
 import shutil
 import socketserver
 import subprocess
@@ -129,6 +133,19 @@ class TestPlan(unittest.TestCase):
         ev.write_text((json.dumps({"ev": "boot", "config": json.loads(json.dumps(cfg.echo()))}) + "\n") * 2)
         self.assertFalse(S.verify_mode("C3", ev)["ok"])        # two boot events
 
+    def test_verify_mode_rejects_iter_sync_where_the_kind_has_none(self):
+        """m9: a boot that reports ITER_SYNC although its kind has none (C4 + ITER_SYNC=1) is not the registered mode."""
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        e = env_for("C4")
+        e["PDMUX_PREEMPT_ITER_SYNC"] = "1"
+        cfg = pp.PreemptConfig.from_env(e)
+        ev = d / "e.jsonl"
+        ev.write_text(json.dumps({"ev": "boot", "config": json.loads(json.dumps(cfg.echo()))}) + "\n")
+        v = S.verify_mode("C4", ev)
+        self.assertFalse(v["ok"])
+        self.assertIn("iter_sync", v["why"])
+
     def test_argv_mixed_only_in_m1_decode_log_only_closed(self):
         p = S.make_plan()
         for b in p["boots"]:
@@ -143,7 +160,8 @@ class TestPlan(unittest.TestCase):
         pr = S.seal_problems()
         self.assertTrue(any("CONFIG_SHA256" in x for x in pr))
         self.assertTrue(any("WINDOW_HASH[31]" in x for x in pr))
-        self.assertFalse(any("J-3" in x for x in pr))   # J-3 value fixed 2026-12-19 (user decision)
+        self.assertTrue(any("J-3" in x for x in pr))    # B-2 pending: the J-3 values are placeholders again, a sealed run refuses
+        self.assertFalse(any("EXPECT_PB_SHA256" in x for x in pr))
 
     def test_time_estimate_in_the_prereg_ballpark(self):
         t = S.estimate_minutes(S.make_plan())
@@ -698,16 +716,377 @@ class TestJobScript(unittest.TestCase):
         cp = d / "workspace" / "engine-port" / "results" / "preempt_engine"
         cp.mkdir(parents=True)
         shutil.copy(PE / "cg_job.sh", cp)
+        stub = d / "stubbin"
+        stub.mkdir()
+        (stub / "nvidia-smi").write_text("#!/bin/bash\nexit 0\n")                                  # no GPU visible (this machine may have one: TEST_RUN refuses then)
+        (stub / "nvidia-smi").chmod(0o755)
+        base = dict(self.base, PATH=f"{stub}:{self.base['PATH']}")
         for rc in (0, 19, 17):
+            (d / f"s{rc}").mkdir()
+            (d / f"s{rc}" / "harness_check.txt").write_text("")                                      # a Job summary file: must end up in raw/summary/ and in SHA256SUMS
             (cp / "cg_runner.py").write_text(f"import sys, pathlib\nprint('stub runner', sys.argv[1:])\npathlib.Path(sys.argv[sys.argv.index('--out') + 1], 'f with space.txt').write_text('x')\nsys.exit({rc})\n")
-            r = subprocess.run(["bash", str(cp / "cg_job.sh")], env=dict(self.base, PDMUX_CG_TEST_MODE="1", PDMUX_CG_TEST_RUN="1", PDMUX_CG_SUMMARY=str(d / f"s{rc}"), PDMUX_DATA=str(d / "d"),
+            r = subprocess.run(["bash", str(cp / "cg_job.sh")], env=dict(base, PDMUX_CG_TEST_MODE="1", PDMUX_CG_TEST_RUN="1", PDMUX_CG_SUMMARY=str(d / f"s{rc}"), PDMUX_DATA=str(d / "d"),
                                                                         PDMUX_CG_BOOTS="C2", PDMUX_CG_RESUME_FROM="/x/y"), capture_output=True, text=True, timeout=120)
             self.assertEqual(r.returncode, rc, r.stderr)
             self.assertTrue((d / f"s{rc}" / "raw" / "SHA256SUMS").exists())
             self.assertIn(f"rc={rc}", r.stdout)
             self.assertIn("'--resume-from', '/x/y'", r.stdout)
             self.assertIn("'--boots', 'C2'", r.stdout)
+            self.assertTrue((d / f"s{rc}" / "raw" / "summary" / "harness_check.txt").exists())
+            self.assertIn("./summary/harness_check.txt", (d / f"s{rc}" / "raw" / "SHA256SUMS").read_text())
+        # TEST_MODE + TEST_RUN with a GPU visible: refused (rc 16), the runner is not called
+        (stub / "nvidia-smi").write_text("#!/bin/bash\necho 'GPU 0: fake (UUID: GPU-x)'\n")
+        r = subprocess.run(["bash", str(cp / "cg_job.sh")], env=dict(base, PDMUX_CG_TEST_MODE="1", PDMUX_CG_TEST_RUN="1", PDMUX_CG_SUMMARY=str(d / "sg"), PDMUX_DATA=str(d / "d")), capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 16, r.stderr)
+        self.assertIn("ABORT_TEST_GPU", r.stderr)
+        self.assertNotIn("stub runner", r.stdout)
         shutil.rmtree(d)
+
+    def test_pb_sha_has_one_source(self):
+        """cg_job.sh carries no literal sha of preempt_pb.py: it reads cg_spec.EXPECT_PB_SHA256 through `cg_runner.py pb-sha` and checks the install sidecar through `check-sidecar`."""
+        txt = (PE / "cg_job.sh").read_text()
+        self.assertIsNone(re.search(r"EXPECT_PB_SHA256=\"[0-9a-f]{8,}", txt))
+        self.assertIn('cg_runner.py" pb-sha', txt)
+        self.assertIn('cg_runner.py" check-sidecar', txt)
+        self.assertIn("harness_seal_sha256.txt", txt)
+
+
+# ------------------------------------------------------------------------------------------------------------------------ harness audit r1 (2026-12-19)
+def sched_for(kind, mixed=None, mrr=58):
+    """A fake scheduler as validate() sees it for this boot kind's argv: overlap off, chunked prefill 8192, is_mixed_chunk from --enable-mixed-chunk (SGLang: chunked_prefill_size and enable_mixed_chunk)."""
+    from types import SimpleNamespace as NS
+    argv = S.server_argv(kind)
+    return NS(server_args=NS(enable_pdmux=False, schedule_policy="fcfs", mamba_scheduler_strategy="no_buffer"), tp_size=1, dp_size=1, pp_size=1,
+              enable_overlap="--disable-overlap-schedule" not in argv, is_mixed_chunk=("--enable-mixed-chunk" in argv) if mixed is None else mixed, enable_dynamic_chunking=False,
+              spec_algorithm=None, enable_hierarchical_cache=False, enable_lora=False, enable_priority_scheduling=False, enable_priority_preemption=False, dllm_config=None,
+              enable_hisparse=False, disaggregation_mode=None, chunked_prefill_size=S.EXPECT_BOOT["chunked_prefill_size"], _pdmux_test_retract=False, max_running_requests=mrr,
+              max_total_num_tokens=1702371)
+
+
+def ctl_for(kind):
+    cfg = pp.PreemptConfig.from_env(env_for(kind))
+    c = pp.PreemptController(cfg, clock=lambda: 0.0, sink=None)
+    c.sync = lambda: 0.0
+    return c
+
+
+class TestEngineValidate(unittest.TestCase):
+    """B-1: the engine's validate() runs on every boot kind with exactly the env + argv this harness gives it (M1 with is_mixed_chunk = True).  Without this the M1 boot dies in validate()."""
+
+    def test_every_boot_kind_passes_validate_with_its_own_env_and_argv(self):
+        for kind in S.BOOT_ENV:
+            c = ctl_for(kind)
+            c.validate(sched_for(kind))
+            self.assertTrue(c._validated, kind)
+        self.assertTrue(sched_for("M1").is_mixed_chunk)                          # the M1 argv really carries the flag ...
+        self.assertFalse(any(sched_for(k).is_mixed_chunk for k in S.BOOT_ENV if k != "M1"))   # ... and no other kind does
+
+    def test_mixed_chunk_on_a_gated_or_priced_kind_is_refused(self):
+        for kind in ("C1", "C2", "C3", "C4", "R", "AB_OFF"):
+            with self.assertRaises(RuntimeError, msg=kind):
+                ctl_for(kind).validate(sched_for(kind, mixed=True))
+        # M0 and L run in the engine's order-only mode where mixed chunk is ALLOWED: the harness's own boot-fact check (BOOT_MIXED_EXPECT) is what keeps it out of them
+        for kind in ("M0", "L"):
+            ctl_for(kind).validate(sched_for(kind, mixed=True))
+            self.assertEqual(S.BOOT_MIXED_EXPECT.get(kind), "False", kind)
+        self.assertEqual(S.BOOT_MIXED_EXPECT.get("M1"), "True")
+        ctl_for("M1").validate(sched_for("M1", mixed=False))                    # (the engine itself does not demand the flag in M1: BOOT_MIXED_EXPECT does)
+
+
+class TestRegisteredValues(unittest.TestCase):
+    """MAJOR 4: the 2026-12-19 user decisions are pinned (a reverted value must fail a test).  S2_DELAY_S / S2_SLACK_MARGIN_S are placeholders again (B-2 waits for the user): pinned as such."""
+
+    def test_decisions_of_2026_12_19(self):
+        self.assertEqual(S.M_DEC_OUT, 8192)
+        self.assertEqual(S.Q12_DEC_OUT, 1024)
+        self.assertEqual(S.BOOT_ENV["C1"]["PDMUX_PREEMPT_ITER_SYNC"], "1")
+        self.assertTrue(S.BOOT_EXPECT["C1"]["iter_sync"])
+        for k in ("C2", "C3", "C4"):
+            self.assertEqual(S.BOOT_ENV[k].get("PDMUX_PREEMPT_ITER_SYNC", "0"), "0", k)
+            self.assertFalse(S.BOOT_EXPECT[k]["iter_sync"], k)
+        self.assertEqual(S.C_ITER_SYNC, "0")
+        # the M1 KV need stays inside the engine's capacity at the registered decoder length
+        self.assertLess(max(S.M_NR) * (max(S.M_CTX) + S.M_DEC_OUT), 1702371)
+
+    def test_j3_values_are_placeholders_until_b2(self):
+        self.assertEqual((S.S2_DELAY_S, S.S2_SLACK_MARGIN_S), (1.2, 0.5))
+        self.assertTrue(S.S2_DEADLINE_PLACEHOLDER)
+        self.assertTrue(any("J-3" in x for x in S.seal_problems()))
+
+    def test_engine_module_sha_is_the_registered_one(self):
+        self.assertEqual(S.file_sha256(ENG / "src" / "multiplex" / "preempt_pb.py"), S.EXPECT_PB_SHA256)
+
+    def test_prereg_carries_the_two_audit_sentences(self):
+        files = sorted(PE.glob("PREREG_COSTGATE_GATE_rev1_*.html"))
+        self.assertEqual(len(files), 1)
+        txt = files[0].read_text()
+        self.assertIn("하네스 감사 r1 등록 문장", txt)
+        self.assertIn("Q9·Q12 FAIL은 모든 Job의 모든 boot run(격리된 칸 포함)에서 센다. 재실행은 FAIL을 지우지 않는다.", txt)
+        self.assertIn("층별 탐침 수와 결손을 표로 내고, 결손 층은 재실행하지 않는다(또는 재실행 시 노드를 공변량으로 공시).", txt)
+        self.assertLess(txt.index("하네스 작성 뒤 사용자 결정"), txt.index("하네스 감사 r1 등록 문장"))
+        self.assertLess(txt.index("하네스 감사 r1 등록 문장"), txt.index("<h2>0. 결정 근거와 상태</h2>"))
+
+    def test_seal_candidates(self):
+        """CG_SEAL_FILES holds every module a fresh interpreter loads from the repo for cg_runner (results/ and scripts/), plus the PREREG glob matches one file; SEAL_NOTES lists the open wording."""
+        code = ("import sys, json; sys.path.insert(0, %r); import cg_runner; print(json.dumps([m.__file__ for m in sys.modules.values() if getattr(m, '__file__', None)]))" % str(PE))
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rel = set()
+        for f in json.loads(r.stdout.strip().splitlines()[-1]):
+            try:
+                x = Path(f).resolve().relative_to(ENG.resolve())
+            except ValueError:
+                continue
+            if x.parts[0] in ("results", "scripts"):
+                rel.add(str(x))
+        self.assertTrue(rel)
+        self.assertEqual(sorted(rel - set(S.CG_SEAL_FILES)), [])
+        for f in S.CG_SEAL_FILES:
+            self.assertTrue((ENG / f).is_file(), f)
+        self.assertIn("scripts/costmodel/analytic_terms.py", S.CG_SEAL_FILES)
+        self.assertEqual(len(list(ENG.glob(S.CG_SEAL_PREREG_GLOB))), 1)
+        self.assertTrue(all(isinstance(x, str) for x in S.SEAL_NOTES))
+        joined = "\n".join(S.SEAL_NOTES)
+        for needle in ("PDMUX_CG_BOOTS", "M1 group order", "boot id is NOT in the seed", "Q9 / Q12 FAIL"):
+            self.assertIn(needle, joined)
+
+
+class TestAuditRepairs(RunnerBase):
+    def run_job(self, boots, plan=None, out=None, state=None, **kw):
+        out = out or (self.tmp / "raw")
+        ctx = self.make_ctx()
+        rc = R.run_job(ctx, out, "trace-not-needed", boots=set(boots) if boots else None, plan=plan or self.mini_plan(), state=state or self.state(), **kw)
+        return rc, out
+
+    def read_recs(self, cdir):
+        with gzip.open(cdir / "requests.jsonl.gz", "rt") as fh:
+            return [json.loads(ln) for ln in fh if ln.strip()]
+
+    def cj(self, out, b, c):
+        return json.loads((out / "cells" / b / c / "cell.json").read_text())
+
+    def done_json(self, out):
+        return json.loads((out / "RUN_DONE.json").read_text())
+
+    def m_only_plan(self, groups):
+        plan = S.make_plan(m_groups=groups, r_windows=(), ab_windows=())
+        for b in plan["boots"]:
+            if b["id"] == "M1":
+                b["cells"] = [c for c in b["cells"] if c["type"] == "m_group"]
+        return plan
+
+    # -- minors: byte ranges, c1a order seed, metrics
+    def test_closed_cell_ranges_start_at_the_cell_c1a_order_metrics_everywhere(self):
+        rc, out = self.run_job({"C1", "C3", "C4"})
+        self.assertEqual(rc, R.EXIT_OK, json.dumps(self.done_json(out))[:800])
+        for b in ("C1", "C3", "C4"):
+            prev = None
+            for c in ("c1a", "c1b", "c1c"):
+                m = self.cj(out, b, c)
+                a, bb = m["server_log_bytes"]
+                self.assertGreater(a, 0, (b, c))                                  # not [0, b]: the cell's own start
+                if prev is not None:
+                    self.assertGreaterEqual(a, prev[0], (b, c))                   # starts at (or after) the end of the cell before
+                    self.assertGreaterEqual(m["events_bytes"][0], prev[1], (b, c))
+                prev = (bb, m["events_bytes"][1])
+                for k in ("metrics_before", "metrics_after"):                     # /metrics before and after every cell of every boot
+                    self.assertIn("metrics", m[k], (b, c, k))
+                    self.assertNotIn("error", m[k], (b, c, k))
+        o = {b: self.cj(out, b, "c1a")["extra"]["order"] for b in ("C1", "C3", "C4")}
+        self.assertEqual(o["C1"], o["C3"])                                        # the boot id is not in the order seed
+        self.assertEqual(o["C3"], o["C4"])
+        self.assertEqual(len(o["C1"]), 2 * S.C1A_REF_REPS + S.C1A_TEST_TRIES)
+
+    def test_m_probes_never_ask_for_logprob(self):
+        rc, out = self.run_job({"M1"})
+        self.assertEqual(rc, R.EXIT_OK)
+        probes = [r for r in self.engine.requests if re.match(r"^M1\.g_[^.]+\.p\d+$", r["rid"])]
+        self.assertGreater(len(probes), 10)
+        self.assertFalse(any(r["logprob"] for r in probes))                       # SGLang does not mix a batch that holds a logprob request
+
+    def test_mixed_flag_is_a_boot_fact_for_m1_m0_and_l(self):
+        orig = S.server_argv
+        for kind, mutate in (("M1", lambda a: [x for x in a if x != S.MIXED_ARG]), ("M0", lambda a: a + [S.MIXED_ARG]), ("L", lambda a: a + [S.MIXED_ARG])):
+            n0 = len(self.spawned)
+            with mock.patch.object(S, "server_argv", lambda k, kind=kind, mutate=mutate: mutate(orig(k)) if k == kind else orig(k)):
+                rc, out = self.run_job({kind}, out=self.tmp / f"raw_{kind}")
+            r = self.done_json(out)["boots"][0]
+            self.assertEqual(r["status"], "BOOT_INVALID", kind)
+            self.assertIn("enable_mixed_chunk", r["reason"], kind)
+            self.assertEqual(rc, R.EXIT_BOOT)
+            self.assertFalse((out / "cells" / kind).exists(), kind)               # no cell ran on a boot with the wrong flag
+            self.assertEqual(len(self.spawned) - n0, 1)
+
+    # -- minors: cell_is_done checks the ranges and the sums hash
+    def test_cell_is_done_checks_ranges_and_sums_hash(self):
+        rc, out = self.run_job({"L"})
+        self.assertEqual(rc, R.EXIT_OK)
+        self.assertTrue(R.cell_is_done(out, "L", "L_all"))
+        m = self.cj(out, "L", "L_all")
+        bd = out / m["boot_dir"]
+        for fname, key in (("server.log", "server_log_bytes"), ("preempt_events.jsonl", "events_bytes")):
+            f = bd / fname
+            a, b = m[key]
+            self.assertGreater(b, a, fname)
+            raw = bytearray(f.read_bytes())
+            raw[a] ^= 0x01
+            f.write_bytes(bytes(raw))
+            self.assertFalse(R.cell_is_done(out, "L", "L_all"), fname)             # the stored range no longer hashes to the recorded value
+            raw[a] ^= 0x01
+            f.write_bytes(bytes(raw))
+            self.assertTrue(R.cell_is_done(out, "L", "L_all"), fname)
+        dn = out / "cells" / "L" / "L_all" / "DONE"
+        good = dn.read_text()
+        d = json.loads(good)
+        d["sums_sha256"] = "0" * 64
+        dn.write_text(json.dumps(d))
+        self.assertFalse(R.cell_is_done(out, "L", "L_all"))
+        d = json.loads(good)
+        d["events_range_sha256"] = "0" * 64
+        dn.write_text(json.dumps(d))
+        self.assertFalse(R.cell_is_done(out, "L", "L_all"))
+        dn.write_text(good)
+        self.assertTrue(R.cell_is_done(out, "L", "L_all"))
+
+    def test_carry_over_refuses_a_cell_whose_sums_do_not_verify(self):
+        rc, out1 = self.run_job({"C2", "L"})
+        self.assertEqual(rc, R.EXIT_OK)
+        cdir = out1 / "cells" / "L" / "L_all"
+        with gzip.open(cdir / "requests.jsonl.gz", "wt") as fh:
+            fh.write("{}\n")                                                       # the origin's L cell no longer verifies
+        rc2, out2 = self.run_job({"C2", "L"}, out=self.tmp / "raw2", resume_from=out1)
+        self.assertEqual(rc2, R.EXIT_OK)
+        done = self.done_json(out2)
+        self.assertEqual([c["cell"] for c in done["carried"]], ["c2a"])           # not carried: L ran again
+        self.assertTrue((out2 / "cells" / "L" / "L_all.origin_1").exists())      # ... and the tampered origin cell is kept as evidence
+        self.assertTrue(R.cell_is_done(out2, "L", "L_all"))
+
+    # -- MAJOR 1: a re-run never erases a failure
+    def test_rerun_keeps_failures_in_the_same_raw_dir(self):
+        self.engine.kill_on = "L1000"
+        rc, out = self.run_job({"C2", "L"})
+        self.assertNotEqual(rc, R.EXIT_OK)
+        self.engine.kill_on = None
+        rc2, out = self.run_job({"C2", "L"}, out=out)
+        self.assertEqual(rc2, R.EXIT_OK)
+        prev = json.loads((out / "RUN_DONE.prev1.json").read_text())             # the first run's RUN_DONE is still there
+        self.assertNotEqual(prev["status"], "DONE")
+        self.assertIn("INCOMPLETE", [b["status"] for b in prev["boots"]])
+        fin = self.done_json(out)
+        self.assertEqual(fin["status"], "DONE")
+        st = {r["dir"]: r["status"] for r in fin["boot_runs_all"]}
+        self.assertEqual(st["L.r2"], "OK")
+        self.assertNotEqual(st["L.r1"], "OK")                                      # the failed boot run is part of the population Q9 / Q12 are counted over
+
+    def test_resume_from_carries_every_boot_failed_cells_run_done_and_substrate(self):
+        self.engine.kill_on = "L1000"
+        rc, out1 = self.run_job({"C2", "L"})
+        self.assertNotEqual(rc, R.EXIT_OK)
+        (out1 / "substrate_gpu.csv").write_text("uuid,GPU-x\n")
+        (out1 / "summary").mkdir()
+        (out1 / "summary" / "harness_check.txt").write_text("")
+        self.engine.kill_on = None
+        rc2, out2 = self.run_job({"C2", "L"}, out=self.tmp / "raw2", resume_from=out1)
+        self.assertEqual(rc2, R.EXIT_OK)
+        self.assertTrue((out2 / "boots" / "L.r1" / "result.json").exists())       # the origin's failed boot run came along ...
+        self.assertTrue((out2 / "boots" / "L.r2" / "result.json").exists())       # ... and the new one did not overwrite it
+        self.assertTrue(list((out2 / "cells" / "L").glob("L_all.origin_*/FAILED")))
+        oj = list((out2 / "origin_jobs").glob("*"))
+        self.assertEqual(len(oj), 1)
+        self.assertEqual(json.loads((oj[0] / "RUN_DONE.json").read_text())["status"], "INCOMPLETE")
+        self.assertTrue((oj[0] / "substrate_gpu.csv").exists())
+        self.assertTrue((oj[0] / "summary" / "harness_check.txt").exists())
+        st = {r["dir"]: r["status"] for r in self.done_json(out2)["boot_runs_all"]}
+        self.assertEqual(sorted(st), ["C2.r1", "L.r1", "L.r2"])
+        self.assertNotEqual(st["L.r1"], "OK")
+
+    # -- MAJOR 2: resume checks the origin
+    def test_resume_refuses_a_different_plan_pb_sha_or_harness_seal(self):
+        rc, out1 = self.run_job({"C2"})
+        self.assertEqual(rc, R.EXIT_OK)
+        p2 = self.mini_plan()
+        p2["rate"] = 0.5
+        rc2, out2 = self.run_job({"C2"}, plan=p2, out=self.tmp / "raw_a", resume_from=out1)
+        self.assertEqual(rc2, R.EXIT_PREFLIGHT)
+        d = self.done_json(out2)
+        self.assertEqual(d["status"], "RESUME_MISMATCH")
+        self.assertTrue(any("plan_sha" in x for x in d["problems"]))
+        self.assertFalse((out2 / "cells").exists())                                 # nothing was carried
+        for name in ("preempt_pb_sha256.txt", "harness_seal_sha256.txt"):
+            (out1 / name).write_text("a" * 64 + "  x\n")
+            o = self.tmp / f"raw_{name}"
+            o.mkdir()
+            (o / name).write_text("b" * 64 + "  x\n")
+            rc3, o = self.run_job({"C2"}, out=o, resume_from=out1)
+            self.assertEqual(rc3, R.EXIT_PREFLIGHT, name)
+            self.assertTrue(any(name in x for x in self.done_json(o)["problems"]), name)
+            (o / name).write_text("a" * 64 + "  other-path\n")                        # same sha (first field) -> accepted
+            rc4, o = self.run_job({"C2"}, out=o, resume_from=out1)
+            self.assertEqual(rc4, R.EXIT_OK, name)
+            (out1 / name).unlink()
+
+    # -- MAJOR 3: a short layer is DONE with its shortfall, a failed one is not
+    def test_probes_short_is_done_with_shortfall_and_is_not_rerun(self):
+        groups = S.m1_groups(nr_list=(2,), ctx_list=(64,), c_list=(8,), per_c=300, seed=1)
+        self.engine.tok_s = 0.02
+        with mock.patch.object(S, "M_DEC_OUT", 60), mock.patch.object(S, "M_MAX_ROUNDS", 1):
+            rc, out = self.run_job({"M1"}, plan=self.m_only_plan(groups))
+        gid = groups[0]["gid"]
+        self.assertEqual(rc, R.EXIT_OK, json.dumps(self.done_json(out))[:1200])
+        m = self.cj(out, "M1", gid)
+        self.assertEqual(m["status"], "PROBES_SHORT")
+        self.assertTrue((out / "cells" / "M1" / gid / "DONE").exists())
+        self.assertFalse((out / "cells" / "M1" / gid / "FAILED").exists())
+        sent = m["extra"]["probes_sent"]
+        self.assertTrue(0 < sent < 300, sent)
+        dn = json.loads((out / "cells" / "M1" / gid / "DONE").read_text())
+        self.assertEqual((dn["status"], dn["shortfall"]), ("PROBES_SHORT", {"planned": 300, "sent": sent}))
+        self.assertTrue(R.cell_is_done(out, "M1", gid))
+        row = [r for r in self.done_json(out)["probe_table"] if r["cell"] == gid][0]
+        self.assertEqual((row["planned"], row["sent"], row["shortfall"], row["done"]), (300, sent, 300 - sent, True))
+        n0 = len(self.spawned)
+        with mock.patch.object(S, "M_DEC_OUT", 60), mock.patch.object(S, "M_MAX_ROUNDS", 1):
+            rc2, out = self.run_job({"M1"}, plan=self.m_only_plan(groups), out=out)
+        self.assertEqual((rc2, len(self.spawned)), (R.EXIT_OK, n0))                  # the short layer is not re-run
+
+    def test_a_probe_failure_is_not_a_short_layer(self):
+        groups = S.m1_groups(nr_list=(2,), ctx_list=(64,), c_list=(8,), per_c=5, seed=1)
+        gid = groups[0]["gid"]
+        with mock.patch.object(R.CellCtx, "wait_progress", lambda self, *a, **k: False):        # decoders never confirmed running
+            rc, out = self.run_job({"M1"}, plan=self.m_only_plan(groups))
+        self.assertNotEqual(rc, R.EXIT_OK)
+        self.assertTrue((out / "cells" / "M1" / gid / "FAILED").exists())
+        self.assertFalse((out / "cells" / "M1" / gid / "DONE").exists())
+        self.assertEqual(self.cj(out, "M1", gid)["status"], "PROBES_FAILED")
+        self.engine.kill_on = f"{gid}.p1"
+        rc, out = self.run_job({"M1"}, plan=self.m_only_plan(groups), out=self.tmp / "raw_dead")
+        self.assertNotEqual(rc, R.EXIT_OK)
+        self.assertFalse((out / "cells" / "M1" / gid / "DONE").exists())
+
+    # -- minors: CLI guards, sidecar
+    def test_boots_is_refused_on_a_first_run(self):
+        out = self.tmp / "first"
+        rc = R.main(["run", "--out", str(out), "--py", "py", "--cache-root", str(self.tmp / "c"), "--trace", "t", "--boots", "C2"])
+        self.assertEqual(rc, R.EXIT_SETUP)
+        self.assertFalse((out / "RUN_DONE.json").exists())
+
+    def test_pb_sha_and_sidecar(self):
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(R.main(["pb-sha"]), R.EXIT_OK)
+        self.assertEqual(buf.getvalue().strip(), S.EXPECT_PB_SHA256)
+        sc = self.tmp / "sidecar"
+        sc.write_text(f"preempt_engine=1\npatch_sha256={'1' * 64}\npreempt_pb_sha256={S.EXPECT_PB_SHA256}\n")
+        self.assertEqual(R.sidecar_problem(sc), "")
+        self.assertEqual(R.main(["check-sidecar", str(sc)]), R.EXIT_OK)
+        sc.write_text(f"preempt_engine=1\npreempt_pb_sha256={'0' * 64}\n")
+        self.assertIn("!=", R.sidecar_problem(sc))
+        self.assertEqual(R.main(["check-sidecar", str(sc)]), R.EXIT_SETUP)
+        sc.write_text("preempt_engine=1\n")
+        self.assertNotEqual(R.sidecar_problem(sc), "")
+        self.assertNotEqual(R.sidecar_problem(self.tmp / "none"), "")
 
 
 if __name__ == "__main__":
