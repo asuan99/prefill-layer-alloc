@@ -349,7 +349,7 @@ def run_trial(cc: CellCtx, tid: str, phase: str, reqs: list, decoders: dict = No
     t0 = ctx.wall()
     threads, holders = [], {}
     for r in reqs:
-        spec = {"rid": f"{cc.boot['id']}.{tid}.{r['name']}", "name": r["name"], "kind": r.get("kind", "closed"), "meta": {"trial": tid, "phase": phase}, "tag": r["tag"], "n": r["n"], "max_new": r["out"],
+        spec = {"rid": f"{cc.boot['id']}.{tid}.{r['name']}", "name": r["name"], "kind": r.get("kind", "closed"), "meta": {"trial": tid, "phase": phase, "delay_s": float(r.get("delay", 0) or 0)}, "tag": r["tag"], "n": r["n"], "max_new": r["out"],
                 "slo": r.get("slo"), "logprob": r.get("logprob", False), "keep_ids": r.get("logprob", False) or r.get("keep_ids", False)}
         th, h = cc.go_thread(spec, delay_wall=(t0 + r["delay"]) if r.get("delay", 0) > 0 else None)
         threads.append(th)

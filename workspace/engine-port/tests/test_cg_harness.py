@@ -428,6 +428,7 @@ class TestRunnerFlow(RunnerBase):
         trials = json.loads((out / "cells" / "C1" / "c1a" / "trials.json").read_text())
         self.assertEqual(len(trials), S.C1A_REF_REPS * 2 + len(S.C1A_S2_VARIANTS) * S.C1A_TEST_TRIES)
         self.assertEqual(len(self.read_recs(out / "cells" / "C1" / "c1b")), 3 * S.K1_REPS * len(S.C1B_S2_VARIANTS))
+        self.check_s2_variant_wiring(recs, self.read_recs(out / "cells" / "C1" / "c1b"))      # harness audit r2 N-1
         c1c = self.read_recs(out / "cells" / "C1" / "c1c")
         self.assertEqual(len(c1c), S.FLOOD_REPS * (S.FLOOD_DEC_N + S.FLOOD_N))
         dec = [r for r in c1c if r["kind"] == "decoder"]
@@ -500,6 +501,38 @@ class TestRunnerFlow(RunnerBase):
 
     def engine_logprob(self, rec):
         return rec.get("lp") is not None
+
+    def check_s2_variant_wiring(self, c1a, c1b):
+        """r2 N-1: every TEST / K1 trial carries its registered S2 variant -- phase label, S2 length, deadline override s_slo(n, margin), send delay."""
+        cfg = S.load_config()
+        def by_trial(recs):
+            g = {}
+            for r in recs:
+                g.setdefault(r["meta"]["trial"], {})[r["name"]] = r
+            return g
+        seen = set()
+        for tid, g in by_trial(c1a).items():
+            ph = next(iter(g.values()))["meta"]["phase"]
+            if not ph.startswith("test_v"):
+                continue
+            v = int(ph[len("test_v"):])
+            d, m = S.C1A_S2_VARIANTS[v]
+            self.assertTrue(tid.startswith(f"c1a-test-v{v}-"), tid)
+            s2 = g["S2"]
+            self.assertEqual(s2["input_len"], S.S2_LEN)
+            self.assertAlmostEqual(s2["slo"], S.s_slo(cfg, S.S2_LEN, m), places=9)
+            self.assertEqual(s2["meta"]["delay_s"], d)                         # the send delay the runner scheduled (the test clock caps sleeps)
+            seen.add(("a", v))
+        for tid, g in by_trial(c1b).items():
+            ph = g["S2"]["meta"]["phase"]
+            v = int(ph[len("k1_v"):])
+            n2, d, m = S.C1B_S2_VARIANTS[v]
+            self.assertTrue(tid.startswith(f"c1b-v{v}-"), tid)
+            self.assertEqual(g["S2"]["input_len"], n2)
+            self.assertAlmostEqual(g["S2"]["slo"], S.s_slo(cfg, n2, m), places=9)
+            self.assertEqual(g["S2"]["meta"]["delay_s"], d)
+            seen.add(("b", v))
+        self.assertEqual(seen, {("a", v) for v in range(len(S.C1A_S2_VARIANTS))} | {("b", v) for v in range(len(S.C1B_S2_VARIANTS))})
 
     def read_recs(self, cdir):
         with gzip.open(cdir / "requests.jsonl.gz", "rt") as fh:
@@ -808,7 +841,7 @@ class TestRegisteredValues(unittest.TestCase):
         # the M1 KV need stays inside the engine's capacity at the registered decoder length
         self.assertLess(max(S.M_NR) * (max(S.M_CTX) + S.M_DEC_OUT), 1702371)
 
-    def test_j3_values_are_placeholders_until_b2(self):
+    def test_j3_s2_variants_registered(self):
         self.assertEqual(S.C1A_S2_VARIANTS, ((1.2, 3.0), (1.2, 4.0), (1.2, 2.0)))
         self.assertEqual(S.C1B_S2_VARIANTS, ((2048, 2.3, 1.0), (2048, 2.3, 0.8), (2048, 2.3, 1.3), (8192, 1.5, 2.0)))
         self.assertFalse(S.S2_DEADLINE_PLACEHOLDER)

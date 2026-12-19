@@ -658,7 +658,8 @@ class TestCostUnits(unittest.TestCase):
         ok.validate(sched())
         self.assertTrue(ok._validated)
         for kw in (dict(pb=True, max_parked=1), dict(pb=True, gate=True), dict(gate=True), dict(pb=True, gate=True, max_parked=0),
-                   dict(gate=True, cost=True), dict(pb=True, gate=True, cost=True, max_parked=1), dict(pb=True, max_parked=0, cost_log=True, gate=True)):
+                   dict(gate=True, cost=True), dict(pb=True, gate=True, cost=True, max_parked=1), dict(pb=True, max_parked=0, cost_log=True, gate=True),
+                   dict(pb=True, max_parked=0, cost_log=True)):
             ctl = pp.PreemptController(make(pp, **kw), clock=lambda: 0.0, sink=None)
             ctl.sync = lambda: 0.0
             with self.assertRaises(RuntimeError, msg=str(kw)):
