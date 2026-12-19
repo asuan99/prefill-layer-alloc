@@ -143,7 +143,7 @@ class TestPlan(unittest.TestCase):
         pr = S.seal_problems()
         self.assertTrue(any("CONFIG_SHA256" in x for x in pr))
         self.assertTrue(any("WINDOW_HASH[31]" in x for x in pr))
-        self.assertTrue(any("J-3" in x for x in pr))
+        self.assertFalse(any("J-3" in x for x in pr))   # J-3 value fixed 2026-12-19 (user decision)
 
     def test_time_estimate_in_the_prereg_ballpark(self):
         t = S.estimate_minutes(S.make_plan())
@@ -420,10 +420,11 @@ class TestRunnerFlow(RunnerBase):
             if r["finish"] == "length":
                 self.assertEqual(ns, list(range(1, r["n_tokens"] + 1)))               # one chunk per token
             self.assertEqual(sorted(c[0] for c in r["chunks_ms"]), [c[0] for c in r["chunks_ms"]])
-        # C boots: no ITER_SYNC records; C1 has cost block in the echo (mode_check)
-        for bid in ("C1", "C2"):
-            evs = self.read_events(out / "boots" / f"{bid}.r1" / "preempt_events.jsonl")
-            self.assertEqual({e["ev"] for e in evs}, {"boot"})
+        # C2: no ITER_SYNC records.  C1: ITER_SYNC on (user decision 2026-12-19, J-3 signature needs iter_comp)
+        evs = self.read_events(out / "boots" / "C2.r1" / "preempt_events.jsonl")
+        self.assertEqual({e["ev"] for e in evs}, {"boot"})
+        evs = self.read_events(out / "boots" / "C1.r1" / "preempt_events.jsonl")
+        self.assertTrue({"iter_sync", "iter_comp"} <= {e["ev"] for e in evs})
         # M1: groups (nr 0 and nr 2), probes in the registered order, one round at least, mixed realized flag in the events
         m1 = json.loads((out / "boots" / "M1.r1" / "boot.json").read_text())
         self.assertIn("--enable-mixed-chunk", m1["argv"])

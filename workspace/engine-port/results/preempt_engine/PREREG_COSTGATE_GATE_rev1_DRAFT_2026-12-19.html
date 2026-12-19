@@ -46,6 +46,7 @@ code{font-size:.9em}
 <li>MINOR m-1–m-8 반영: §7 양자화 문장 교체(ITER_SYNC 시계는 synchronize 뒤 perf_counter — 퍼짐 원천은 host·기록 쓰기 시간), c = 8192 탐침은 F(8192 − nr), Q11 재표집은 (집단 × c) 칸 안 층화, decode만 하는 반복 = iter_comp 없음 또는 comp = [], 짝 iter_comp가 없는 resume 건수를 경로별 보고, caveat는 결과별 배분표(§13), 낡은 문장 정리, Q10 곱하는 덩어리 = 재개 직후 그 반복의 덩어리 하나·trivial ×1·n &lt; 2048 재개에도 n ≥ 2048 분포 사용(공시).</li>
 </ol>
 
+<p><b>2026-12-19 하네스 작성 뒤 사용자 결정(등록 변경 4건, 실행 전)</b>: (1) C1만 ITER_SYNC=1(§3-4 표와 J-3 충돌 해소). (2) M1 decoder max_new 4096 → 8192. (3) Q12 decoder max_new 256 → 1024. (4) J-3 값: S2는 L 송신 1.2 s 뒤 송신, deadline 덮어쓰기 = P̂(S2) + c0 + 0.5 s(재개 반복에서 S2 여유 ≈ 0.5 s ≪ L의 여유, L SLO 600 s). 실현되지 않으면 §8-4대로 그 칸만 재등록. 그 밖 §7 산수 정정 1건(반폭 예보 수치는 √3150 기준으로 읽는다). 하네스 <code>cg_spec.py</code>에 같은 값.</p>
 <h2>0. 결정 근거와 상태</h2>
 <ul>
 <li>사용자 승인 2026-12-18 "진행": 비교(FP1·FN 서빙)보다 관문을 먼저 한다. 이 문서는 그 관문 Job의 사전등록 초안이다.</li>
@@ -127,7 +128,7 @@ code{font-size:.9em}
 <p>closed batch, 이전 PG 하네스의 정의(trial·구성 서명·폐기 규칙·bit-equal)를 그대로 쓴다(<code>PG_RULES_2026-12-14.txt</code> §3). boot 4개:</p>
 <table>
 <tr><th>boot</th><th>env</th><th>칸</th></tr>
-<tr><td>C1</td><td>FP1 (PB, GATE, COST=1, K=1), ITER_SYNC=0</td><td><b>C1a</b> 묶여 재개(G-4) · <b>C1b</b> K=1(정지 중 두 번째 정지 시도) · <b>C1c</b> gate 홍수(FP1 판정 기록)</td></tr>
+<tr><td>C1</td><td>FP1 (PB, GATE, COST=1, K=1), ITER_SYNC=1(2026-12-19 결정: J-3 서명에 iter_comp 필요; C2–C4는 0)</td><td><b>C1a</b> 묶여 재개(G-4) · <b>C1b</b> K=1(정지 중 두 번째 정지 시도) · <b>C1c</b> gate 홍수(FP1 판정 기록)</td></tr>
 <tr><td>C2</td><td>FN (GATE, COST=1), ITER_SYNC=0</td><td><b>C2a</b> gate 홍수(FN 판정 기록, 정지 0)</td></tr>
 <tr><td>C3</td><td>PB=1, GATE=1, COST_LOG=1 (상수 θ), K=1</td><td>C1a–C1c와 같은 칸 — K=1 동치(COST_LOG가 판정·출력을 안 바꿈)</td></tr>
 <tr><td>C4</td><td>PB=1, GATE=1 (COST·COST_LOG 미설정; 이전 P와 같은 설정)</td><td>C3의 짝(기준)</td></tr>
@@ -147,12 +148,12 @@ code{font-size:.9em}
 <ul>
 <li><b>목적</b>: 기준선 재생(Sarathi@b·적응덩어리)의 라벨을 좌우한 "섞인 반복 고정비"를 측정으로 바꾼다(기준선 결과 감사 r1). 정책 비교가 아니다.</li>
 <li><b>boot M1</b>: <code>--enable-mixed-chunk</code> + PB=1, MAX_PARKED=0(SEDF, 정지 없음) + ITER_SYNC=1, 그 밖 boot 인자는 §2와 같음(chunked-prefill-size 8192). 모든 요청은 logprob를 요청하지 않는다(SGLang은 logprob·input_embeds 요청이 있으면 섞지 않는다, scheduler.py:2548-2556).</li>
-<li><b>집단</b>: 실행 중 decoder 수 nr ∈ {1, 8, 16, 32, 56}(실행 상한 58에서 탐침 1개 자리를 남김; 감사 제안 58에서 바꾼 이유) × decoder 문맥 ∈ {2k, 8k, 16k}(각 decoder 고유 prompt, max_new 4096, ignore_eos, greedy) — 15집단 + nr = 0 집단 1(prefill만 하는 반복). KV: 56 × (16k + 4096) ≈ 1.15M &lt; 1,702,371.</li>
+<li><b>집단</b>: 실행 중 decoder 수 nr ∈ {1, 8, 16, 32, 56}(실행 상한 58에서 탐침 1개 자리를 남김; 감사 제안 58에서 바꾼 이유) × decoder 문맥 ∈ {2k, 8k, 16k}(각 decoder 고유 prompt, max_new 8192(2026-12-19 결정, rev1.1의 4096은 nr 56 × 16k에서 탐침 도중 끝남), ignore_eos, greedy) — 15집단 + nr = 0 집단 1(prefill만 하는 반복). KV: 56 × (16k + 8192) ≈ 1.34M &lt; 1,702,371.</li>
 <li><b>탐침</b>: 집단마다 decoder 전부가 decode에 들어간 뒤(iter_sync n_running = nr), 덩어리 c ∈ {128, 256, 320, 384, 448, 512, 1024, 2048, 8192}의 고유 prompt(길이 c, 접두 공유 없음, max_new 1)를 하나씩 보낸다(앞 탐침 완료 뒤 다음). c 순서는 seed 20261219로 섞고 c마다 30회 = 집단당 270 시도. 탐침은 한 반복에 통째로 들어가 시작 위치 0이다(8192 − nr ≥ c 확인; c = 8192는 nr ≥ 1에서 덩어리 8192 − nr이 되어 두 반복으로 나뉘므로 첫 반복만 쓰고 그 사실을 공시).</li>
 <li><b>측정</b>: 탐침 반복 = <code>iter_comp.comp</code>에 그 탐침 rid가 있고 <code>mixed_chunk = true</code>, n_running = nr인 반복. m_i = 그 반복의 Δt. d_i = 같은 집단에서 그 반복 앞뒤 20반복 안의 decode만 하는 반복(iter_comp 없음, n_running = nr) Δt의 중앙값. ctx_i = 클라이언트 스트림에서 그 시각의 Σ(decoder 입력 + 받은 출력).</li>
 <li><b>f의 정의(시뮬레이터 모형에 맞춘 값)</b>: f_i = (m_i − F_job2(c_i) − (d_i − a0)) / a0, a0 = 0.012789 s(job2). 즉 시뮬레이터가 섞인 반복에 F(c) + f·a0 + a1·b + a2·ctx를 물리게 했을 때 측정과 같아지는 f다(d_i − a0가 이 기판의 a1·b + a2·ctx를 대신한다).</li>
 <li><b>기술값</b>: c·nr·ctx별 f 중앙값 표, nr = 0 집단의 prefill만 하는 반복 고정비 p(c) − F(c)(시뮬레이터 쪽 모형 재등록 입력), decode 반복 d 대 식 a0 + a1·b + a2·ctx.</li>
-<li><b>Q12 — 동작·출력 일치</b>: boot M1과 boot M0(mixed 끔, 그 밖 같음)에서 같은 장면 — decoder 16개(2k 고유 prompt, max_new 256) + 탐침 30개(길이 256–2048, max_new 32)를 decode 중 0.5 s 간격으로 — 을 돌린다. 그 뒤 M0에서 46개 prompt를 각각 단독으로(flush 뒤) 돌린 기준 REF_solo를 만든다. 요청마다 "token ids가 REF_solo와 전 위치 같은가"를 본다. D_M1, D_M0 = 갈라진 요청 비율.</li>
+<li><b>Q12 — 동작·출력 일치</b>: boot M1과 boot M0(mixed 끔, 그 밖 같음)에서 같은 장면 — decoder 16개(2k 고유 prompt, max_new 1024(2026-12-19 결정, 256은 15 s 탐침 열보다 먼저 끝남)) + 탐침 30개(길이 256–2048, max_new 32)를 decode 중 0.5 s 간격으로 — 을 돌린다. 그 뒤 M0에서 46개 prompt를 각각 단독으로(flush 뒤) 돌린 기준 REF_solo를 만든다. 요청마다 "token ids가 REF_solo와 전 위치 같은가"를 본다. D_M1, D_M0 = 갈라진 요청 비율.</li>
 <li><b>시간 예상</b>: M1 집단 16 × (decoder 준비 ≤ 2 min + 270 시도 약 1–2 min) ≈ 50–60 min, Q12 장면 2회 + 단독 46 ≈ 15 min, boot 2 × 2.5 min — 합 약 70–80 min(미측정).</li>
 </ul>
 
@@ -217,7 +218,7 @@ code{font-size:.9em}
 <li>단위 수: 창당 RS 단위 약 18–38(감사 r1 rs_count) → 14창 N_R ≈ 250–530. rev0의 "창당 58–87"은 재개 건수를 요청 단위로 착각한 과대였다.</li>
 <li>Q1(부 라벨) 중앙값 구간 반폭 h ≈ 0.011·√(32/N)(감사 계산, 이전 32행의 시뮬레이터 단위 분포로부터) → N = 250: 약 0.004, N = 530: 약 0.003. 이전 중앙 1.072가 참이면 OK_FOR_MARGIN이 예정이다 — <b>그러나 중앙값은 분기를 정하지 않는다</b>(Q10).</li>
 <li>Q10 예보: 경험 분포 32행으로 한 감사 반전 시험은 +1.0 [−0.6, 2.5](튜닝 창, 등록 밖). 새 분포의 꼬리가 비슷하면 <b>UNRESOLVED가 예정</b>이다. 이상치(≥ 1.5)가 드물면 FP1_ABOVE(이상치 제외 +3.99), 더 많으면 FP1_BELOW 쪽. 이 예보는 분기표(§8)를 바꾸지 않는다.</li>
-<li>Q11 예보: 탐침 c ≤ 1024는 5종 × 15집단 × 30 = 2,250(완료·조건 충족 비율 미측정). f_i 퍼짐 σ_f를 0.3–1.0으로 가정하면 중앙값 반폭 ≈ 1.96 × 1.2533 × σ_f / √2250 ≈ 0.016–0.052 → F_PRECISE 예정. 다만 탐침 반복의 host·기록 쓰기 시간이 σ_f를 키울 수 있다(미측정; ITER_SYNC 시계는 synchronize 뒤 perf_counter라 1 ms 양자화는 없다 — r2 m-1).</li>
+<li>Q11 예보: 탐침 c ≤ 1024는 7종 × 15집단 × 30 = 3,150(rev1.1의 "5종 2,250"은 산수 오류, 2026-12-19 정정; 예보 문장이며 판정 불변)(완료·조건 충족 비율 미측정). f_i 퍼짐 σ_f를 0.3–1.0으로 가정하면 중앙값 반폭 ≈ 1.96 × 1.2533 × σ_f / √3150 ≈ 0.013–0.044 → F_PRECISE 예정. 다만 탐침 반복의 host·기록 쓰기 시간이 σ_f를 키울 수 있다(미측정; ITER_SYNC 시계는 synchronize 뒤 perf_counter라 1 ms 양자화는 없다 — r2 m-1).</li>
 <li>Q12 예보: 46요청으로는 D_M1 − D_M0 차이가 0.1 이하이면 구별되지 않을 가능성이 크다(UNRESOLVED는 PASS로 사상 — §4). 이것이 "출력 같음" 확인이 아님을 결과 첫 줄에 쓴다.</li>
 </ul>
 <h3>7-4. Q2·Q3 예보 [유도]</h3>

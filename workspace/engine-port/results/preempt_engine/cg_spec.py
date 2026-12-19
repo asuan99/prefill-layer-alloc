@@ -101,9 +101,9 @@ ABORT_WAIT_S = V.ABORT_WAIT_S
 # ---- boot kinds: env only differs (PREREG sec 3) -----------------------------------------------------------------------------
 # NOTE (PREREG sec 3-4 table vs J-3): the table lists ITER_SYNC=0 for C1; J-3 says the valid-TEST signature is read from iter_comp, which only exists with ITER_SYNC=1.  The harness follows the
 # TABLE (C boots without ITER_SYNC; the signature then comes from the stored server-log slice and the cost / resume events) and exposes the choice here -- flipping it is a registration change.
-C_ITER_SYNC = "0"
+C_ITER_SYNC = "0"                             # C2-C4 (C3/C4 are a pair: same setting); C1 = "1" (user decision 2026-12-19: J-3 signature needs iter_comp)
 BOOT_ENV = {
-    "C1": {"PDMUX_PREEMPT_PB": "1", "PDMUX_PREEMPT_GATE": "1", "PDMUX_PREEMPT_COST": "1", "PDMUX_PREEMPT_MAX_PARKED": "1", "PDMUX_PREEMPT_ITER_SYNC": C_ITER_SYNC},
+    "C1": {"PDMUX_PREEMPT_PB": "1", "PDMUX_PREEMPT_GATE": "1", "PDMUX_PREEMPT_COST": "1", "PDMUX_PREEMPT_MAX_PARKED": "1", "PDMUX_PREEMPT_ITER_SYNC": "1"},
     "C2": {"PDMUX_PREEMPT_GATE": "1", "PDMUX_PREEMPT_COST": "1", "PDMUX_PREEMPT_ITER_SYNC": C_ITER_SYNC},
     "C3": {"PDMUX_PREEMPT_PB": "1", "PDMUX_PREEMPT_GATE": "1", "PDMUX_PREEMPT_COST_LOG": "1", "PDMUX_PREEMPT_MAX_PARKED": "1"},
     "C4": {"PDMUX_PREEMPT_PB": "1", "PDMUX_PREEMPT_GATE": "1", "PDMUX_PREEMPT_MAX_PARKED": "1"},
@@ -116,7 +116,7 @@ BOOT_ENV = {
 BOOT_EXTRA = {"C1": DECODE_LOG_ARGS, "C2": DECODE_LOG_ARGS, "C3": DECODE_LOG_ARGS, "C4": DECODE_LOG_ARGS, "M1": (MIXED_ARG,)}
 # What the SERVER's own boot event must show (PreemptConfig.echo): mode / pb / gate / max_parked, cost.use (cost | log), iter_sync.
 BOOT_EXPECT = {
-    "C1": {"mode": "Pd", "pb": True, "gate": True, "max_parked": 1, "cost_use": "cost", "iter_sync": False},
+    "C1": {"mode": "Pd", "pb": True, "gate": True, "max_parked": 1, "cost_use": "cost", "iter_sync": True},
     "C2": {"mode": "N6", "pb": False, "gate": True, "max_parked": 1, "cost_use": "cost", "iter_sync": False},
     "C3": {"mode": "Pd", "pb": True, "gate": True, "max_parked": 1, "cost_use": "log", "iter_sync": False},
     "C4": {"mode": "Pd", "pb": True, "gate": True, "max_parked": 1, "cost_use": None, "iter_sync": False},
@@ -133,10 +133,10 @@ L_LEN, L_OUT = 32768, 64
 S1_LEN, S1_OUT = 8192, 1                      # one chunk: parks L for exactly one iteration
 S2_LEN, S2_OUT = 2048, 16                     # joins L in the resume iteration (S2 + L's 6144 remainder, J-3)
 S1_DELAY_S = 0.4                              # PG S_DELAY_S
-S2_DELAY_S = 1.2                              # PLACEHOLDER (J-3): S2 must be waiting when S1's iteration ends (S1 iteration ~0.9 s from ~0.9 s); value not fixed by the PREREG yet
+S2_DELAY_S = 1.2                              # J-3 value (user decision 2026-12-19): S2 waits before S1's iteration (~0.9-1.8 s) ends
 S_SLACK_MARGIN_S = 2.0                        # PG: S1 deadline override = P_hat(S1) + c0 + margin
-S2_SLACK_MARGIN_S = 0.5                       # PLACEHOLDER (J-3 "slack at the resume iteration smaller than L's"); not fixed yet
-S2_DEADLINE_PLACEHOLDER = True                # set False only together with the J-3 value (seal)
+S2_SLACK_MARGIN_S = 0.5                       # J-3 value (user decision 2026-12-19): S2 slack ~0.5 s << L's (SLO 600 s) at the resume iteration
+S2_DEADLINE_PLACEHOLDER = False               # J-3 value fixed 2026-12-19
 C1A_REF_REPS, C1A_TEST_TRIES = 3, 5           # REF_solo x 3 each for L and S2; TEST tries (valid TEST >= 3 needed, the analyzer decides validity)
 K1_REPS = 3                                   # C1b = PG K1: L + S1(32768, +0.4) + S2(8192, +1.5), 3 trials
 K1_S1_LEN, K1_S1_DELAY_S, K1_S2_LEN, K1_S2_DELAY_S = 32768, 0.4, 8192, 1.5
@@ -149,12 +149,12 @@ M_NR = (0, 1, 8, 16, 32, 56)                  # nr = 0: prefill-only iterations,
 M_CTX = (2048, 8192, 16384)
 M_PROBE_C = (128, 256, 320, 384, 448, 512, 1024, 2048, 8192)
 M_PROBES_PER_C = 30
-M_DEC_OUT = 4096
+M_DEC_OUT = 8192                              # user decision 2026-12-19 (was 4096: decoders ended mid-probe at nr 56 x 16k); KV 56 x (16k + 8k) ~ 1.34M < 1,702,371
 M_DEC_MARGIN_TOK = 8                          # a round ends when a decoder is within this many tokens of its max_new (or finished): later probes would see n_running < nr
 M_MAX_ROUNDS = 3                              # decoder rounds per group (radix is NOT flushed between rounds: the decoder prompts are cache hits, so round 2 and 3 are cheap)
 M_READY_TIMEOUT_S = 900.0
 M_SETTLE_S = 1.0                              # after all decoders produced >= 2 tokens (and before the first probe)
-Q12_DEC_N, Q12_DEC_CTX, Q12_DEC_OUT = 16, 2048, 256
+Q12_DEC_N, Q12_DEC_CTX, Q12_DEC_OUT = 16, 2048, 1024   # user decision 2026-12-19 (was 256: decoders ended before the 15 s probe train)
 Q12_PROBE_N, Q12_PROBE_LO, Q12_PROBE_HI, Q12_PROBE_STEP, Q12_PROBE_OUT = 30, 256, 2048, 64, 32
 Q12_INTERVAL_S = 0.5
 Q12_REF_REPS = 3
