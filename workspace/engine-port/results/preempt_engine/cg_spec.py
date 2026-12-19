@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Registered constants and plan of the cost-formula-protection GPU gate Job (collection side): PREREG_COSTGATE_GATE rev1.1 (2026-12-19), re-audit r2 applied.
-DRAFT harness, UNSEALED: nothing here is sealed or submitted.  CPU only, stdlib only.  Collection only -- there is no analyzer in this file set (cg_analyze comes after the PREREG is sealed).
+Sealed 2026-12-19 (CG_HARNESS_SHA256); not submitted.  CPU only, stdlib only.  Collection only -- there is no analyzer in this file set (cg_analyze comes after the PREREG is sealed).
 
 Reuses by import (edits none of them): sv_spec (-> pf_spec / pf_trace: Mooncake window builder, trace sha, server argv), pg_spec is NOT imported (its seeds / config are PG's own).
 
 Every value that the PREREG leaves open is a PLACEHOLDER and is listed by seal_problems(); a sealed Job (cg_job.sh, PDMUX_CG_SEALED=1) refuses to run while the list is non-empty:
   WINDOW_HASH (odd windows), CONFIG_SHA256.  (J-3 S2 values: registered as variants C1A_S2_VARIANTS / C1B_S2_VARIANTS, user decision 2026-12-19 (다).)
 EXPECT_PB_SHA256 is fixed (engine module after the B-1 repair, commit 5db7dc1d); it is the ONLY source of that value: cg_job.sh reads it through `cg_runner.py pb-sha`.
-SEAL_NOTES / CG_SEAL_FILES at the end of the constants are CANDIDATES for the seal note and for CG_HARNESS_SHA256 (harness audit r1, 2026-12-19); nothing is sealed.
+SEAL_NOTES / CG_SEAL_FILES at the end of the constants are the seal note lines and the CG_HARNESS_SHA256 list (sealed 2026-12-19 by cg_mkseal.sh).
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ SEED_PROMPT = 20261218                        # deterministic prompt token ids (
 SEED_BOOT = 20261218                          # Q10 / Q1 bootstrap seed (analysis side; recorded for completeness)
 
 CONFIG_JSON = HERE / "preempt_config_nano_costgate_2026-12-18.json"
-CONFIG_SHA256 = None                          # PLACEHOLDER: fixed at the seal (the file is part of the seal list)
+CONFIG_SHA256 = "6e54097e0ff34afac1832dd3625ed0427d184615e67b6d4b275284886b30d52e"   # sealed 2026-12-19 (sha256 of CONFIG_JSON; the file is also in the seal list)
 ENGINE_DIGEST_PREEMPT = V.ENGINE_DIGEST_PREEMPT   # 8a1443fc... (patched tree; PREREG sec 2: scheduler patch sha f963279e unchanged)
 EXPECT_PB_SHA256 = "90d06dadc503dd35c92c7369d1b1019858c331b2063a27974e79fbc4777793ac"   # sha256 of src/multiplex/preempt_pb.py after the B-1 repair (5db7dc1d); a test compares it to the file; the single source (cg_job.sh reads it via `cg_runner.py pb-sha`)
 TRACE_SHA256 = PS.TRACE_SHA256                # b8cbb061...
@@ -67,8 +67,23 @@ def window_seed(k: int) -> int:
     return 100 + k
 
 
-WINDOW_HASH = {k: None for k in R_WINDOWS}    # PLACEHOLDER: odd-window trace hashes, fixed at the seal (preflight prints / compares them; `cg_runner.py preflight --print-registry`)
-WINDOW_N = {k: None for k in R_WINDOWS}       # PLACEHOLDER: request counts of the same windows
+WINDOW_HASH = {
+    3: "ec3d49975deb21781ea0c9943dc59de50215c5bf5fad156518f536319229a6c9",
+    5: "92a7bd725cbcfbaf1ceb186ecd1f0f8120c11005e29df9d3f69a7d80c9eda2e0",
+    7: "978badb852e841a6be91a5335f60e878241030589bedece97d0d041e864f8951",
+    9: "1a543b66e05d057abbe8c3d8607dcdcc686b41bb2ebeb7e176d1a3f73292a834",
+    11: "851877e75f2bff2e25070524a6476c6d491ea588b1307fd2d00ee3696dfeb83f",
+    13: "a33ecaad5d863b3ff6b26bb985ebfd60b881e50798f7b800082324fe4e2aead0",
+    15: "c69c6d1e5850d4aec2b0d177bc619e22dde270589afec4f9e02a9a136953c4ed",
+    17: "b5dc44f0f97b12698c253f594ec7d59b889004ce92477020ad77a8a31320b959",
+    19: "4429f04fd9d05f7e8957585b662b9c2f45fc57a4734af2675d7c3bd6d6d3dd48",
+    21: "8c137206af32230a3eb7c5c92fe2a9060f418e2e70caee232f596d1a902c5d4b",
+    23: "c389141072e3fc2bee1c4944dd42581f01145537f5cf0ed78d712d74dda74ae1",
+    27: "93ebce4fea5c86ac8188adf7b87c6e2e8c77ba8448cee6442e1017fd36cd5962",
+    29: "0821ddf1f81c381639ee611fcfb5a0a50f696a4cf97372ee64d57f0d9e3f2f1b",
+    31: "221132b01349570e2e12413582d008cb9876fff597de7f78cdd1e0f4dade7b78",
+}   # sealed 2026-12-19: `cg_runner.py preflight --trace <trace b8cbb061...> --print-registry` (odd windows, seed 100 + k)
+WINDOW_N = {3: 192, 5: 248, 7: 241, 9: 213, 11: 276, 13: 238, 15: 266, 17: 237, 19: 273, 21: 298, 23: 246, 27: 287, 29: 261, 31: 286}   # sealed 2026-12-19: request counts of the same windows
 
 
 def window(rows: list, stats: dict, k: int) -> dict:
@@ -173,7 +188,7 @@ L_PER_LEN, L_OUT_TOK = 12, 64
 
 
 # ---- prompts ---------------------------------------------------------------------------------------------------------------------
-# ---- CANDIDATES for the seal (harness audit r1, 2026-12-19; nothing here is sealed) ------------------------------------------------------------------
+# ---- seal list and seal notes (harness audit r1, 2026-12-19; sealed 2026-12-19 by cg_mkseal.sh) ------------------------------------------------------------------
 # Files whose bytes decide what this Job measures: everything cg_spec / cg_runner import (a test lists the modules a fresh interpreter loads and requires each to be in this list) + the config + the PREREG +
 # the harness tests.  Paths relative to workspace/engine-port (the `sha256sum -c` working directory of cg_job.sh).  CG_HARNESS_SHA256 is written from this list at the seal (after the tree is final).
 CG_SEAL_FILES = (

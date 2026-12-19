@@ -157,7 +157,9 @@ class TestPlan(unittest.TestCase):
             self.assertNotIn("--enable-piecewise-cuda-graph", a)
 
     def test_placeholders_listed(self):
-        pr = S.seal_problems()
+        self.assertEqual(S.seal_problems(), [])          # sealed 2026-12-19: every placeholder filled
+        with mock.patch.object(S, "CONFIG_SHA256", None), mock.patch.dict(S.WINDOW_HASH, {31: None}):
+            pr = S.seal_problems()                       # an emptied value is listed again
         self.assertTrue(any("CONFIG_SHA256" in x for x in pr))
         self.assertTrue(any("WINDOW_HASH[31]" in x for x in pr))
         self.assertFalse(any("J-3" in x for x in pr))   # J-3 registered as variants (user decision 2026-12-19 (다))
@@ -199,7 +201,9 @@ class TestWindows(unittest.TestCase):
         self.assertIn("WINDOW_HASH", R.registry_lines(pf))
         with mock.patch.dict(S.WINDOW_HASH, {31: "0" * 64}):
             self.assertTrue(R.preflight(TRACE)["problems"])    # a wrong registered hash IS a problem
-        pf2 = R.preflight(TRACE)
+        self.assertEqual(R.preflight(TRACE)["placeholders"], [])     # sealed 2026-12-19
+        with mock.patch.dict(S.WINDOW_HASH, {31: None}):
+            pf2 = R.preflight(TRACE)
         self.assertTrue(pf2["placeholders"])
 
 
@@ -359,6 +363,7 @@ class RunnerBase(unittest.TestCase):
         self.spawned = []                                        # (boot dir name, env, argv)
         pat = [mock.patch.object(PFR.S, "PORT", self.engine.port), mock.patch.object(S.PS, "PORT", self.engine.port),
                mock.patch.object(S, "M_DEC_OUT", 600), mock.patch.object(S, "M_READY_TIMEOUT_S", 30.0), mock.patch.object(S, "Q12_REF_REPS", 1),
+               mock.patch.dict(S.WINDOW_HASH, {k: None for k in S.WINDOW_HASH}),   # CELL_S 6 s below builds other windows than the sealed 600 s registry (seal 2026-12-19)
                mock.patch.object(S, "CELL_S", 6.0), mock.patch.object(S, "DRAIN_S", 8.0), mock.patch.object(S.PS, "CELL_S", 6.0), mock.patch.object(S.PS, "DRAIN_S", 8.0),
                mock.patch.object(PFR, "smi_snapshot", lambda ctx: {"rows": ["fake"]}), mock.patch.object(XR, "wait_ready", lambda ctx, ss, timeout=0: ""),
                mock.patch.object(R.SVR, "dmesg_xids", lambda ctx: {"rc": 1, "xid": []})]
@@ -728,11 +733,20 @@ class TestJobScript(unittest.TestCase):
         shutil.rmtree(d)
 
     def test_sealed_refuses_without_harness_digest_file(self):
+        """Sealed 2026-12-19: the repository tree now holds CG_HARNESS_SHA256, so the refusal is checked on a COPY of cg_job.sh without it, and on a copy whose list names a byte-different file."""
         d = tempfile.mkdtemp()
-        self.assertFalse((PE / "CG_HARNESS_SHA256").exists())                  # not created by this task
-        r = self.run_sh(PE / "cg_job.sh", {"PDMUX_CG_SEALED": "1"}, d)
+        cp = Path(d) / "t" / "workspace" / "engine-port" / "results" / "preempt_engine"
+        cp.mkdir(parents=True)
+        shutil.copy(PE / "cg_job.sh", cp)
+        r = self.run_sh(cp / "cg_job.sh", {"PDMUX_CG_SEALED": "1"}, d)             # no digest file
         self.assertEqual(r.returncode, 13, r.stderr)
         self.assertIn("ABORT_HARNESS_DIGEST", r.stderr)
+        (cp / "CG_HARNESS_SHA256").write_text("0" * 64 + "  results/preempt_engine/cg_job.sh\n")   # listed bytes differ
+        r = self.run_sh(cp / "cg_job.sh", {"PDMUX_CG_SEALED": "1"}, d + "/b")
+        self.assertEqual(r.returncode, 13, r.stderr)
+        self.assertIn("ABORT_HARNESS_DIGEST", r.stderr)
+        r = subprocess.run(["sha256sum", "--quiet", "-c", "results/preempt_engine/CG_HARNESS_SHA256"], cwd=ENG, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)                     # the repository seal itself verifies
         shutil.rmtree(d)
 
     def test_sealed_refuses_open_placeholders(self):
@@ -748,6 +762,10 @@ class TestJobScript(unittest.TestCase):
         shutil.copytree(ENG / "scripts" / "costmodel", root / "scripts" / "costmodel", ignore=shutil.ignore_patterns("__pycache__"))
         cp = root / "results" / "preempt_engine"
         shutil.copy(PE / "preempt_config_nano_costgate_2026-12-18.json", cp)
+        sp = cp / "cg_spec.py"                          # sealed 2026-12-19: re-open one placeholder in the COPY so the refusal path is still exercised
+        txt = sp.read_text()
+        self.assertEqual(txt.count('CONFIG_SHA256 = "'), 1)
+        sp.write_text(re.sub(r'CONFIG_SHA256 = "[0-9a-f]{64}"', "CONFIG_SHA256 = None", txt))
         (cp / "CG_HARNESS_SHA256").write_text(f"{__import__('hashlib').sha256((cp / 'cg_job.sh').read_bytes()).hexdigest()}  results/preempt_engine/cg_job.sh\n")
         r = subprocess.run(["bash", str(cp / "cg_job.sh")], env=dict(self.base, PDMUX_CG_SEALED="1", PDMUX_CG_SUMMARY=str(d / "s"), PDMUX_DATA=str(d / "d")), capture_output=True, text=True, timeout=120)
         self.assertEqual(r.returncode, 16, r.stderr)

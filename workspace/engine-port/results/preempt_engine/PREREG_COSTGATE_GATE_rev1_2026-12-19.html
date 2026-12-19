@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>PREREG 초안 — 비용 식 보호 GPU 관문 Job (rev1 DRAFT, 2026-12-19)</title>
+<title>PREREG — 비용 식 보호 GPU 관문 Job (rev1.1 봉인본, 2026-12-19)</title>
 <style>
 body{font-family:system-ui,sans-serif;max-width:62rem;margin:2rem auto;padding:0 1rem;line-height:1.55}
 table{border-collapse:collapse;margin:.6rem 0}td,th{border:1px solid #bbb;padding:.25rem .5rem;font-size:.92rem;vertical-align:top}
@@ -12,8 +12,8 @@ code{font-size:.9em}
 </style>
 </head>
 <body>
-<p class="tag">rev1 초안(2026-12-19) · 봉인 전 · 하네스 코드 0줄 · 제출·dry-run·서빙 실행 0회 · 규칙층 감사 r1 NO-GO → rev1 → 재감사 r2(마지막) GO-with-caveats(검출력 Q10) → r2 봉인 전 필수 문구 1–7 반영(rev1.1, 2026-12-19) · 봉인 전 · 인용 불가. 시뮬레이터 수치는 전부 CPU 재분석 [유도]이며 서빙 이득이 아니다(게이트 1: 재생 시뮬레이터 = 투자 관문 전용).</p>
-<h1>사전등록 초안: 비용 식 보호 GPU 관문 Job (재개 덩어리 시간 · 32k 이상 prefill · 정확성)</h1>
+<p class="tag">rev1.1 봉인본(2026-12-19, 봉인 = <code>CG_HARNESS_SHA256</code>, 이 문서 포함; 파일 이름에서 DRAFT를 뗐고 바꾼 것은 이 표시줄·제목·h1뿐) · 제출·서빙 실행 0회 · 실행 단위 결정 2026-12-19(2차원 격자, <code>results/preempt_sim/DECISION_2026-12-19_prefill_unit.md</code>)은 이 Job의 등록 내용을 바꾸지 않는다 · 규칙층 감사 r1 NO-GO → rev1 → 재감사 r2(마지막) GO-with-caveats(검출력 Q10) → r2 봉인 전 필수 문구 1–7 반영(rev1.1, 2026-12-19) · 봉인 전 · 인용 불가. 시뮬레이터 수치는 전부 CPU 재분석 [유도]이며 서빙 이득이 아니다(게이트 1: 재생 시뮬레이터 = 투자 관문 전용).</p>
+<h1>사전등록: 비용 식 보호 GPU 관문 Job (재개 덩어리 시간 · 32k 이상 prefill · 정확성)</h1>
 <p>rev0 초안 2026-12-18, <b>rev1 초안 2026-12-19</b>(변경은 §0-rev1). 근거: 사용자 승인 2026-12-18 "진행"(비교보다 관문 먼저 — 재개 덩어리 시간과 32k 이상 prefill 시간을 잰다). 설계 문서 <code>DESIGN_costgate_engine_2026-12-18.html</code> §5·§7의 5단계와 규칙층 감사 r1(<code>AUDIT_costgate_design_r1_2026-12-18.md</code>)의 5단계 필수 G-1–G-4, caveat C1–C5, §6 모집단 층을 이 문서가 받는다.
 <span class="todo">엔진 구현이 병행 중이다. 이 문서에서 <b>"설계 기준, 구현 뒤 확인"</b>으로 표시한 이름·필드는 구현이 끝나 인터페이스가 확정된 뒤 이 문서를 고쳐 봉인한다(rev1). 하네스는 아직 없다. 파일 이름 중 "(예정)"은 가칭이다.</span></p>
 

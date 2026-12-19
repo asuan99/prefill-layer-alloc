@@ -1509,7 +1509,7 @@ class TestEndToEnd(TmpCase):
         self.assertTrue(res["first_line"].startswith(A.FIRST_LINE))
         self.assertTrue((out / "selection.json").exists() and (out / "rs_distribution.json").exists() and (out / "CG_RESULT.json").exists())
         self.assertEqual(res["Q10"]["label"], "PENDING")
-        self.assertEqual(res["seal_check"]["status"], "UNSEALED")                # no CG_HARNESS_SHA256 in the tree yet (analyzer audit r2 optional item)
+        self.assertEqual(res["seal_check"]["status"], "SEALED_OK")               # sealed 2026-12-19: CG_HARNESS_SHA256 in the tree (UNSEALED / SEAL_MISMATCH paths: test_r2_seal_self_check)
         self.assertEqual(res["Q8"]["label"], "PASS")
         self.assertIn("8-4", res["branch_sec8"])
         self.assertIn("R_Q10", res["caveats"])

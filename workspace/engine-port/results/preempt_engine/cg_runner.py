@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runner (collection side) of the cost-formula-protection GPU gate Job, PREREG_COSTGATE_GATE rev1.1 DRAFT.  UNSEALED harness; cg_job.sh gates it.
+"""Runner (collection side) of the cost-formula-protection GPU gate Job, PREREG_COSTGATE_GATE rev1.1 (sealed 2026-12-19, CG_HARNESS_SHA256); cg_job.sh gates it.
 
   cg_runner.py plan      [--json]
   cg_runner.py preflight --trace FILE [--print-registry]

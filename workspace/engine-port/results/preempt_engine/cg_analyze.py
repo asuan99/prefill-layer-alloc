@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Analyzer of the cost-formula-protection GPU gate Job, PREREG_COSTGATE_GATE rev1.1 (2026-12-19) + harness audits r1 / r2 conditions + analyzer audit r1 repairs and user decisions U1-U6 (2026-12-19).
-DRAFT, UNSEALED, not yet run on GPU raw data (none exists).  CPU only, stdlib only.  Reads a fetched raw dir (layout of cg_runner.py), writes JSON.
+Sealed 2026-12-19 (CG_HARNESS_SHA256), not yet run on GPU raw data (none exists).  CPU only, stdlib only.  Reads a fetched raw dir (layout of cg_runner.py), writes JSON.
 Investment gate, not a serving result: nothing here is a serving gain, an arm comparison label or a sign of FP1 - FN in serving.
 
   cg_analyze.py analyze --raw RAW --out DIR [--q10 Q10.json]

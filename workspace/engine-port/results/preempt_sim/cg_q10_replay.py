@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Q10 of PREREG_COSTGATE_GATE rev1.1 (results/preempt_engine/PREREG_COSTGATE_GATE_rev1_DRAFT_2026-12-19.html sec 4 Q10, gate-PREREG audit r1 M-1 prescription).
+"""Q10 of PREREG_COSTGATE_GATE rev1.1 (results/preempt_engine/PREREG_COSTGATE_GATE_rev1_2026-12-19.html sec 4 Q10, gate-PREREG audit r1 M-1 prescription).
 CPU 재분석 · 투자 관문 · 서빙 이득 인용 금지 · [유도].  DRAFT, UNSEALED; input = rs_distribution.json written by results/preempt_engine/cg_analyze.py.
 
 Registered (copied before any code):

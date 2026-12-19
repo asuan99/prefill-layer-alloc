@@ -1,0 +1,50 @@
+SEAL NOTE — cost-formula-protection GPU gate Job (PREREG_COSTGATE_GATE rev1.1)   2026-12-20 (KST; seal bytes fixed 2026-12-19/20)
+Sealed list: results/preempt_engine/CG_HARNESS_SHA256 (34 files = cg_spec.CG_SEAL_FILES 33 + PREREG_COSTGATE_GATE_rev1_2026-12-19.html),
+  sha256 of the list file 0e50aefeaa1571d0c7a393eecf9a2849d08317fbb82c25272b2e069c7d9242f3, written by cg_mkseal.sh; `sha256sum -c` passes.
+Engine: src/multiplex/preempt_pb.py 90d06dad... (cg_spec.EXPECT_PB_SHA256, checked in the Job), patched tree digest 8a1443fc..., scheduler patch f963279e unchanged.
+User decisions: seal go = 2026-12-19 (results/preempt_sim/DECISION_2026-12-19_prefill_unit.md, item 2). Submission still needs a separate approval after the dry-run.
+Decision recorded with the seal: prefill execution unit = 2D grid (chunk x layer). It does NOT change this Job's registration (chunk-axis quantities only;
+  layer-boundary pause / resume cost stays an unmeasured cell).
+
+Filled at the seal (steps 1-3):
+  CONFIG_SHA256 = 6e54097e... (preempt_config_nano_costgate_2026-12-18.json)
+  WINDOW_HASH / WINDOW_N for the 14 R windows from `cg_runner.py preflight --trace <trace b8cbb061...> --print-registry`
+    (n = 192-298 requests per window); preflight compare then reports problems = [].
+  PREREG renamed from ..._rev1_DRAFT_2026-12-19.html to ..._rev1_2026-12-19.html (glob matches exactly one); edited only the status line, <title> and <h1>.
+  Status words in docstrings / comments of cg_spec, cg_runner, cg_analyze, cg_job.sh, cg_q10_replay (DRAFT/UNSEALED -> sealed; the replay's PREREG path).
+
+DISCLOSURE — test edits after the final audits (no re-audit; mechanical, needed because the tests were written for an unsealed tree):
+  tests/test_cg_harness.py
+    TestPlan.test_placeholders_listed          now asserts seal_problems() == [] and re-lists CONFIG_SHA256 / WINDOW_HASH[31] when they are emptied by mock.
+    TestWindows.test_preflight_prints_registry  now asserts placeholders == [] on the sealed registry; the listed case is checked with WINDOW_HASH[31] mocked to None.
+    RunnerBase.setUp                            WINDOW_HASH mocked to None for the runner-flow tests (they shorten CELL_S to 6 s, which builds other windows than the sealed 600 s registry).
+    TestJobScript.test_sealed_refuses_open_placeholders  the tree COPY gets CONFIG_SHA256 = None so the rc-16 refusal is still exercised.
+    TestJobScript.test_sealed_refuses_without_harness_digest_file  runs on a copy of cg_job.sh (no digest file; then a wrong digest line) -> rc 13 both; plus the repository seal verifies.
+  tests/test_cg_analyze.py
+    TestEndToEnd.test_full_analyze             seal_check expected SEALED_OK (UNSEALED / SEAL_MISMATCH paths stay covered by test_r2_seal_self_check).
+  Final bytes: tests.test_cg_harness + test_cg_analyze + test_preempt_pb + test_preempt_pb_cost + test_preempt_pb_pin = 228 OK (PYTHONDONTWRITEBYTECODE=1, local SGLang tree present, 0 skipped).
+
+MUTATION LEDGER (one pass on the final bytes; SEAL_LEDGER_cg_2026-12-20.json, driver cg_seal_ledger.py; fresh full mirror, one mutant at a time, unmutated baseline OK)
+  218 mutants collected from the earlier sets:
+    A harness audit r1 repairs 45: 42 CAUGHT · 1 ANCHOR gone (m4-placeholder-off: S2_DEADLINE_PLACEHOLDER already False by decision (다)) ·
+      2 TESTS_REMOVED (m4-S2-delay / -slack: their test was removed with decision (다); the S2 variant wiring is covered by the harness r2 h-mutants in B)
+    B harness audit r2 auditor 26 (m1 22 + m2 4): 26 CAUGHT
+    C analyzer first 59: 53 CAUGHT · 6 ANCHOR gone (code rewritten by the analyzer audit r1 repairs; same 6 as the 2026-12-19 'old mirror' run 53/59; their repaired forms are D's 'old:' mutants, CAUGHT)
+    D analyzer audit r1 repairs 56: 54 CAUGHT · 2 ANCHOR gone (M-2 (a) premise, U1 Q7-R counter: rewritten by r2 fixes N-5 / N-4; F's N-4 / N-5 mutants CAUGHT)
+    E analyzer audit r2 auditor 15: 13 CAUGHT · 2 ANCHOR gone (M2b R14 (a), Q7R counter: same r2 rewrites, covered by F)
+    F analyzer audit r2 repairs 17: 15 CAUGHT · 2 SURVIVED = the registered control (N-1 old import-only test) and the known equivalent mutant (N-3 Q12 REF partial) — same as the 2026-12-19 record (15/17).
+  Survivors other than the control and the equivalent: 0.
+
+Seal note lines (cg_spec.SEAL_NOTES, as registered):
+  - PDMUX_CG_BOOTS (--boots) is for a re-run only: cg_runner.py refuses it unless the raw dir already has a PLAN.json or --resume-from is given.  A partial run is never a way to leave a boot out of the first Job.
+  - Q9 / Q12 FAIL are counted over every boot run of every Job (isolated, FAILED and re-run boots included); a re-run never erases a FAIL: --resume-from carries the whole boots/ directory, every failed or unverified cell directory and the origin RUN_DONE / PROGRESS / PLAN / substrate files (origin_jobs/<job>/).
+  - M1 group order: ONE rng (seed 20261219) first shuffles the 16 groups, then each group's 270-probe sequence in that shuffled order (m1_groups); the order is part of PLAN.json.  The groups are not blocked by nr.
+  - C1 / C3 / C4 closed cell c1a: the trial order (refL / refS2 / test) is seeded by (20261218, program) only -- the boot id is NOT in the seed, so the three boots run the SAME order.
+  - M cell shortfall: a group that sent every probe it started without error but ran out of decoder rounds (PROBES_SHORT) is DONE with shortfall = {planned, sent}; the per-layer table is in RUN_DONE.json probe_table; a short layer is not re-run (or, when re-run, the node is a covariate).
+  - Radix cache between M rounds is flushed by settle(); the decoder prompts are re-prefilled in every round.
+  - TEST_MODE + TEST_RUN refuses when a GPU is visible (ABORT_TEST_GPU, rc 16).
+  - EXPECT_PB_SHA256 has one source (cg_spec.py); the installed module and the install sidecar runtime_source_manifest.sha256.preempt_engine (preempt_pb_sha256=) must both equal it (rc 20 otherwise).
+  - Summary files of the Job (harness_check.txt, seal_check.json, preflight*.txt/json, nvidia_smi_q.txt, image_preflight.txt) are copied into raw/summary/ before SHA256SUMS; /metrics is stored before and after every cell.
+
+Citation stops inherited by the result document: C_closed 4 · R_Q10 5 (upper) · M 3 · L 1.  First line of the result: "Q10 예보 = UNRESOLVED. 이 Job은 FP1 − FN을 주 짝으로 올릴 가능성이 낮다."
+Any later byte change of a listed file needs a new seal (cg_mkseal.sh), the tests and this ledger again.

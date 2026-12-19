@@ -1,6 +1,6 @@
 #!/bin/bash
-# Job target of the cost-formula-protection GPU gate (collection side), PREREG_COSTGATE_GATE rev1.1.  DRAFT: sealed later by CG_HARNESS_SHA256 (a seal script comes with the seal; the file does NOT exist yet, so a
-# sealed run refuses today).  Submitting needs the user's approval of each Job.  One Job = 23 boots (closed cells C1-C4, M1, M0, L, R x 14 windows, A/B 'off' x 2), each boot a fresh server.
+# Job target of the cost-formula-protection GPU gate (collection side), PREREG_COSTGATE_GATE rev1.1.  Sealed 2026-12-19 by CG_HARNESS_SHA256 (written by cg_mkseal.sh from cg_spec.CG_SEAL_FILES + the
+# sealed PREREG; a sealed run checks it with sha256sum -c).  Submitting needs the user's approval of each Job.  One Job = 23 boots (closed cells C1-C4, M1, M0, L, R x 14 windows, A/B 'off' x 2), each boot a fresh server.
 #
 #   PDMUX_VESSL_ENV=workspace/engine-port/scripts/vessl/vessl.sg312.env launch.sh --campaign preempt_engine \
 #     --target workspace/engine-port/results/preempt_engine/cg_job.sh --env PDMUX_PREEMPT_ENGINE=1 --env PDMUX_CG_SEALED=1

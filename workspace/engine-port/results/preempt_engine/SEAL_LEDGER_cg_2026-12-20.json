@@ -1,0 +1,2524 @@
+{
+ "baseline": {
+  "rc": 0,
+  "tail": "OK",
+  "tests": [
+   "tests.test_cg_analyze",
+   "tests.test_cg_analyze.TestEndToEnd.test_full_analyze",
+   "tests.test_cg_analyze.TestEndToEnd.test_q12_pass_goes_on_the_first_line",
+   "tests.test_cg_analyze.TestEndToEnd.test_r2_n2_raw_inputs_registered",
+   "tests.test_cg_analyze.TestEndToEnd.test_r2_seal_self_check",
+   "tests.test_cg_analyze.TestQ10.test_insufficient_runs_no_replay",
+   "tests.test_cg_analyze.TestQ10.test_labels",
+   "tests.test_cg_analyze.TestQ10.test_output_carries_script_and_raw_input_sha",
+   "tests.test_cg_analyze.TestQ10.test_parity_and_injection_restored",
+   "tests.test_cg_analyze.TestQ11.test_imprecise_by_layer_heterogeneity",
+   "tests.test_cg_analyze.TestQ11.test_insufficient",
+   "tests.test_cg_analyze.TestQ11.test_j2_not_realized_excluded",
+   "tests.test_cg_analyze.TestQ11.test_t10_n_running_mismatch_excluded_value_free",
+   "tests.test_cg_analyze.TestQ11.test_t9_duplicated_probe_refused",
+   "tests.test_cg_analyze.TestQ12.test_fail_on_m1_boot_failure",
+   "tests.test_cg_analyze.TestQ12.test_m0_scene_error_flagged",
+   "tests.test_cg_analyze.TestQ12.test_mixed_worse",
+   "tests.test_cg_analyze.TestQ12.test_not_realized",
+   "tests.test_cg_analyze.TestQ12.test_r2_n3_partial_ids_not_compared",
+   "tests.test_cg_analyze.TestQ12.test_unresolved",
+   "tests.test_cg_analyze.TestQ2.test_insufficient_and_discard",
+   "tests.test_cg_analyze.TestQ5.test_sct_groups_rule_a",
+   "tests.test_cg_analyze.TestQ5.test_u5_new_request_r_c0_on_both_cells",
+   "tests.test_cg_analyze.TestQ6.test_delta_boundary_closed",
+   "tests.test_cg_analyze.TestQ6.test_log_join_unverified_blocks_fail_too",
+   "tests.test_cg_analyze.TestQ6.test_m1_stale_prefix",
+   "tests.test_cg_analyze.TestQ6.test_m2_chunk_in_running_fails_at_registered_delta",
+   "tests.test_cg_analyze.TestQ6.test_m3_join_ctx_missing",
+   "tests.test_cg_analyze.TestQ7.test_c1b_not_realized",
+   "tests.test_cg_analyze.TestQ7.test_c1b_pass_on_first_realized",
+   "tests.test_cg_analyze.TestQ7.test_c1b_problem_trials_excluded_like_the_other_closed_cells",
+   "tests.test_cg_analyze.TestQ7.test_c1b_violation_anywhere_fails",
+   "tests.test_cg_analyze.TestQ7.test_c3_c4",
+   "tests.test_cg_analyze.TestQ7.test_fn_gate",
+   "tests.test_cg_analyze.TestQ7.test_fn_new_token_against_chunk_left",
+   "tests.test_cg_analyze.TestQ7.test_fp1_gate",
+   "tests.test_cg_analyze.TestQ7.test_m4_output_not_compared_is_inconclusive",
+   "tests.test_cg_analyze.TestQ7.test_r2_n3_partial_ids_are_not_compared",
+   "tests.test_cg_analyze.TestQ7.test_u1_concurrent_parks_reconstruction",
+   "tests.test_cg_analyze.TestQ7.test_u1_counter_is_not_the_quantity",
+   "tests.test_cg_analyze.TestQ7.test_u2_signature_mismatch_descriptive",
+   "tests.test_cg_analyze.TestQ7.test_u3_zero_parks_is_not_realized_not_fail",
+   "tests.test_cg_analyze.TestQ8.test_baseline_unstable",
+   "tests.test_cg_analyze.TestQ8.test_different_offsets_are_separate_signatures",
+   "tests.test_cg_analyze.TestQ8.test_fail_in_non_selected_variant",
+   "tests.test_cg_analyze.TestQ8.test_fail_logprob_only_within_signature",
+   "tests.test_cg_analyze.TestQ8.test_late_s2_is_not_valid",
+   "tests.test_cg_analyze.TestQ8.test_pass_first_realized_variant",
+   "tests.test_cg_analyze.TestQ9.test_cost_events_against_echo",
+   "tests.test_cg_analyze.TestQ9.test_m1_window_request_error_fails",
+   "tests.test_cg_analyze.TestQ9.test_m2_r14_progress",
+   "tests.test_cg_analyze.TestQ9.test_origin_run_done_counts",
+   "tests.test_cg_analyze.TestQ9.test_pass_and_failures",
+   "tests.test_cg_analyze.TestQ9.test_r14_rules_and_scope",
+   "tests.test_cg_analyze.TestR.test_cc_filter_n_and_request_error",
+   "tests.test_cg_analyze.TestR.test_q1_labels",
+   "tests.test_cg_analyze.TestR.test_q3_labels",
+   "tests.test_cg_analyze.TestR.test_r2_n4_q7_r_needs_r_parks",
+   "tests.test_cg_analyze.TestR.test_rs_short_chunk_and_offset_source",
+   "tests.test_cg_analyze.TestR.test_t1_out_of_window_injection",
+   "tests.test_cg_analyze.TestR.test_t2_yield_and_bundled_do_not_enter_q1",
+   "tests.test_cg_analyze.TestR.test_t3_duplicated_records_do_not_narrow",
+   "tests.test_cg_analyze.TestR.test_t4_missing_pair_is_value_independent",
+   "tests.test_cg_analyze.TestR.test_t7_chunk_tokens_none_recovered",
+   "tests.test_cg_analyze.TestR.test_t7b_recovery_chain_order",
+   "tests.test_cg_analyze.TestR.test_t8_kind_mapping",
+   "tests.test_cg_analyze.TestR.test_u1_q7_r_concurrent_parks",
+   "tests.test_cg_analyze.TestRules.test_branch_rows",
+   "tests.test_cg_analyze.TestRules.test_grid_both_ends",
+   "tests.test_cg_analyze.TestRules.test_registered_constants",
+   "tests.test_cg_analyze.TestRules.test_t5_three_way_boundary",
+   "tests.test_cg_analyze.TestRules.test_t6_q2_combination",
+   "tests.test_cg_analyze.TestRules.test_t_interval_uses_student_t",
+   "tests.test_cg_analyze.TestRules.test_t_quantile_exact_beyond_the_old_table",
+   "tests.test_cg_analyze.TestRules.test_wilson_381",
+   "tests.test_cg_analyze.TestSelection.test_selection_ast_does_not_read_outputs",
+   "tests.test_cg_analyze.TestSelection.test_selection_field_poison",
+   "tests.test_cg_analyze.TestSelection.test_selection_file_sha_guard",
+   "tests.test_cg_harness",
+   "tests.test_cg_harness.TestAnalyzerAuditR1.test_b1_seal_list_covers_analyzer_and_replay_closure",
+   "tests.test_cg_harness.TestAnalyzerAuditR1.test_b1_seal_list_covers_files_one_replay_opens",
+   "tests.test_cg_harness.TestAnalyzerAuditR1.test_r2_n1_seal_list_covers_modules_loaded_by_one_analyze_and_one_run_arm",
+   "tests.test_cg_harness.TestAnalyzerAuditR1.test_r2_prereg_sentences",
+   "tests.test_cg_harness.TestAuditRepairs.test_a_probe_failure_is_not_a_short_layer",
+   "tests.test_cg_harness.TestAuditRepairs.test_boots_is_refused_on_a_first_run",
+   "tests.test_cg_harness.TestAuditRepairs.test_carry_over_refuses_a_cell_whose_sums_do_not_verify",
+   "tests.test_cg_harness.TestAuditRepairs.test_cell_is_done_checks_ranges_and_sums_hash",
+   "tests.test_cg_harness.TestAuditRepairs.test_closed_cell_ranges_start_at_the_cell_c1a_order_metrics_everywhere",
+   "tests.test_cg_harness.TestAuditRepairs.test_m_probes_never_ask_for_logprob",
+   "tests.test_cg_harness.TestAuditRepairs.test_mixed_flag_is_a_boot_fact_for_m1_m0_and_l",
+   "tests.test_cg_harness.TestAuditRepairs.test_pb_sha_and_sidecar",
+   "tests.test_cg_harness.TestAuditRepairs.test_probes_short_is_done_with_shortfall_and_is_not_rerun",
+   "tests.test_cg_harness.TestAuditRepairs.test_rerun_keeps_failures_in_the_same_raw_dir",
+   "tests.test_cg_harness.TestAuditRepairs.test_resume_from_carries_every_boot_failed_cells_run_done_and_substrate",
+   "tests.test_cg_harness.TestAuditRepairs.test_resume_refuses_a_different_plan_pb_sha_or_harness_seal",
+   "tests.test_cg_harness.TestEngineValidate.test_every_boot_kind_passes_validate_with_its_own_env_and_argv",
+   "tests.test_cg_harness.TestEngineValidate.test_mixed_chunk_on_a_gated_or_priced_kind_is_refused",
+   "tests.test_cg_harness.TestJobScript.test_pb_sha_has_one_source",
+   "tests.test_cg_harness.TestJobScript.test_test_mode_return_code_handling",
+   "tests.test_cg_harness.TestPlan.test_placeholders_listed",
+   "tests.test_cg_harness.TestPlan.test_verify_mode_rejects_iter_sync_where_the_kind_has_none",
+   "tests.test_cg_harness.TestRegisteredValues.test_decisions_of_2026_12_19",
+   "tests.test_cg_harness.TestRegisteredValues.test_engine_module_sha_is_the_registered_one",
+   "tests.test_cg_harness.TestRegisteredValues.test_seal_candidates",
+   "tests.test_cg_harness.TestRunnerFlow.test_closed_and_m_and_l_cells_layout_and_content",
+   "tests.test_cg_harness.TestRunnerFlow.test_resume_skips_done_and_redoes_only_a_tampered_cell",
+   "tests.test_preempt_pb",
+   "tests.test_preempt_pb_cost"
+  ],
+  "removed_tests": [
+   "tests.test_cg_harness.TestRegisteredValues.test_j3_values_are_placeholders_until_b2"
+  ]
+ },
+ "rows": [
+  {
+   "set": "A_harness_r1",
+   "name": "m1-carry-only-done-cells",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_resume_from_carries_every_boot_failed_cells_run_done_and_substrate"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 1.4
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "m1-run-done-overwritten",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_rerun_keeps_failures_in_the_same_raw_dir"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=1)",
+   "s": 1.2
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "m1-origin-files-not-copied",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_resume_from_carries_every_boot_failed_cells_run_done_and_substrate"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=1)",
+   "s": 1.2
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "m1-failed-cells-not-copied",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_resume_from_carries_every_boot_failed_cells_run_done_and_substrate",
+    "tests.test_cg_harness.TestAuditRepairs.test_carry_over_refuses_a_cell_whose_sums_do_not_verify"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=2)",
+   "s": 2.3
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "m1-boot-runs-all-dropped",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_rerun_keeps_failures_in_the_same_raw_dir"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=1)",
+   "s": 1.2
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "m2-resume-unchecked",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_resume_refuses_a_different_plan_pb_sha_or_harness_seal"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.9
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "m2-plan-sha-unchecked",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_resume_refuses_a_different_plan_pb_sha_or_harness_seal"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.9
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "m2-file-sha-unchecked",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_resume_refuses_a_different_plan_pb_sha_or_harness_seal"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.9
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "m3-short-not-done",
+   "file": "results/preempt_engine/cg_spec.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_probes_short_is_done_with_shortfall_and_is_not_rerun"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 4.3
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "m3-failure-counted-short",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_a_probe_failure_is_not_a_short_layer"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 1.0
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "m3-no-shortfall-record",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_probes_short_is_done_with_shortfall_and_is_not_rerun"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 4.3
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "m3-no-probe-table",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_probes_short_is_done_with_shortfall_and_is_not_rerun"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=1)",
+   "s": 4.3
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "m4-M_DEC_OUT",
+   "file": "results/preempt_engine/cg_spec.py",
+   "tests": [
+    "tests.test_cg_harness.TestRegisteredValues.test_decisions_of_2026_12_19"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "m4-Q12_DEC_OUT",
+   "file": "results/preempt_engine/cg_spec.py",
+   "tests": [
+    "tests.test_cg_harness.TestRegisteredValues.test_decisions_of_2026_12_19"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "m4-C1-iter-sync-env",
+   "file": "results/preempt_engine/cg_spec.py",
+   "tests": [
+    "tests.test_cg_harness.TestRegisteredValues.test_decisions_of_2026_12_19"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "m4-C1-iter-sync-expect",
+   "file": "results/preempt_engine/cg_spec.py",
+   "tests": [
+    "tests.test_cg_harness.TestRegisteredValues.test_decisions_of_2026_12_19"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "m4-C3-iter-sync-on",
+   "file": "results/preempt_engine/cg_spec.py",
+   "tests": [
+    "tests.test_cg_harness.TestRegisteredValues.test_decisions_of_2026_12_19"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "m4-C_ITER_SYNC",
+   "file": "results/preempt_engine/cg_spec.py",
+   "tests": [
+    "tests.test_cg_harness.TestRegisteredValues.test_decisions_of_2026_12_19"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "m4-placeholder-off",
+   "file": "results/preempt_engine/cg_spec.py",
+   "result": "ANCHOR x0"
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "m4-S2-delay",
+   "file": "results/preempt_engine/cg_spec.py",
+   "result": "TESTS_REMOVED"
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "m4-S2-slack",
+   "file": "results/preempt_engine/cg_spec.py",
+   "result": "TESTS_REMOVED"
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "mn-m9-iter-sync-unexpected",
+   "file": "results/preempt_engine/cg_spec.py",
+   "tests": [
+    "tests.test_cg_harness.TestPlan.test_verify_mode_rejects_iter_sync_where_the_kind_has_none"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "mn-m11-sums-not-verified",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_carry_over_refuses_a_cell_whose_sums_do_not_verify",
+    "tests.test_cg_harness.TestRunnerFlow.test_resume_skips_done_and_redoes_only_a_tampered_cell"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=2)",
+   "s": 2.0
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "mn-m12-probe-logprob",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_m_probes_never_ask_for_logprob"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 1.6
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "mn-m13-mixed-check",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_mixed_flag_is_a_boot_fact_for_m1_m0_and_l"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 1.6
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "mn-mixed-expect-L",
+   "file": "results/preempt_engine/cg_spec.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_mixed_flag_is_a_boot_fact_for_m1_m0_and_l",
+    "tests.test_cg_harness.TestEngineValidate.test_mixed_chunk_on_a_gated_or_priced_kind_is_refused"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=2)",
+   "s": 0.8
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "mn-range-log",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_cell_is_done_checks_ranges_and_sums_hash"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.8
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "mn-range-events",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_cell_is_done_checks_ranges_and_sums_hash"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.8
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "mn-sums-sha",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_cell_is_done_checks_ranges_and_sums_hash"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.8
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "mn-done-vs-meta-range",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_cell_is_done_checks_ranges_and_sums_hash"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.8
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "mn-closed-range-start",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_closed_cell_ranges_start_at_the_cell_c1a_order_metrics_everywhere"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 6.2
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "mn-metrics",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_closed_cell_ranges_start_at_the_cell_c1a_order_metrics_everywhere"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=1)",
+   "s": 6.2
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "mn-c1a-seed-boot-id",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_closed_cell_ranges_start_at_the_cell_c1a_order_metrics_everywhere"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 6.3
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "mn-boots-guard",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_boots_is_refused_on_a_first_run"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.6
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "mn-sidecar",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestAuditRepairs.test_pb_sha_and_sidecar"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.6
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "mn-job-gpu-check",
+   "file": "results/preempt_engine/cg_job.sh",
+   "tests": [
+    "tests.test_cg_harness.TestJobScript.test_test_mode_return_code_handling"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.2
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "mn-job-summary-copy",
+   "file": "results/preempt_engine/cg_job.sh",
+   "tests": [
+    "tests.test_cg_harness.TestJobScript.test_test_mode_return_code_handling"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.2
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "mn-job-pb-literal",
+   "file": "results/preempt_engine/cg_job.sh",
+   "tests": [
+    "tests.test_cg_harness.TestJobScript.test_pb_sha_has_one_source"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "mn-job-sidecar-call",
+   "file": "results/preempt_engine/cg_job.sh",
+   "tests": [
+    "tests.test_cg_harness.TestJobScript.test_pb_sha_has_one_source"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "mn-seal-list-missing",
+   "file": "results/preempt_engine/cg_spec.py",
+   "tests": [
+    "tests.test_cg_harness.TestRegisteredValues.test_seal_candidates"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.2
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "mn-seal-notes",
+   "file": "results/preempt_engine/cg_spec.py",
+   "tests": [
+    "tests.test_cg_harness.TestRegisteredValues.test_seal_candidates"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.2
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "mn-pb-sha-value",
+   "file": "results/preempt_engine/cg_spec.py",
+   "tests": [
+    "tests.test_cg_harness.TestRegisteredValues.test_engine_module_sha_is_the_registered_one"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "b1-engine-prefix-refuses-mixed",
+   "file": "src/multiplex/preempt_pb.py",
+   "tests": [
+    "tests.test_cg_harness.TestEngineValidate.test_every_boot_kind_passes_validate_with_its_own_env_and_argv"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=1)",
+   "s": 0.1
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "b1-engine-widened",
+   "file": "src/multiplex/preempt_pb.py",
+   "tests": [
+    "tests.test_cg_harness.TestEngineValidate.test_mixed_chunk_on_a_gated_or_priced_kind_is_refused"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "A_harness_r1",
+   "name": "b1-M1-argv-drops-flag",
+   "file": "results/preempt_engine/cg_spec.py",
+   "tests": [
+    "tests.test_cg_harness.TestEngineValidate.test_every_boot_kind_passes_validate_with_its_own_env_and_argv"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "B_harness_r2_m1",
+   "name": "e1_drop_costlog",
+   "file": "src/multiplex/preempt_pb.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=2)",
+   "s": 70.1
+  },
+  {
+   "set": "B_harness_r2_m1",
+   "name": "e2_drop_cost",
+   "file": "src/multiplex/preempt_pb.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 70.0
+  },
+  {
+   "set": "B_harness_r2_m1",
+   "name": "e3_drop_k0",
+   "file": "src/multiplex/preempt_pb.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=4)",
+   "s": 70.0
+  },
+  {
+   "set": "B_harness_r2_m1",
+   "name": "e4_drop_gate",
+   "file": "src/multiplex/preempt_pb.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=3)",
+   "s": 70.1
+  },
+  {
+   "set": "B_harness_r2_m1",
+   "name": "h1_L_mixed_expect",
+   "file": "results/preempt_engine/cg_spec.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=4)",
+   "s": 68.7
+  },
+  {
+   "set": "B_harness_r2_m1",
+   "name": "h2_c1a_margin_fixed",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=3)",
+   "s": 69.0
+  },
+  {
+   "set": "B_harness_r2_m1",
+   "name": "h3_c1a_delay_fixed",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=2)",
+   "s": 68.7
+  },
+  {
+   "set": "B_harness_r2_m1",
+   "name": "h4_c1b_len_fixed",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=3)",
+   "s": 69.0
+  },
+  {
+   "set": "B_harness_r2_m1",
+   "name": "h5_c1b_margin_fixed",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=3)",
+   "s": 69.1
+  },
+  {
+   "set": "B_harness_r2_m1",
+   "name": "h6_c1a_phase_no_variant",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=3)",
+   "s": 68.8
+  },
+  {
+   "set": "B_harness_r2_m1",
+   "name": "h7_seed_bootid",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=3)",
+   "s": 69.0
+  },
+  {
+   "set": "B_harness_r2_m1",
+   "name": "h8_no_rundone_rename",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=2, errors=1)",
+   "s": 68.5
+  },
+  {
+   "set": "B_harness_r2_m1",
+   "name": "h9_no_boot_copy",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=4)",
+   "s": 70.0
+  },
+  {
+   "set": "B_harness_r2_m1",
+   "name": "h10_no_seal_cmp",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=3)",
+   "s": 68.8
+  },
+  {
+   "set": "B_harness_r2_m1",
+   "name": "h11_short_always",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=3)",
+   "s": 68.7
+  },
+  {
+   "set": "B_harness_r2_m1",
+   "name": "h12_done_no_range",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=3)",
+   "s": 68.9
+  },
+  {
+   "set": "B_harness_r2_m1",
+   "name": "h13_boots_firstrun",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=3)",
+   "s": 68.8
+  },
+  {
+   "set": "B_harness_r2_m1",
+   "name": "h14_failed_cells_not_copied",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=4)",
+   "s": 68.7
+  },
+  {
+   "set": "B_harness_r2_m1",
+   "name": "h15_probe_table_drop",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=2, errors=1)",
+   "s": 68.7
+  },
+  {
+   "set": "B_harness_r2_m1",
+   "name": "h16_boot_runs_all_drop",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=2, errors=2)",
+   "s": 68.6
+  },
+  {
+   "set": "B_harness_r2_m1",
+   "name": "h17_sidecar_noop",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=3)",
+   "s": 68.7
+  },
+  {
+   "set": "B_harness_r2_m1",
+   "name": "h18_c1b_reps_variant_once",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=3)",
+   "s": 66.8
+  },
+  {
+   "set": "B_harness_r2_m2",
+   "name": "e1_drop_costlog",
+   "file": "src/multiplex/preempt_pb.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=2)",
+   "s": 70.0
+  },
+  {
+   "set": "B_harness_r2_m2",
+   "name": "e2_drop_cost",
+   "file": "src/multiplex/preempt_pb.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 70.0
+  },
+  {
+   "set": "B_harness_r2_m2",
+   "name": "e3_drop_k0",
+   "file": "src/multiplex/preempt_pb.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=4)",
+   "s": 70.0
+  },
+  {
+   "set": "B_harness_r2_m2",
+   "name": "e4_drop_gate",
+   "file": "src/multiplex/preempt_pb.py",
+   "tests": [
+    "tests.test_cg_harness",
+    "tests.test_preempt_pb",
+    "tests.test_preempt_pb_cost"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=3)",
+   "s": 70.0
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "t1 window filter off",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestR.test_t1_out_of_window_injection"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.5
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "t2 yield enters RS",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestR.test_t2_yield_and_bundled_do_not_enter_q1"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.5
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "t3 no dedupe",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestR.test_t3_duplicated_records_do_not_narrow"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.4
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "t4 value-based drop",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestR.test_t4_missing_pair_is_value_independent"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.2
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "t5 hi < c",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestRules.test_t5_three_way_boundary"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "t6 combine order",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestRules.test_t6_q2_combination"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "t7 no iter_comp recovery",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestR.test_t7_chunk_tokens_none_recovered",
+    "tests.test_cg_analyze.TestR.test_t7b_recovery_chain_order"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=2)",
+   "s": 0.2
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "t8 trivial as RS",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestR.test_t8_kind_mapping"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.4
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "t9 no rid dedupe",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ11.test_t9_duplicated_probe_refused"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.6
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "t10 no n_running filter",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ11.test_t10_n_running_mismatch_excluded_value_free"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.2
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Wilson min 300",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestRules.test_wilson_381"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Wilson lo > c",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestRules.test_wilson_381"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "delta zone open",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ6.test_delta_boundary_closed"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "delta 0",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestRules.test_registered_constants"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "m1 identity chunk_left",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ6.test_m1_stale_prefix"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.3
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "m2 engine n_running",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ6.test_m2_chunk_in_running_fails_at_registered_delta"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.3
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "m3 ctx tolerance huge",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ6.test_m3_join_ctx_missing"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.3
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "J-1 pooled median only",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ11.test_imprecise_by_layer_heterogeneity"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.4
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "grid no end",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestRules.test_grid_both_ends"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "J-2 always realized",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ11.test_j2_not_realized_excluded",
+    "tests.test_cg_analyze.TestQ12.test_not_realized"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=2)",
+   "s": 0.2
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Q12 MIXED_WORSE rule",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ12.test_mixed_worse"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.2
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Q12 UNRESOLVED -> PASS",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ12.test_unresolved"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.2
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Q12 m1 failure ignored",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ12.test_fail_on_m1_boot_failure"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "sel reads outputs",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestSelection.test_selection_ast_does_not_read_outputs",
+    "tests.test_cg_analyze.TestSelection.test_selection_field_poison"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.2
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "timing view leaks lp",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestSelection.test_selection_ast_does_not_read_outputs"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.2
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "sel last variant",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ8.test_pass_first_realized_variant"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "sel no sha check",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestSelection.test_selection_file_sha_guard"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Q8 (b) only selected",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ8.test_fail_in_non_selected_variant"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Q8 (a) off",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ8.test_fail_logprob_only_within_signature"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Q8 late check off",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ8.test_late_s2_is_not_valid"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Q8 offsets merged",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ8.test_different_offsets_are_separate_signatures"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Q8 unstable -> FAIL",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ8.test_baseline_unstable"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "C1b violations only selected",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "result": "ANCHOR x0"
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "C1b first-variant rule 1 of 3",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "result": "ANCHOR x0"
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "FN allows 2 seqs",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ7.test_fn_gate"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "FP1 no park check",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ7.test_fp1_gate"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "C3C4 seq not compared",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "result": "ANCHOR x0"
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "C3C4 zero pairs PASS",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "result": "ANCHOR x0"
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Q9 origin ignored",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ9.test_origin_run_done_counts"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Q9 leak ignored",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ9.test_pass_and_failures"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Q9 echo ignored",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ9.test_cost_events_against_echo"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Q1 seed",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestRules.test_registered_constants"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "first line",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestRules.test_registered_constants",
+    "tests.test_cg_analyze.TestEndToEnd.test_full_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1, errors=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Q3 min 20",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestRules.test_registered_constants",
+    "tests.test_cg_analyze.TestR.test_q3_labels"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=2)",
+   "s": 0.2
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Q2 z not t",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "result": "ANCHOR x0"
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Q2 L min 5",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ2.test_insufficient_and_discard"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Q1 min 80",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestR.test_q1_labels"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.6
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "RS n min off",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestR.test_rs_short_chunk_and_offset_source"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "o from resume",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestR.test_rs_short_chunk_and_offset_source"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "8-1 rows swapped",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestRules.test_branch_rows"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "8-4 inconclusive not blocking",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestRules.test_branch_rows"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Q10 merge sha unchecked",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "result": "ANCHOR x0"
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "INSUFFICIENT shows p95",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestR.test_q1_labels"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.5
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "INSUFFICIENT shows f",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ11.test_insufficient"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Q10 rep: no multiply",
+   "file": "results/preempt_sim/cg_q10_replay.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ10.test_parity_and_injection_restored"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 2.2
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Q10 rep: injection kept",
+   "file": "results/preempt_sim/cg_q10_replay.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ10.test_parity_and_injection_restored"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 1.7
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Q10 rep: label boundary",
+   "file": "results/preempt_sim/cg_q10_replay.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ10.test_labels"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.2
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Q10 rep: insufficient runs",
+   "file": "results/preempt_sim/cg_q10_replay.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ10.test_insufficient_runs_no_replay"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 28.1
+  },
+  {
+   "set": "C_analyzer_59",
+   "name": "Q10 rep: multiply FN",
+   "file": "results/preempt_sim/cg_q10_replay.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ10.test_parity_and_injection_restored"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 1.7
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "B-1 analyzer sha absent",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestEndToEnd.test_full_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "B-1 replay sha absent",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestEndToEnd.test_full_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "B-1 seal: cg_analyze dropped",
+   "file": "results/preempt_engine/cg_spec.py",
+   "tests": [
+    "tests.test_cg_harness.TestAnalyzerAuditR1.test_b1_seal_list_covers_analyzer_and_replay_closure"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "B-1 seal: kpark_sim dropped",
+   "file": "results/preempt_engine/cg_spec.py",
+   "tests": [
+    "tests.test_cg_harness.TestAnalyzerAuditR1.test_b1_seal_list_covers_analyzer_and_replay_closure"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.3
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "B-1 seal: ps_views dropped",
+   "file": "results/preempt_engine/cg_spec.py",
+   "tests": [
+    "tests.test_cg_harness.TestAnalyzerAuditR1.test_b1_seal_list_covers_analyzer_and_replay_closure"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.3
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "B-1 seal: coeffs_job3_policy dropped",
+   "file": "results/preempt_engine/cg_spec.py",
+   "tests": [
+    "tests.test_cg_harness.TestAnalyzerAuditR1.test_b1_seal_list_covers_files_one_replay_opens"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 1.3
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "B-1 replay output: script sha absent",
+   "file": "results/preempt_sim/cg_q10_replay.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ10.test_output_carries_script_and_raw_input_sha"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=1)",
+   "s": 0.2
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "M-1 window cells skipped again",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ9.test_m1_window_request_error_fails"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "M-1 drain aborts counted",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ9.test_m1_window_request_error_fails"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "M-2 R14 not a FAIL",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ9.test_m2_r14_progress"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "M-2 (a) dropped",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ9.test_r14_rules_and_scope",
+    "tests.test_cg_analyze.TestQ9.test_m2_r14_progress"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=2)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "M-2 (b) ignores decode",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ9.test_r14_rules_and_scope",
+    "tests.test_cg_analyze.TestQ9.test_m2_r14_progress"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "M-2 (a) premise ignores admissions",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "result": "ANCHOR x0"
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "M-2 non-iter_sync not listed",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ9.test_r14_rules_and_scope"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "M-4 uncompared -> PASS",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ7.test_m4_output_not_compared_is_inconclusive"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "M-4 missing ids skipped silently",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ7.test_m4_output_not_compared_is_inconclusive"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "M-4 runner c1b ids not kept",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestRunnerFlow.test_closed_and_m_and_l_cells_layout_and_content"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 13.4
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "M-4 runner c1c ids not kept",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestRunnerFlow.test_closed_and_m_and_l_cells_layout_and_content"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 13.3
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "M-4 keep_ids asks logprob",
+   "file": "results/preempt_engine/cg_runner.py",
+   "tests": [
+    "tests.test_cg_harness.TestRunnerFlow.test_closed_and_m_and_l_cells_layout_and_content"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 13.2
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "M-6 sha-only merge",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestEndToEnd.test_full_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "M-6 registered_reps unchecked",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestEndToEnd.test_full_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "M-6 windows unchecked",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestEndToEnd.test_full_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "M-6 script sha unchecked",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestEndToEnd.test_full_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "M-6 kinds unchecked",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestEndToEnd.test_full_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "U1 Q7-R back to the counter",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "result": "ANCHOR x0"
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "U1 C1b back to the counter",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ7.test_u1_counter_is_not_the_quantity",
+    "tests.test_cg_analyze.TestQ7.test_u1_concurrent_parks_reconstruction"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=2)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "U1 abort_parked does not free",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ7.test_u1_concurrent_parks_reconstruction"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "U1 no violation recorded",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ7.test_u1_concurrent_parks_reconstruction",
+    "tests.test_cg_analyze.TestR.test_u1_q7_r_concurrent_parks"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=2)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "U3 zero parks FAIL again",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ7.test_u3_zero_parks_is_not_realized_not_fail"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "C1b problems counted as violations",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ7.test_c1b_problem_trials_excluded_like_the_other_closed_cells"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "C1b problems realize",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ7.test_c1b_problem_trials_excluded_like_the_other_closed_cells"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "U2 mismatch not reported",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ7.test_u2_signature_mismatch_descriptive"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "U2 caveat absent",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ7.test_u2_signature_mismatch_descriptive"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "U5 Q5(b) not computed",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ5.test_u5_new_request_r_c0_on_both_cells"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "U5 rev2 (i) length filter off",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ5.test_u5_new_request_r_c0_on_both_cells"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "U5 decode step not subtracted",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ5.test_u5_new_request_r_c0_on_both_cells"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "U5 c0 not subtracted",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ5.test_u5_new_request_r_c0_on_both_cells"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "U5 counter-1 predecessor kept",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ5.test_sct_groups_rule_a"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "Q6 join check keeps FAIL",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ6.test_log_join_unverified_blocks_fail_too"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=1)",
+   "s": 0.3
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "Q6 join check off",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ6.test_log_join_unverified_blocks_fail_too"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=1)",
+   "s": 0.3
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "CC n filter off",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestR.test_cc_filter_n_and_request_error"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "CC error filter off",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestR.test_cc_filter_n_and_request_error"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "t quantile -> z",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestRules.test_t_interval_uses_student_t",
+    "tests.test_cg_analyze.TestRules.test_t_quantile_exact_beyond_the_old_table"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=2)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "t quantile p wrong",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestRules.test_t_interval_uses_student_t"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "t cdf tail doubled",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestRules.test_t_quantile_exact_beyond_the_old_table"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "offset boot-only absent",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestEndToEnd.test_full_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "Q7 FN new-token check off",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ7.test_fn_new_token_against_chunk_left"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "8-4 Q7 cells empty",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestRules.test_branch_rows"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "8-4 q7 cells not passed in",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestEndToEnd.test_q12_pass_goes_on_the_first_line"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "Q12 first line absent",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestEndToEnd.test_q12_pass_goes_on_the_first_line"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "Q12 M0 errors not flagged",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ12.test_m0_scene_error_flagged"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "old: C1b violations only selected",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ7.test_c1b_violation_anywhere_fails"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "old: C1b first-variant rule 1 of 3",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ7.test_c1b_pass_on_first_realized",
+    "tests.test_cg_analyze.TestQ7.test_c1b_not_realized"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "old: C3C4 seq not compared",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ7.test_c3_c4"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "old: C3C4 zero pairs PASS",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ7.test_c3_c4"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "D_analyzer_r1_56",
+   "name": "old: Q10 merge input sha unchecked",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestEndToEnd.test_full_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=1)",
+   "s": 0.1
+  },
+  {
+   "set": "E_analyzer_r2_auditor",
+   "name": "M1 window cells skipped in Q9",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1, errors=2)",
+   "s": 10.4
+  },
+  {
+   "set": "E_analyzer_r2_auditor",
+   "name": "M2 R14 (b) dropped",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=2, errors=2)",
+   "s": 10.4
+  },
+  {
+   "set": "E_analyzer_r2_auditor",
+   "name": "M2b R14 (a) dropped",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "result": "ANCHOR x0"
+  },
+  {
+   "set": "E_analyzer_r2_auditor",
+   "name": "U1 concurrent ignored",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=2, errors=2)",
+   "s": 10.4
+  },
+  {
+   "set": "E_analyzer_r2_auditor",
+   "name": "U1 resume not clearing",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=3, errors=2)",
+   "s": 10.4
+  },
+  {
+   "set": "E_analyzer_r2_auditor",
+   "name": "M4 uncompared ignored",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=2, errors=2)",
+   "s": 10.4
+  },
+  {
+   "set": "E_analyzer_r2_auditor",
+   "name": "M4 decoder included",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=4, errors=2)",
+   "s": 10.3
+  },
+  {
+   "set": "E_analyzer_r2_auditor",
+   "name": "M6 script sha unchecked",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=2)",
+   "s": 10.4
+  },
+  {
+   "set": "E_analyzer_r2_auditor",
+   "name": "M6 seed unchecked",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=2)",
+   "s": 10.4
+  },
+  {
+   "set": "E_analyzer_r2_auditor",
+   "name": "U3 zero parks = violation",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1, errors=2)",
+   "s": 10.4
+  },
+  {
+   "set": "E_analyzer_r2_auditor",
+   "name": "Q6 join old",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=3)",
+   "s": 10.2
+  },
+  {
+   "set": "E_analyzer_r2_auditor",
+   "name": "Q7R counter",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "result": "ANCHOR x0"
+  },
+  {
+   "set": "E_analyzer_r2_auditor",
+   "name": "CC filter removed",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1, errors=2)",
+   "s": 10.4
+  },
+  {
+   "set": "E_analyzer_r2_auditor",
+   "name": "C1b problems not excluded",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1, errors=2)",
+   "s": 10.4
+  },
+  {
+   "set": "E_analyzer_r2_auditor",
+   "name": "Q12 first line dropped",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (errors=2)",
+   "s": 10.5
+  },
+  {
+   "set": "F_analyzer_r2_fix_17",
+   "name": "N-1 ps_windows removed from seal list",
+   "file": "results/preempt_engine/cg_spec.py",
+   "tests": [
+    "tests.test_cg_harness.TestAnalyzerAuditR1.test_r2_n1_seal_list_covers_modules_loaded_by_one_analyze_and_one_run_arm"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.2
+  },
+  {
+   "set": "F_analyzer_r2_fix_17",
+   "name": "N-1 (control) old import-only test with ps_windows removed",
+   "file": "results/preempt_engine/cg_spec.py",
+   "tests": [
+    "tests.test_cg_harness.TestAnalyzerAuditR1.test_b1_seal_list_covers_analyzer_and_replay_closure",
+    "tests.test_cg_harness.TestRegisteredValues.test_seal_candidates"
+   ],
+   "result": "SURVIVED",
+   "tail": "OK",
+   "s": 0.4
+  },
+  {
+   "set": "F_analyzer_r2_fix_17",
+   "name": "N-2 raw_inputs check removed",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestEndToEnd.test_r2_n2_raw_inputs_registered",
+    "tests.test_cg_analyze.TestEndToEnd.test_full_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1, errors=1)",
+   "s": 0.1
+  },
+  {
+   "set": "F_analyzer_r2_fix_17",
+   "name": "N-2 None accepted",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestEndToEnd.test_r2_n2_raw_inputs_registered",
+    "tests.test_cg_analyze.TestEndToEnd.test_full_analyze"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1, errors=1)",
+   "s": 0.1
+  },
+  {
+   "set": "F_analyzer_r2_fix_17",
+   "name": "N-2 constant one char changed",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestEndToEnd.test_r2_n2_raw_inputs_registered"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "F_analyzer_r2_fix_17",
+   "name": "N-3 C3/C4 partial ids compared",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ7.test_r2_n3_partial_ids_are_not_compared"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "F_analyzer_r2_fix_17",
+   "name": "N-3 Q12 partial ids compared",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ12.test_r2_n3_partial_ids_not_compared"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "F_analyzer_r2_fix_17",
+   "name": "N-3 Q12 REF partial kept as stable",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ12.test_r2_n3_partial_ids_not_compared"
+   ],
+   "result": "SURVIVED",
+   "tail": "OK",
+   "s": 0.2
+  },
+  {
+   "set": "F_analyzer_r2_fix_17",
+   "name": "N-4 Q7-R vacuous PASS restored",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestR.test_r2_n4_q7_r_needs_r_parks"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "F_analyzer_r2_fix_17",
+   "name": "N-4 only 0-boot case kept",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestR.test_r2_n4_q7_r_needs_r_parks"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "F_analyzer_r2_fix_17",
+   "name": "N-5 premise count dropped",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ9.test_r14_rules_and_scope",
+    "tests.test_cg_analyze.TestQ9.test_m2_r14_progress"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=2)",
+   "s": 0.1
+  },
+  {
+   "set": "F_analyzer_r2_fix_17",
+   "name": "N-5 disclosure dropped",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestQ9.test_m2_r14_progress"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "F_analyzer_r2_fix_17",
+   "name": "N-6 U1 sentence removed",
+   "file": "results/preempt_engine/PREREG_COSTGATE_GATE_rev1_2026-12-19.html",
+   "tests": [
+    "tests.test_cg_harness.TestAnalyzerAuditR1.test_r2_prereg_sentences"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "F_analyzer_r2_fix_17",
+   "name": "N-1 PREREG correction reverted",
+   "file": "results/preempt_engine/PREREG_COSTGATE_GATE_rev1_2026-12-19.html",
+   "tests": [
+    "tests.test_cg_harness.TestAnalyzerAuditR1.test_r2_prereg_sentences"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "F_analyzer_r2_fix_17",
+   "name": "seal mismatch not refused",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestEndToEnd.test_r2_seal_self_check"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "F_analyzer_r2_fix_17",
+   "name": "seal: not-listed check removed",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestEndToEnd.test_r2_seal_self_check"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  },
+  {
+   "set": "F_analyzer_r2_fix_17",
+   "name": "seal: running-copy check removed",
+   "file": "results/preempt_engine/cg_analyze.py",
+   "tests": [
+    "tests.test_cg_analyze.TestEndToEnd.test_r2_seal_self_check"
+   ],
+   "result": "CAUGHT",
+   "tail": "FAILED (failures=1)",
+   "s": 0.1
+  }
+ ]
+}
