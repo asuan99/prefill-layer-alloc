@@ -60,7 +60,7 @@ pre{background:#f6f6f6;padding:.6em;overflow-x:auto;font-size:.85em;line-height:
 
 <h2>1-2. 비교 arm ↔ 기존 기법 대응 (2026-12-19 추가)</h2>
 <p class="small">근거: venue-strategist 조사 결과와 메인 세션 확인. 메인 세션이 alphaXiv로 본문을 직접 읽어 확인한 것은 Niyama, Medha, FlowPrefill, SCORPIO(v2), "Deadline-Aware Adaptive Prefill Chunking"(시스템 이름 SLOWEAVE)이다. 나머지는 조사 에이전트가 확인한 수준을 그대로 적었다. 엔진 사실은 로컬 dev 트리 코드로 확인했다.
-<b>arm 이름은 아직 바꾸지 않았다.</b> 아래 "기존 기법 기준 이름"은 제안이고, 사용자 결정 대기다(새 용어 금지 규칙).</p>
+<b>2026-12-19 사용자 결정으로 arm 이름을 기존 기법 기준으로 바꿨다</b>: FCFS(F0) · SEDF(N3) · SEDF+고정보호(N6) · SEDF+고정보호+경계선점(P) · SEDF+기한문(FN) · SEDF+기한문+경계정지1(FP1). 새 기준선은 Sarathi@b · SEDF+Sarathi@b · 적응덩어리 · SEDF+적응덩어리다. 12-19 이전 문서와 봉인 파일은 옛 이름 그대로 두고 이 표로 대응한다. 기준선을 넣은 재생 비교: <a href="RESULT_BASELINE_2026-12-19.html">RESULT_BASELINE_2026-12-19.html</a>(Q1 UNRESOLVED·Q2 A_ABOVE[a0 가정에 의존]·Q3 UNRESOLVED, 미감사).</p>
 <div class="box">
 <b>엔진 사실 두 가지 (코드 확인)</b>
 <ul>
