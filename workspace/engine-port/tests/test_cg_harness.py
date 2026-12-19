@@ -1,0 +1,713 @@
+"""CPU tests of the cost-gate collection harness (results/preempt_engine/cg_spec.py, cg_runner.py, cg_job.sh).  PREREG_COSTGATE_GATE rev1.1.  No GPU, no SGLang server: a loopback fake server
+speaks the three endpoints the runner uses (SSE /generate, /flush_cache, /abort_request, /metrics) and a fake process object writes the server log and the controller's event file the way the
+real engine does (the boot event comes from the REAL preempt_pb.PreemptConfig.from_env(...).echo(), so an env the engine would reject is rejected here too).
+
+  plan      : box counts (23 boots, 46 cells, 4320 M1 probes), seeds reproducible, order, A/B pairing, env per boot accepted by PreemptConfig.from_env, echo == expected_echo
+  windows   : odd-window seed convention (100 + k) reproduces sv_spec's registered hashes for k = 8 / 24 (needs the staged trace, skipped without it)
+  runner    : a mini plan through every cell type -> layout, per-chunk token times, events (iter_sync / iter_comp only with ITER_SYNC), DONE + sums, ranges, env scrubbing, mixed-chunk flag only in M1
+  resume    : done cells are skipped, a tampered cell is quarantined and redone alone, a dead server leaves FAILED (no DONE) and a rerun redoes only that cell, --resume-from carries cells over
+  job script: gating, TEST_MODE return-code handling, sealed refusal without CG_HARNESS_SHA256, open placeholders refuse a sealed run
+"""
+import gzip
+import http.server
+import importlib.util
+import json
+import os
+import shutil
+import socketserver
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ENG = Path(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+PE = ENG / "results" / "preempt_engine"
+sys.path.insert(0, str(PE))
+import cg_spec as S  # noqa: E402
+import cg_runner as R  # noqa: E402
+import sv_spec as V  # noqa: E402
+import pf_runner as PFR  # noqa: E402
+import xt_runner as XR  # noqa: E402
+
+TRACE = Path(os.environ.get("PDMUX_CG_TEST_TRACE", str(ENG.parents[1].parent / "data_staging" / "mooncake" / "conversation_trace.jsonl")))
+HAVE_TRACE = TRACE.exists() and V.PT.file_sha256(TRACE) == S.TRACE_SHA256
+
+
+def load_pp():
+    spec = importlib.util.spec_from_file_location("preempt_pb_cg_test", ENG / "src" / "multiplex" / "preempt_pb.py")
+    m = importlib.util.module_from_spec(spec)
+    sys.modules["preempt_pb_cg_test"] = m
+    spec.loader.exec_module(m)
+    return m
+
+
+pp = load_pp()
+
+
+def env_for(kind, events="/tmp/x.jsonl"):
+    e = dict(S.BOOT_ENV[kind])
+    e["PDMUX_PREEMPT_CONFIG"] = str(S.CONFIG_JSON)
+    e["PDMUX_PREEMPT_LOG"] = events
+    return e
+
+
+# ------------------------------------------------------------------------------------------------------------------------ plan
+class TestPlan(unittest.TestCase):
+    def test_counts_and_order(self):
+        p = S.make_plan()
+        c = S.plan_counts(p)
+        self.assertEqual(c["boots"], 23)
+        self.assertEqual(c["cells"], 46)
+        self.assertEqual(c["boots_by_kind"], {"AB_OFF": 2, "C1": 1, "C2": 1, "C3": 1, "C4": 1, "L": 1, "M0": 1, "M1": 1, "R": 14})
+        self.assertEqual(c["m1_groups"], 16)                  # 5 nr x 3 ctx + nr = 0
+        self.assertEqual(c["m1_probes"], 16 * 9 * 30)         # 4320 = 4050 + the nr = 0 group's 270
+        self.assertEqual(c["l_trials"], 36)
+        ids = [b["id"] for b in p["boots"]]
+        self.assertEqual(ids[:7], ["C1", "C2", "C3", "C4", "M1", "M0", "L"])
+        self.assertEqual(S.R_WINDOWS, (31, 13, 17, 5, 3, 7, 11, 15, 21, 29, 23, 9, 19, 27))
+        self.assertEqual(S.window_order(), S.R_WINDOW_ORDER_REGISTERED)       # the PREREG's printed list == random.Random(20261218).shuffle(...)
+        rs = [i for i in ids if i.startswith("R_w")]
+        self.assertEqual(rs, [f"R_w{k}" for k in S.R_WINDOWS])
+        for k in S.AB_WINDOWS:                                # the A/B 'off' boot sits next to the 'on' boot of the SAME window, in the order of random.Random(20261218 + k)
+            i_on, i_off = ids.index(f"R_w{k}"), ids.index(f"ABOFF_w{k}")
+            self.assertEqual(abs(i_on - i_off), 1)
+            self.assertEqual(i_on < i_off, S.ab_order(k) == "on_first")
+        self.assertEqual(sorted(p["ab_order"]), ["13", "31"])
+
+    def test_seeds_reproduce_and_differ(self):
+        a, b = S.m1_groups(), S.m1_groups()
+        self.assertEqual(a, b)
+        self.assertNotEqual([g["probes"] for g in a], [g["probes"] for g in S.m1_groups(seed=S.SEED_PROBE + 1)])
+        for g in a:
+            self.assertEqual(sorted(g["probes"]), sorted(c for c in S.M_PROBE_C for _ in range(30)))
+        self.assertEqual(S.l_trials(), S.l_trials())
+        self.assertEqual(len({(t["L"], t["i"]) for t in S.l_trials()}), 36)
+        self.assertEqual(S.plan_sha(S.make_plan()), S.plan_sha(S.make_plan()))
+        self.assertEqual(S.prompt_ids("a", 50), S.prompt_ids("a", 50))
+        self.assertNotEqual(S.prompt_ids("a", 50), S.prompt_ids("b", 50))
+        self.assertEqual(len(S.q12_prompts()), 46)
+
+    def test_env_accepted_by_engine_and_echo_matches(self):
+        """Every boot kind's env goes through the REAL PreemptConfig.from_env; its echo equals what the harness expects the server to report (an independent derivation: the harness does not call the engine)."""
+        for kind in S.BOOT_ENV:
+            cfg = pp.PreemptConfig.from_env(env_for(kind))
+            self.assertIsNotNone(cfg, kind)
+            echo = json.loads(json.dumps(cfg.echo()))
+            exp = S.expected_echo(kind)
+            for k, v in exp.items():
+                got = echo.get(k)
+                if k == "cost":
+                    got = {kk: got.get(kk) for kk in v}
+                self.assertEqual(got, v, f"{kind}.{k}")
+            self.assertEqual("cost" in echo, "cost" in exp, kind)
+            self.assertEqual(bool(echo.get("iter_sync")), "iter_sync" in exp, kind)
+
+    def test_harness_would_notice_a_rejected_env(self):
+        e = env_for("R")
+        e["PDMUX_PREEMPT_THETA_G"] = "0.1"                     # COST + explicit theta: the engine refuses
+        with self.assertRaises(ValueError):
+            pp.PreemptConfig.from_env(e)
+        e = env_for("L")
+        del e["PDMUX_PREEMPT_PB"]
+        with self.assertRaises(ValueError):                    # ITER_SYNC without PB / GATE
+            pp.PreemptConfig.from_env(e)
+
+    def test_verify_mode_catches_wrong_boot(self):
+        d = Path(tempfile.mkdtemp())
+        cfg = pp.PreemptConfig.from_env(env_for("C3"))
+        ev = d / "e.jsonl"
+        ev.write_text(json.dumps({"ev": "boot", "config": json.loads(json.dumps(cfg.echo()))}) + "\n")
+        self.assertTrue(S.verify_mode("C3", ev)["ok"])
+        for wrong in ("C4", "C1", "R", "M1"):
+            self.assertFalse(S.verify_mode(wrong, ev)["ok"], wrong)
+        ev.write_text("")
+        self.assertFalse(S.verify_mode("C3", ev)["ok"])        # no boot event
+        ev.write_text((json.dumps({"ev": "boot", "config": json.loads(json.dumps(cfg.echo()))}) + "\n") * 2)
+        self.assertFalse(S.verify_mode("C3", ev)["ok"])        # two boot events
+
+    def test_argv_mixed_only_in_m1_decode_log_only_closed(self):
+        p = S.make_plan()
+        for b in p["boots"]:
+            a = p["server_argv"][b["id"]]
+            self.assertEqual("--enable-mixed-chunk" in a, b["kind"] == "M1", b["id"])
+            self.assertEqual("--decode-log-interval" in a, b["kind"] in ("C1", "C2", "C3", "C4"), b["id"])
+            self.assertIn("--disable-overlap-schedule", a)
+            self.assertNotIn("--disable-cuda-graph", a)                            # operating point: decode cuda graph ON
+            self.assertNotIn("--enable-piecewise-cuda-graph", a)
+
+    def test_placeholders_listed(self):
+        pr = S.seal_problems()
+        self.assertTrue(any("CONFIG_SHA256" in x for x in pr))
+        self.assertTrue(any("WINDOW_HASH[31]" in x for x in pr))
+        self.assertTrue(any("J-3" in x for x in pr))
+
+    def test_time_estimate_in_the_prereg_ballpark(self):
+        t = S.estimate_minutes(S.make_plan())
+        self.assertTrue(250 < t["total_with_setup"] < 450, t)
+
+
+@unittest.skipUnless(HAVE_TRACE, "staged Mooncake trace not found (PDMUX_CG_TEST_TRACE)")
+class TestWindows(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = V.PT.spread(V.PT.load_trace(TRACE))
+        cls.stats = V.PT.trace_stats(cls.rows)
+
+    def test_seed_convention_reproduces_registered_hashes(self):
+        """sv_spec registers k = 8 / 24 as trace seeds 108 / 124 (= 100 + k, the simulator's window seeds); cg_spec.window(k) must give those registered hashes."""
+        for k in (8, 24):
+            w = S.window(self.rows, self.stats, k)
+            self.assertEqual(w["trace_hash"], V.WINDOW_HASH[k], k)
+            self.assertEqual(len(w["requests"]), V.WINDOW_N[k])
+        self.assertEqual(S.window_seed(31), 131)
+
+    def test_odd_windows_deterministic_distinct_and_fit(self):
+        hs = {}
+        for k in S.R_WINDOWS:
+            w1, w2 = S.window(self.rows, self.stats, k), S.window(self.rows, self.stats, k)
+            self.assertEqual(w1["trace_hash"], w2["trace_hash"])
+            self.assertGreater(len(w1["requests"]), 100)
+            hs[k] = w1["trace_hash"]
+        self.assertEqual(len(set(hs.values())), 14)
+
+    def test_preflight_prints_registry(self):
+        pf = R.preflight(TRACE)
+        self.assertEqual(pf["problems"], [])                  # placeholders are not problems (they are listed): no registered value to contradict
+        self.assertEqual(len(pf["windows"]), 14)
+        self.assertIn("WINDOW_HASH", R.registry_lines(pf))
+        with mock.patch.dict(S.WINDOW_HASH, {31: "0" * 64}):
+            self.assertTrue(R.preflight(TRACE)["problems"])    # a wrong registered hash IS a problem
+        pf2 = R.preflight(TRACE)
+        self.assertTrue(pf2["placeholders"])
+
+
+# ------------------------------------------------------------------------------------------------------------------------ fake server
+class FakeEngine:
+    """Loopback fake of the SGLang endpoints the runner uses.  tok_s = delay per streamed token."""
+
+    def __init__(self, tok_s=0.0004):
+        self.tok_s, self.lock = tok_s, threading.Lock()
+        self.active, self.abort_gen, self.log_path, self.events_path, self.env, self.argv = 0, 0, None, None, {}, []
+        self.iter, self.boot_written, self.cfg, self.proc = 0, False, None, None
+        self.requests, self.kill_on = [], None
+        eng = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _json(self):
+                n = int(self.headers.get("Content-Length", 0))
+                return json.loads(self.rfile.read(n) or b"{}")
+
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"sglang:num_running_reqs 0\nsglang:scrape_ok 1\n")
+
+            def do_POST(self):
+                body = self._json()
+                if self.path == "/flush_cache":
+                    st = 200 if eng.active == 0 else 400
+                    self.send_response(st)
+                    self.end_headers()
+                    self.wfile.write(b"ok")
+                elif self.path == "/abort_request":
+                    eng.abort_gen += 1
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b"ok")
+                elif self.path == "/generate":
+                    eng.generate(self, body)
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+
+        class Srv(socketserver.ThreadingMixIn, http.server.HTTPServer):
+            daemon_threads = True
+            request_queue_size = 256
+        self.httpd = Srv(("127.0.0.1", 0), H)
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+    # -- what the real scheduler would write
+    def append_log(self, text):
+        with open(self.log_path, "a") as fh:
+            fh.write(text)
+
+    def event(self, rec):
+        if self.events_path:
+            with open(self.events_path, "a") as fh:
+                fh.write(json.dumps(rec) + "\n")
+
+    def generate(self, h, body):
+        ids, sp, rid = body["input_ids"], body["sampling_params"], body.get("rid", "")
+        n_out = int(sp["max_new_tokens"])
+        if self.kill_on and self.kill_on in rid and self.proc is not None:
+            self.proc.kill()
+            h.send_response(500)
+            h.end_headers()
+            return
+        with self.lock:
+            self.active += 1
+            gen0 = self.abort_gen
+            self.iter += 1
+            it = self.iter
+            self.requests.append({"rid": rid, "n": len(ids), "out": n_out, "logprob": bool(body.get("return_logprob"))})
+            if self.cfg is not None:
+                if not self.boot_written:
+                    self.event({"ev": "boot", "t": 1.0, "wall": time.time(), "iter": it, "mode": self.cfg.mode, "c": {}, "config": json.loads(json.dumps(self.cfg.echo()))})
+                    self.boot_written = True
+                if self.cfg.iter_sync:
+                    self.event({"ev": "iter_sync", "t": float(it), "iter": it, "mode": self.cfg.mode, "t_sync": float(it), "forward_ct": it, "n_running": self.active - 1, "n_waiting": 0})
+                    self.event({"ev": "iter_comp", "t": float(it), "iter": it, "mode": self.cfg.mode, "forward_ct": it, "comp": [[rid, len(ids), 0]], "n_running": self.active - 1,
+                                "mixed_chunk": "--enable-mixed-chunk" in self.argv})
+            self.append_log(f"[{time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime())}.{int(time.time() * 1000) % 1000:03d}] Prefill batch [{it}], #new-seq: 1, #new-token: {min(len(ids), 8192)}, #running-req: {self.active - 1}, \n")
+        h.send_response(200)
+        h.send_header("Content-Type", "text/event-stream")
+        h.end_headers()
+        seed = sum(ids[:16]) % 1000
+        try:
+            out_ids, lps = [], []
+            for i in range(1, n_out + 1):
+                if self.abort_gen != gen0:
+                    fin = {"type": "abort"}
+                    chunk = {"text": "", "output_ids": out_ids, "meta_info": {"completion_tokens": i - 1, "prompt_tokens": len(ids), "finish_reason": fin}}
+                    h.wfile.write(b"data: " + json.dumps(chunk).encode() + b"\n\n")
+                    break
+                tid = (seed * 31 + i * 7919) % 100000
+                out_ids.append(tid)
+                lps.append([-0.01 * (i % 7 + 1), tid, None])
+                time.sleep(self.tok_s)
+                fin = {"type": "length"} if i == n_out else None
+                mi = {"completion_tokens": i, "prompt_tokens": len(ids), "finish_reason": fin, "cached_tokens": 0}
+                if body.get("return_logprob"):
+                    mi["output_token_logprobs"] = list(lps)
+                chunk = {"text": "", "output_ids": out_ids, "meta_info": mi}
+                h.wfile.write(b"data: " + json.dumps(chunk).encode() + b"\n\n")
+                h.wfile.flush()
+            h.wfile.write(b"data: [DONE]\n\n")
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            with self.lock:
+                self.active -= 1
+
+
+class FakeProc:
+    def __init__(self, engine, log_path, env, argv):
+        self.name, self.log_path, self._alive = "server", Path(log_path), True
+        self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        args = " ".join(a for a in argv if a.startswith("--"))
+        mixed = "True" if "--enable-mixed-chunk" in argv else "False"
+        self.log_path.write_text("max_total_num_tokens=1702371\ncontext_len=131072\nchunked_prefill_size=8192\nmax_prefill_tokens=16384\npage_size=1\nCapture cuda graph end. Time elapsed: 5 s\n"
+                                 f"server_args=ServerArgs(disable_overlap_schedule=True, disable_radix_cache=False, enable_mixed_chunk={mixed})\n" + PFR.S.READY_MARK + "\n")
+        engine.log_path, engine.events_path, engine.env, engine.argv = str(self.log_path), env.get("PDMUX_PREEMPT_LOG"), env, argv
+        engine.cfg = pp.PreemptConfig.from_env(env)            # the REAL engine config parser: an env the engine rejects raises here
+        engine.boot_written, engine.proc = False, self
+        if engine.events_path:
+            Path(engine.events_path).unlink(missing_ok=True)
+
+    def alive(self):
+        return self._alive
+
+    def returncode(self):
+        return None if self._alive else 1
+
+    def stop(self, *a):
+        self._alive = False
+
+    def kill(self):
+        self._alive = False
+
+    def log_tail(self, n=25):
+        return []
+
+
+class RunnerBase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.engine = FakeEngine()
+        self.addCleanup(self.engine.close)
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.spawned = []                                        # (boot dir name, env, argv)
+        pat = [mock.patch.object(PFR.S, "PORT", self.engine.port), mock.patch.object(S.PS, "PORT", self.engine.port),
+               mock.patch.object(S, "M_DEC_OUT", 600), mock.patch.object(S, "M_READY_TIMEOUT_S", 30.0), mock.patch.object(S, "Q12_REF_REPS", 1),
+               mock.patch.object(S, "CELL_S", 6.0), mock.patch.object(S, "DRAIN_S", 8.0), mock.patch.object(S.PS, "CELL_S", 6.0), mock.patch.object(S.PS, "DRAIN_S", 8.0),
+               mock.patch.object(PFR, "smi_snapshot", lambda ctx: {"rows": ["fake"]}), mock.patch.object(XR, "wait_ready", lambda ctx, ss, timeout=0: ""),
+               mock.patch.object(R.SVR, "dmesg_xids", lambda ctx: {"rc": 1, "xid": []})]
+        for p in pat:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def make_ctx(self):
+        def spawn(name, argv, env, log_path, stamp_path):
+            self.spawned.append((Path(log_path).parent.name, env, argv))
+            return FakeProc(self.engine, log_path, env, argv)
+
+        def run_cmd(argv, timeout=60, env=None):
+            return 0, "/opt/pdmux/sglang_engine_dev/python/sglang/__init__.py"
+        ctx = R.make_ctx("py", str(self.tmp / "cache"), base_env={"HF_TOKEN": "secret", "PDMUX_X": "1", "PATH": "/bin", "VESSL_FOO": "x"}, spawn=spawn, run_cmd=run_cmd,
+                         sleep=lambda s: time.sleep(min(s, 0.01)))
+        ctx.events_dir = str(self.tmp / "events")
+        ctx.client.host = "127.0.0.1"
+        return ctx
+
+    def mini_plan(self, with_windows=False):
+        groups = S.m1_groups(nr_list=(0, 2), ctx_list=(64,), c_list=(8, 16), per_c=3, seed=5)
+        lspec = S.l_trials(lens=(1000, 2000), per_len=2)
+        return S.make_plan(m_groups=groups, r_windows=(31,) if with_windows else (), ab_windows=(31,) if with_windows else (), l_spec=lspec)
+
+    def state(self):
+        return {"rows": [], "stats": {}, "stores": {}}
+
+
+class TestRunnerFlow(RunnerBase):
+    def run_job(self, boots, plan=None, out=None, state=None, **kw):
+        out = out or (self.tmp / "raw")
+        ctx = self.make_ctx()
+        rc = R.run_job(ctx, out, "trace-not-needed", boots=set(boots) if boots else None, plan=plan or self.mini_plan(), state=state or self.state(), **kw)
+        return rc, out
+
+    def test_closed_and_m_and_l_cells_layout_and_content(self):
+        rc, out = self.run_job({"C1", "C2", "M1", "M0", "L"})
+        done = json.loads((out / "RUN_DONE.json").read_text())
+        self.assertEqual(rc, R.EXIT_OK, json.dumps(done)[:1500])
+        self.assertEqual(done["status"], "DONE")
+        for r in done["boots"]:
+            self.assertEqual(r["status"], "OK", r)
+            self.assertTrue(r["mode_ok"])
+            bd = out / "boots" / f"{r['id']}.r1"
+            for f in ("server.log", "preempt_events.jsonl", "boot.json", "mode_check.json", "clk_snapshots.json", "result.json", R.BOOT_SUMS):
+                self.assertTrue((bd / f).exists(), (r["id"], f))
+            self.assertEqual(R.verify_sums(bd, R.BOOT_SUMS), [])
+        # every cell: DONE + verified sums
+        for p in sorted((out / "cells").glob("*/*")):
+            self.assertTrue((p / "DONE").exists(), p)
+            self.assertEqual(R.verify_sums(p, R.CELL_SUMS), [], p)
+            self.assertFalse((p / "FAILED").exists())
+        # closed cells: C1 = c1a, c1b, c1c; C2 = c2a; logprob requests keep ids + logprobs
+        self.assertEqual(sorted(x.name for x in (out / "cells" / "C1").iterdir()), ["c1a", "c1b", "c1c"])
+        self.assertEqual(sorted(x.name for x in (out / "cells" / "C2").iterdir()), ["c2a"])
+        recs = self.read_recs(out / "cells" / "C1" / "c1a")
+        lp = [r for r in recs if r["name"] == "L"]
+        self.assertEqual(len(lp), S.C1A_REF_REPS + S.C1A_TEST_TRIES)
+        for r in lp:
+            self.assertEqual(len(r["out_ids"]), S.L_OUT)
+            self.assertEqual(len(r["lp"]), S.L_OUT)
+        s1 = [r for r in recs if r["name"] == "S1"]
+        self.assertEqual(len(s1), S.C1A_TEST_TRIES)
+        self.assertTrue(all("out_ids" not in r for r in s1))
+        self.assertTrue(all(r["slo"] is not None for r in s1))
+        trials = json.loads((out / "cells" / "C1" / "c1a" / "trials.json").read_text())
+        self.assertEqual(len(trials), S.C1A_REF_REPS * 2 + S.C1A_TEST_TRIES)
+        self.assertEqual(len(self.read_recs(out / "cells" / "C1" / "c1b")), 3 * S.K1_REPS)
+        c1c = self.read_recs(out / "cells" / "C1" / "c1c")
+        self.assertEqual(len(c1c), S.FLOOD_REPS * (S.FLOOD_DEC_N + S.FLOOD_N))
+        dec = [r for r in c1c if r["kind"] == "decoder"]
+        for r in dec:                                            # per-chunk client receive times + cumulative token counts, decoders included
+            ns = [c[1] for c in r["chunks_ms"]]
+            self.assertEqual(ns[-1] if ns else 0, r["n_tokens"])
+            self.assertEqual(ns, sorted(ns))                                          # cumulative count never decreases (an aborted decoder's last chunk repeats the count)
+            if r["finish"] == "length":
+                self.assertEqual(ns, list(range(1, r["n_tokens"] + 1)))               # one chunk per token
+            self.assertEqual(sorted(c[0] for c in r["chunks_ms"]), [c[0] for c in r["chunks_ms"]])
+        # C boots: no ITER_SYNC records; C1 has cost block in the echo (mode_check)
+        for bid in ("C1", "C2"):
+            evs = self.read_events(out / "boots" / f"{bid}.r1" / "preempt_events.jsonl")
+            self.assertEqual({e["ev"] for e in evs}, {"boot"})
+        # M1: groups (nr 0 and nr 2), probes in the registered order, one round at least, mixed realized flag in the events
+        m1 = json.loads((out / "boots" / "M1.r1" / "boot.json").read_text())
+        self.assertIn("--enable-mixed-chunk", m1["argv"])
+        self.assertEqual(sorted(x.name for x in (out / "cells" / "M1").iterdir()), sorted([g["id"] for g in self.mini_plan()["boots"][4]["cells"]]))
+        for g in self.mini_plan()["boots"][4]["cells"]:
+            if g["type"] != "m_group":
+                continue
+            cell = json.loads((out / "cells" / "M1" / g["id"] / "cell.json").read_text())
+            recs = self.read_recs(out / "cells" / "M1" / g["id"])
+            probes = sorted((r for r in recs if r["kind"] == "probe"), key=lambda r: r["meta"]["seq"])
+            self.assertEqual(cell["status"], "OK", cell["extra"])
+            self.assertEqual([r["meta"]["c"] for r in probes], g["probes"])                  # the registered shuffled order, each once
+            self.assertTrue(all(r["n_tokens"] == 1 and r["max_new"] == 1 for r in probes))
+            self.assertFalse(any(self.engine_logprob(r) for r in probes))
+            self.assertEqual(cell["extra"]["probes_sent"], len(g["probes"]))
+            if g["nr"]:
+                self.assertEqual(len([r for r in recs if r["kind"] == "decoder"]), g["nr"] * len(cell["extra"]["rounds"]))
+        evs = self.read_events(out / "boots" / "M1.r1" / "preempt_events.jsonl")
+        self.assertIn("iter_sync", {e["ev"] for e in evs})
+        self.assertTrue(any(e.get("mixed_chunk") for e in evs if e["ev"] == "iter_comp"))
+        # Q12 scene in M1 and M0 on the SAME prompts; REF_solo 46 prompts x reps with ids
+        q1 = self.read_recs(out / "cells" / "M1" / "q12")
+        q0 = self.read_recs(out / "cells" / "M0" / "q12")
+        self.assertEqual(len(q1), 46)
+        self.assertEqual(len(q0), 46)
+        self.assertEqual(sorted(r["tag"] for r in q1), sorted(r["tag"] for r in q0))
+        self.assertTrue(all(r["out_ids"] and len(r["out_ids"]) == r["n_tokens"] for r in q1 + q0))
+        ref = self.read_recs(out / "cells" / "M0" / "ref_solo")
+        self.assertEqual(len(ref), 46 * S.Q12_REF_REPS)
+        # M0 has no mixed flag; its events have iter_comp with mixed_chunk False
+        m0 = json.loads((out / "boots" / "M0.r1" / "boot.json").read_text())
+        self.assertNotIn("--enable-mixed-chunk", m0["argv"])
+        evs0 = self.read_events(out / "boots" / "M0.r1" / "preempt_events.jsonl")
+        self.assertFalse(any(e.get("mixed_chunk") for e in evs0 if e["ev"] == "iter_comp"))
+        # L: 4 trials, one at a time, unique prompts
+        lrecs = self.read_recs(out / "cells" / "L" / "L_all")
+        self.assertEqual(len(lrecs), 4)
+        self.assertEqual(len({r["tag"] for r in lrecs}), 4)
+        # env scrubbing and engine env per boot
+        for name, env, argv in self.spawned:
+            self.assertNotIn("HF_TOKEN", env)
+            self.assertNotIn("PDMUX_X", env)
+            self.assertNotIn("VESSL_FOO", env)
+            self.assertEqual({k for k in env if k.startswith("PDMUX_")}, {k for k in env if k.startswith("PDMUX_PREEMPT_")})
+            self.assertEqual(env["PDMUX_PREEMPT_CONFIG"], str(S.CONFIG_JSON))
+        # DONE records the byte-range hashes, and they verify against the boot files
+        for p in sorted((out / "cells").glob("*/*")):
+            meta = json.loads((p / "cell.json").read_text())
+            bd = out / meta["boot_dir"]
+            a, b = meta["server_log_bytes"]
+            self.assertEqual(R.range_sha(bd / "server.log", a, b), meta["server_log_range_sha256"])
+            a, b = meta["events_bytes"]
+            self.assertEqual(R.range_sha(bd / "preempt_events.jsonl", a, b), meta["events_range_sha256"])
+            self.assertEqual(json.loads((p / "DONE").read_text())["events_range_sha256"], meta["events_range_sha256"])
+
+    def engine_logprob(self, rec):
+        return rec.get("lp") is not None
+
+    def read_recs(self, cdir):
+        with gzip.open(cdir / "requests.jsonl.gz", "rt") as fh:
+            return [json.loads(ln) for ln in fh if ln.strip()]
+
+    def read_events(self, p):
+        return [json.loads(ln) for ln in p.read_text().splitlines() if ln.strip()]
+
+    @unittest.skipUnless(HAVE_TRACE, "staged Mooncake trace not found")
+    def test_window_cells_r_and_ab(self):
+        rows = V.PT.spread(V.PT.load_trace(TRACE))
+        st = {"rows": rows, "stats": V.PT.trace_stats(rows), "stores": {}}
+        rc, out = self.run_job({"R_w31", "ABOFF_w31"}, plan=self.mini_plan(with_windows=True), state=st)
+        done = json.loads((out / "RUN_DONE.json").read_text())
+        self.assertEqual(rc, R.EXIT_OK, json.dumps(done)[:1500])
+        on = json.loads((out / "cells" / "R_w31" / "w31" / "cell.json").read_text())
+        off = json.loads((out / "cells" / "ABOFF_w31" / "w31" / "cell.json").read_text())
+        self.assertEqual(on["extra"]["trace_hash"], off["extra"]["trace_hash"])             # same window, same hash
+        self.assertEqual((on["extra"]["sync"], off["extra"]["sync"]), ("on", "off"))
+        self.assertGreater(on["n_requests"], 0)
+        self.assertEqual(on["n_requests"], on["extra"]["n_requests"])
+        self.assertIn("t_load_start_wall", on["extra"])
+        self.assertEqual(on["extra"]["t_load_end_wall"] - on["extra"]["t_load_start_wall"], S.CELL_S)
+        ev_on = self.read_events(out / "boots" / "R_w31.r1" / "preempt_events.jsonl")
+        ev_off = self.read_events(out / "boots" / "ABOFF_w31.r1" / "preempt_events.jsonl")
+        self.assertIn("iter_sync", {e["ev"] for e in ev_on})
+        self.assertIn("iter_comp", {e["ev"] for e in ev_on})
+        self.assertEqual({e["ev"] for e in ev_off}, {"boot"})
+        envs = {n: e for n, e, a in self.spawned}
+        self.assertEqual(envs["R_w31.r1"]["PDMUX_PREEMPT_ITER_SYNC"], "1")
+        self.assertEqual(envs["ABOFF_w31.r1"]["PDMUX_PREEMPT_ITER_SYNC"], "0")
+        recs = self.read_recs(out / "cells" / "R_w31" / "w31")
+        for r in recs:
+            if r["n_tokens"]:
+                self.assertEqual(len(r["chunks_ms"]), r["n_tokens"])
+
+    def test_wrong_registered_window_hash_stops_the_cell_not_the_server(self):
+        if not HAVE_TRACE:
+            self.skipTest("trace")
+        rows = V.PT.spread(V.PT.load_trace(TRACE))
+        st = {"rows": rows, "stats": V.PT.trace_stats(rows), "stores": {}}
+        plan = self.mini_plan(with_windows=True)
+        for b in plan["boots"]:
+            for c in b["cells"]:
+                if c["type"] == "window":
+                    c["expect_hash"] = "0" * 64
+        rc, out = self.run_job({"R_w31"}, plan=plan, state=st)
+        self.assertNotEqual(rc, R.EXIT_OK)
+        self.assertTrue((out / "cells" / "R_w31" / "w31" / "FAILED").exists())
+        self.assertFalse((out / "cells" / "R_w31" / "w31" / "DONE").exists())
+
+    def test_mode_mismatch_runs_no_cell(self):
+        plan = self.mini_plan()
+        for b in plan["boots"]:
+            if b["id"] == "C4":                                   # claims PB+GATE but the env says COST_LOG: the server's own echo shows a cost block the kind does not expect
+                b["env"] = dict(S.BOOT_ENV["C3"])
+        rc, out = self.run_job({"C4"}, plan=plan)
+        done = json.loads((out / "RUN_DONE.json").read_text())
+        self.assertEqual(done["boots"][0]["status"], "MODE_MISMATCH")
+        self.assertEqual(rc, R.EXIT_BOOT)
+        self.assertFalse((out / "cells" / "C4").exists())
+
+    def test_rounds_when_decoders_end_early(self):
+        """Decoders (max_new 40) finish while 6 probes of the nr = 2 group are still to be sent -> a new round re-starts the decoders (no flush); probes are never replaced silently."""
+        groups = S.m1_groups(nr_list=(2,), ctx_list=(64,), c_list=(8,), per_c=30, seed=1)
+        with mock.patch.object(S, "M_DEC_OUT", 12), mock.patch.object(S, "M_MAX_ROUNDS", 2):
+            plan = S.make_plan(m_groups=groups, r_windows=(), ab_windows=())
+            rc, out = self.run_job({"M1"}, plan=plan)
+        cell = json.loads((out / "cells" / "M1" / groups[0]["gid"] / "cell.json").read_text())
+        rounds = cell["extra"]["rounds"]
+        self.assertGreaterEqual(len(rounds), 2)
+        self.assertEqual(rounds[0]["ended_by"], "DECODERS_NEAR_END")
+        self.assertEqual(cell["extra"]["probes_sent"] + (30 - cell["extra"]["probes_sent"]), 30)
+        self.assertIn(cell["status"], ("OK", "PROBES_SHORT"))
+        recs = self.read_recs(out / "cells" / "M1" / groups[0]["gid"])
+        self.assertEqual(len([r for r in recs if r["kind"] == "probe"]), cell["extra"]["probes_sent"])
+
+    def test_resume_skips_done_and_redoes_only_a_tampered_cell(self):
+        rc, out = self.run_job({"C2", "L"})
+        self.assertEqual(rc, R.EXIT_OK)
+        n0 = len(self.spawned)
+        rc2, out = self.run_job({"C2", "L"}, out=out)
+        self.assertEqual(rc2, R.EXIT_OK)
+        self.assertEqual(len(self.spawned), n0)                                     # nothing started: every cell has a verified DONE
+        done = json.loads((out / "RUN_DONE.json").read_text())
+        self.assertEqual({r["status"] for r in done["boots"]}, {"SKIPPED_DONE"})
+        # tamper with one cell file: the sums no longer verify -> that cell alone is redone on a new boot run
+        cdir = out / "cells" / "L" / "L_all"
+        with gzip.open(cdir / "requests.jsonl.gz", "wt") as fh:
+            fh.write("{}\n")
+        self.assertFalse(R.cell_is_done(out, "L", "L_all"))
+        rc3, out = self.run_job({"C2", "L"}, out=out)
+        self.assertEqual(rc3, R.EXIT_OK)
+        self.assertEqual(len(self.spawned), n0 + 1)
+        self.assertEqual(self.spawned[-1][0], "L.r2")
+        self.assertTrue(list((out / "cells" / "L").glob("L_all.unverified1")))
+        self.assertTrue(R.cell_is_done(out, "L", "L_all"))
+        self.assertTrue((out / "boots" / "L.r1").exists())                          # first run's boot directory kept
+
+    def test_dead_server_leaves_failed_no_done_and_rerun_redoes_only_it(self):
+        self.engine.kill_on = "L1000"
+        rc, out = self.run_job({"C2", "L"})
+        self.assertNotEqual(rc, R.EXIT_OK)
+        self.assertTrue((out / "cells" / "L" / "L_all" / "FAILED").exists())
+        self.assertFalse((out / "cells" / "L" / "L_all" / "DONE").exists())
+        self.assertTrue((out / "cells" / "C2" / "c2a" / "DONE").exists())
+        self.engine.kill_on = None
+        n0 = len(self.spawned)
+        rc2, out = self.run_job({"C2", "L"}, out=out)
+        self.assertEqual(rc2, R.EXIT_OK)
+        self.assertEqual(len(self.spawned) - n0, 1)                                 # only the L boot is started again
+        self.assertTrue((out / "cells" / "L" / "L_all" / "DONE").exists())
+        self.assertTrue(list((out / "cells" / "L").glob("L_all.failed1")))
+
+    def test_resume_from_carries_verified_cells_into_a_new_dir(self):
+        rc, out1 = self.run_job({"C2", "L"})
+        self.assertEqual(rc, R.EXIT_OK)
+        shutil.rmtree(out1 / "cells" / "L")                                         # pretend the L cell was lost
+        n0 = len(self.spawned)
+        rc2, out2 = self.run_job({"C2", "L"}, out=self.tmp / "raw2", resume_from=out1)
+        self.assertEqual(rc2, R.EXIT_OK)
+        self.assertEqual(len(self.spawned) - n0, 1)                                 # only L runs
+        done = json.loads((out2 / "RUN_DONE.json").read_text())
+        self.assertEqual([c["cell"] for c in done["carried"]], ["c2a"])
+        self.assertTrue(R.cell_is_done(out2, "C2", "c2a"))
+        self.assertTrue((out2 / "boots" / "C2.r1" / "server.log").exists())          # the carried cell's boot directory came along
+        self.assertTrue(R.cell_is_done(out2, "L", "L_all"))
+
+    def test_plan_change_refused_on_resume(self):
+        rc, out = self.run_job({"C2"})
+        self.assertEqual(rc, R.EXIT_OK)
+        p2 = self.mini_plan()
+        p2["rate"] = 0.5
+        rc2, _ = self.run_job({"C2"}, plan=p2, out=out)
+        self.assertEqual(rc2, R.EXIT_PREFLIGHT)
+
+    def test_boot_fail_continues_with_the_next_boot_no_retry(self):
+        orig = XR.wait_ready
+        calls = []
+
+        def wr(ctx, ss, timeout=0):
+            calls.append(1)
+            return "TIMEOUT" if len(calls) == 1 else ""
+        with mock.patch.object(XR, "wait_ready", wr):
+            rc, out = self.run_job({"C2", "L"})
+        done = json.loads((out / "RUN_DONE.json").read_text())
+        self.assertEqual([r["status"] for r in done["boots"]], ["BOOT_FAIL", "OK"])
+        self.assertEqual(rc, R.EXIT_BOOT)
+        self.assertEqual(len(self.spawned), 2)                                      # no automatic retry of the failed boot
+
+
+class TestFileRanges(unittest.TestCase):
+    def test_complete_size_and_range_sha(self):
+        d = Path(tempfile.mkdtemp())
+        p = d / "e.jsonl"
+        self.assertEqual(R.complete_size(p), 0)
+        p.write_text('{"a":1}\n{"b":2}\n{"c"')                  # last line still being written
+        self.assertEqual(R.complete_size(p), len('{"a":1}\n{"b":2}\n'))
+        self.assertEqual(R.range_sha(p, 0, 3), __import__("hashlib").sha256(b'{"a').hexdigest())
+        shutil.rmtree(d)
+
+
+# ------------------------------------------------------------------------------------------------------------------------ job script
+class TestJobScript(unittest.TestCase):
+    base = {"PATH": os.environ.get("PATH", ""), "PDMUX_JOB_NAME": "t"}
+
+    def run_sh(self, script, extra, d):
+        env = dict(self.base, PDMUX_CG_SUMMARY=d + "/s", PDMUX_DATA=d + "/d", **extra)
+        return subprocess.run(["bash", str(script)], env=env, capture_output=True, text=True, timeout=120)
+
+    def test_gating(self):
+        d = tempfile.mkdtemp()
+        r = self.run_sh(PE / "cg_job.sh", {}, d)
+        self.assertEqual(r.returncode, 16)
+        self.assertIn("ABORT_UNSEALED", r.stderr)
+        r = self.run_sh(PE / "cg_job.sh", {"PDMUX_CG_SEALED": "1", "PDMUX_CG_TEST_MODE": "1"}, d)
+        self.assertEqual(r.returncode, 16)
+        self.assertIn("exclusive", r.stderr)
+        r = self.run_sh(PE / "cg_job.sh", {"PDMUX_CG_TEST_MODE": "1", "PDMUX_CG_TEST_SKIP_RUN": "1"}, d)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((Path(d) / "s" / "raw" / "SHA256SUMS").exists())
+        shutil.rmtree(d)
+
+    def test_sealed_refuses_without_harness_digest_file(self):
+        d = tempfile.mkdtemp()
+        self.assertFalse((PE / "CG_HARNESS_SHA256").exists())                  # not created by this task
+        r = self.run_sh(PE / "cg_job.sh", {"PDMUX_CG_SEALED": "1"}, d)
+        self.assertEqual(r.returncode, 13, r.stderr)
+        self.assertIn("ABORT_HARNESS_DIGEST", r.stderr)
+        shutil.rmtree(d)
+
+    def test_sealed_refuses_open_placeholders(self):
+        """A copy of the harness tree with a (self-consistent) CG_HARNESS_SHA256: the digest passes, `cg_runner.py seal-check` lists the open placeholders -> rc 16."""
+        d = Path(tempfile.mkdtemp())
+        root = d / "workspace" / "engine-port"
+        (root / "results").mkdir(parents=True)
+        (root / "scripts").mkdir()
+        ign = shutil.ignore_patterns("__pycache__", "*_runs", "vessl", "*.html", "*.md", "*.txt", "*.json", "vessl_jobs.tsv")
+        shutil.copytree(PE, root / "results" / "preempt_engine", ignore=ign)
+        for sib in ("preempt", "xfer_time"):
+            shutil.copytree(ENG / "results" / sib, root / "results" / sib, ignore=shutil.ignore_patterns("__pycache__", "*.html", "*.md", "*.txt", "*.json", "figures", "probe_*", "engine_fix*", "*.tsv"))
+        shutil.copytree(ENG / "scripts" / "costmodel", root / "scripts" / "costmodel", ignore=shutil.ignore_patterns("__pycache__"))
+        cp = root / "results" / "preempt_engine"
+        shutil.copy(PE / "preempt_config_nano_costgate_2026-12-18.json", cp)
+        (cp / "CG_HARNESS_SHA256").write_text(f"{__import__('hashlib').sha256((cp / 'cg_job.sh').read_bytes()).hexdigest()}  results/preempt_engine/cg_job.sh\n")
+        r = subprocess.run(["bash", str(cp / "cg_job.sh")], env=dict(self.base, PDMUX_CG_SEALED="1", PDMUX_CG_SUMMARY=str(d / "s"), PDMUX_DATA=str(d / "d")), capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 16, r.stderr)
+        self.assertIn("ABORT_PLACEHOLDERS", r.stderr)
+        self.assertIn("CONFIG_SHA256", (d / "s" / "seal_check.json").read_text())
+        shutil.rmtree(d)
+
+    def test_test_mode_return_code_handling(self):
+        d = Path(tempfile.mkdtemp())
+        cp = d / "workspace" / "engine-port" / "results" / "preempt_engine"
+        cp.mkdir(parents=True)
+        shutil.copy(PE / "cg_job.sh", cp)
+        for rc in (0, 19, 17):
+            (cp / "cg_runner.py").write_text(f"import sys, pathlib\nprint('stub runner', sys.argv[1:])\npathlib.Path(sys.argv[sys.argv.index('--out') + 1], 'f with space.txt').write_text('x')\nsys.exit({rc})\n")
+            r = subprocess.run(["bash", str(cp / "cg_job.sh")], env=dict(self.base, PDMUX_CG_TEST_MODE="1", PDMUX_CG_TEST_RUN="1", PDMUX_CG_SUMMARY=str(d / f"s{rc}"), PDMUX_DATA=str(d / "d"),
+                                                                        PDMUX_CG_BOOTS="C2", PDMUX_CG_RESUME_FROM="/x/y"), capture_output=True, text=True, timeout=120)
+            self.assertEqual(r.returncode, rc, r.stderr)
+            self.assertTrue((d / f"s{rc}" / "raw" / "SHA256SUMS").exists())
+            self.assertIn(f"rc={rc}", r.stdout)
+            self.assertIn("'--resume-from', '/x/y'", r.stdout)
+            self.assertIn("'--boots', 'C2'", r.stdout)
+        shutil.rmtree(d)
+
+
+if __name__ == "__main__":
+    unittest.main()
