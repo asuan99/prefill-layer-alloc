@@ -188,6 +188,7 @@ CG_SEAL_FILES = (
     "results/preempt_sim/cg_q10_replay.py", "results/preempt_sim/kpark_sim.py", "results/preempt_sim/cost_rule_sim.py", "results/preempt_sim/posthoc_engine_retune.py",
     "results/preempt_sim/ps_engine.py", "results/preempt_sim/ps_run.py", "results/preempt_sim/ps_gate.py", "results/preempt_sim/ps_load.py", "results/preempt_sim/ps_metrics.py",
     "results/preempt_sim/ps_policy.py", "results/preempt_sim/ps_views.py",
+    "results/preempt_sim/ps_windows.py",   # analyzer audit r2 N-1: ps_run.window() imports it inside the function (late); the seal test collects sys.modules AFTER one run_arm / one analyze
     "results/preempt_sim/ps_config.json", "results/preempt_sim/out_2026-12-14/coeffs_job2.json", "results/preempt_sim/out_2026-12-17/coeffs_job3_policy.json",
 )
 CG_SEAL_PREREG_GLOB = "results/preempt_engine/PREREG_COSTGATE_GATE_rev1_*.html"   # the sealed rules: exactly one file must match at the seal

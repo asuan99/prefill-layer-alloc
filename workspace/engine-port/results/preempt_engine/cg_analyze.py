@@ -40,7 +40,9 @@ Q7 (per cell)  Concurrent parks (U1, replaces the max_parked counter, which the 
                  else a program with 0 signature-equal pairs, or with >= 1 pair whose compared outputs are not all stored ("output not compared", M-4) -> INCONCLUSIVE; else PASS.
                  Compared requests = every non-decoder request of the trial except c1a S1 (the runner does not store its ids: disclosed); decoders end by a timed abort.
                  Signature-mismatched pairs and their park / resume sequence differences are descriptive values (U2).
-               R: a concurrent park (U1) in any R boot -> FAIL; else PASS.
+                 A stored output whose length != the record's n_tokens (ids arrived only in part) is "output not compared" (analyzer audit r2 N-3), never bit-compared.
+               R: a concurrent park (U1) in any R boot -> FAIL; else 0 R boots or 0 parks over the R boots -> INCONCLUSIVE(NOT_REALIZED) (analyzer audit r2 N-4: a PASS
+                 there would be vacuous; the R park count is written); else PASS.
 Q8 (C1a)       REF_solo (L, S2) not bit-equal over its 3 repeats -> INCONCLUSIVE(BASELINE_UNSTABLE) (never FAIL);
                any valid-signature TEST of ANY variant whose L / S2 token ids differ from REF_solo, or valid TESTs of one signature within a variant not bit-equal -> FAIL;
                PASS only on the first variant (registered order) with >= 3 valid TESTs of one signature, which are bit-equal; no such variant -> INCONCLUSIVE(NOT_REALIZED).
@@ -52,16 +54,23 @@ Q9             any boot run of any Job (isolated / failed / re-run included) wit
                  (b) parked_rid != None -> iter_comp(k) non-empty or n_running > 0 (some request progresses).
                  (iter_sync is written at the end of hook 1: chunk_rid / parked_rid / n_running are the state after the hook-1 park / forced resume.)  Boots without iter_sync
                  (C2, C3, C4, AB_OFF) are listed as "not judgeable" -- R14 is not checked there.
+                 Disclosed (analyzer audit r2 N-5): a violation of (a) is also a violation of (b) ((a) has no independent power; the count of iterations meeting the premise of
+                 (a) is written); "progresses" = the rid is in iter_comp(k) (comp membership only), its extend > 0 is not checked.
 Q10 (computed by cg_q10_replay.py from DIR/rs_distribution.json; merged here)  N_R < 100 -> INSUFFICIENT;  lo > 0 -> FP1_ABOVE;  hi < 0 -> FP1_BELOW;  else UNRESOLVED.
                Merged only when input_sha256 = this rs_distribution.json, registered_reps is True, seed 20261218, windows = the 16 TUNE windows, kinds (parked, yield),
-               arms (K1, FN kpark) and script_sha256 = the cg_q10_replay.py next to this analyzer (M-6); otherwise the merge is refused.
+               arms (K1, FN kpark) and script_sha256 = the cg_q10_replay.py next to this analyzer (M-6), and raw_inputs_sha256 = the registered Job 3 idle.json sha256 pair
+               (Q10_RAW_INPUTS_SHA256 = results/preempt_sim/HARNESS_DIGEST_PREEMPT_SIM.txt "raw"; None refused; analyzer audit r2 N-2); otherwise the merge is refused.
 Q11 (f_i over valid probes c <= 1024, nr >= 1, realized groups; stratified (group x c) bootstrap 10,000; [Lu, Uu] = union of pooled-median, pooled-mean and the 5 nr-layer median
      intervals (seeds 20261219 and 20261219 + nr))   valid probes < 100 -> INSUFFICIENT;  (Uu - Lu) / 2 <= 0.1 -> F_PRECISE;  else F_IMPRECISE.
 Q12            server error / exception / boot failure of any M1 boot run -> FAIL;  no realized mixing (J-2) -> INCONCLUSIVE(NOT_REALIZED);  D_M1 = 0 -> PASS;
                else D_M1 - D_M0 paired request bootstrap 10,000, seed 20261220: hi <= 0 -> PASS; lo > 0 -> MIXED_WORSE; otherwise UNRESOLVED.
                NOT_REALIZED = J-2 not realized on the M1 scene, or no M1 group realized by J-2 (registered sentence).  Q12 = PASS / UNRESOLVED -> the result first line carries
                "Q12 = ...: 출력이 같다는 확인이 아니다(46요청, 한 장면)." (PREREG sec 7).  M0 scene request errors are flagged (they raise D_M0; Q9 FAILs on them).
+               A request whose stored output length != its n_tokens in M1, M0 or any REF_solo repeat is "output not compared" (analyzer audit r2 N-3): left out of D_M1 / D_M0
+               and listed (output_not_compared).
 Q5 (descriptive, no label): (a) TTFT ratio on / off; (b) new-request r_c0 by the serve_chunk_time.py rev2 method on BOTH cells (U5); (c) counts.
+Seal self-check (analyzer audit r2, optional item): when results/preempt_engine/CG_HARNESS_SHA256 exists, every listed file is re-hashed (engine-port relative); a mismatch, or the
+  analyzer / Q10 replay not listed, refuses the analysis; no file -> seal_check.status = "UNSEALED" in CG_RESULT.json.
 
 ---- REGISTERED CONVENTIONS USED (PREREG 0-r2 / harness audits) ----------------------------------------------------------------------------------
 Clock (B-2): offset of a boot run = median of (wall - t) over its boot / park / resume / gate events; engine time t -> wall t + offset.  Client perf ns -> wall through the cell's
@@ -121,6 +130,13 @@ Q10_SEED, Q10_ARMS = 20261218, ("K1", "FN kpark")
 Q10_WINDOWS = (1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31)   # posthoc_engine_retune.TUNE (a test checks the equality)
 Q10_LABELS = ("FP1_ABOVE", "FP1_BELOW", "UNRESOLVED", "INSUFFICIENT")
 Q10_SCRIPT = HERE.parent / "preempt_sim" / "cg_q10_replay.py"
+# analyzer audit r2 N-2: the git-ignored Job 3 idle.json files the replay reads, registered in results/preempt_sim/HARNESS_DIGEST_PREEMPT_SIM.txt "raw" (a test checks the equality)
+Q10_RAW_INPUTS_SHA256 = {
+    "pdmux-preempt-e23051b-20261203084911/PF_n_on_b0/idle.json": "16c8797e3d9e4b4de8f0bb5aa2db183152a720b22858d60f1c51bb30cd42d041",
+    "pdmux-preempt-e23051b-20261203084911/PF_n_on_b1/idle.json": "843b25403aa4adefced310c4a47fac7ea7af2f2fe704ca3a54893f3c4f776fd9",
+}
+ENG_ROOT = HERE.parent.parent                       # workspace/engine-port: the working directory of the seal list (CG_HARNESS_SHA256)
+SEAL_FILE = HERE / "CG_HARNESS_SHA256"
 C34_NOT_STORED = {("c1a", "S1")}    # the runner keeps no ids for c1a S1 (harness choice): never an output-compared request, disclosed
 SCT_SEED, SCT_B = 20261217, 2000    # Q5 (b): serve_chunk_time.py rev2 bootstrap over distinct L (2,000 draws, seed 20261217)
 Q4_BINS = (("0-1", 0, 2), ("2-3", 2, 4), ("4-7", 4, 8), ("8+", 8, 10 ** 9))   # offset // 8192 in [lo, hi)
@@ -1006,6 +1022,14 @@ def load_selection(path, sha):
     return json.loads(txt)
 
 
+def complete_ids(rec):
+    """Analyzer audit r2 N-3: the stored output ids of a record only when they are a list of exactly n_tokens ids (ids that arrived in part would compare a prefix); else None."""
+    ids = rec.get("out_ids") if rec is not None else None
+    if not isinstance(ids, list) or rec.get("n_tokens") is None or len(ids) != rec.get("n_tokens"):
+        return None
+    return ids
+
+
 def bit_equal(a, b):
     return a.get("out_ids") is not None and a.get("out_ids") == b.get("out_ids") and a.get("lp") == b.get("lp")
 
@@ -1175,7 +1199,7 @@ def q7_c3c4(raw):
                     not_stored += 1
                     continue
                 x, y = ra.get(name), rb.get(name)
-                if x is None or y is None or x.get("out_ids") is None or y.get("out_ids") is None:
+                if x is None or y is None or complete_ids(x) is None or complete_ids(y) is None:      # N-3: partial ids = not compared
                     missing.append(name)
                     continue
                 if not bit_equal(x, y):
@@ -1193,10 +1217,12 @@ def q7_c3c4(raw):
 
 def q7_r(raw):
     """U1: concurrent parks reconstructed from each R boot's whole event sequence; the engine counter is descriptive only."""
-    viol, worst_counter, mx, unmatched = [], 0, 0, 0
+    viol, worst_counter, mx, unmatched, n_parks, boots = [], 0, 0, 0, 0, []
     for cell in raw.cells_of("window", "R"):
         meta = cell["meta"]
         boot = raw.boot(meta["boot_dir"])
+        boots.append(meta["boot_dir"])
+        n_parks += sum(1 for e in boot.events if e.get("ev") == "park")
         cp = concurrent_parks(boot.events)
         mx = max(mx, cp["max_concurrent"])
         unmatched += cp["unmatched_ends"]
@@ -1204,8 +1230,9 @@ def q7_r(raw):
         for e in boot.events:
             worst_counter = max(worst_counter, (e.get("c") or {}).get("max_parked", 0))
         raw.release(meta["boot_dir"])
-    return {"label": "FAIL" if viol else "PASS", "concurrent_park_violations": viol, "max_concurrent_parked": mx, "unmatched_resume_or_abort": unmatched,
-            "max_parked_counter_descriptive": worst_counter}
+    lab = "FAIL" if viol else ("INCONCLUSIVE(NOT_REALIZED)" if (not boots or n_parks == 0) else "PASS")   # analyzer audit r2 N-4: no R boot / no park -> a PASS would be vacuous
+    return {"label": lab, "concurrent_park_violations": viol, "max_concurrent_parked": mx, "unmatched_resume_or_abort": unmatched,
+            "max_parked_counter_descriptive": worst_counter, "r_boots": len(boots), "r_parks": n_parks}
 
 
 # ---------------------------------------------------------------- Q9 ------------------------------------------------------------------------------
@@ -1243,7 +1270,7 @@ def boot_fail_reasons(raw_dir, row):
 
 def r14_check(bt):
     """M-2: DESIGN_kpark_engine sec R14, the two sentences, on one ITER_SYNC boot run (module docstring Q9).  -> {iterations, parked_iterations, violations_a, violations_b}."""
-    out = {"iterations": 0, "parked_iterations": 0, "undeterminable_no_next_sync": 0, "violations_a": [], "violations_b": []}
+    out = {"iterations": 0, "parked_iterations": 0, "premise_a_iterations": 0, "undeterminable_no_next_sync": 0, "violations_a": [], "violations_b": []}
     for k in sorted(bt.sync):
         if (k + 1) not in bt.sync:
             out["undeterminable_no_next_sync"] += 1
@@ -1257,7 +1284,9 @@ def r14_check(bt):
         comp = (bt.comp.get(k) or {}).get("comp") or []
         rids = {m[0] for m in comp}
         nrun = sy.get("n_running") or 0
-        if nrun == 0 and sy.get("chunk_rid") is None and rids <= {p} and p not in rids:
+        premise_a = nrun == 0 and sy.get("chunk_rid") is None and rids <= {p}
+        out["premise_a_iterations"] += int(premise_a)                     # analyzer audit r2 N-5: how often (a) was put to the test at all
+        if premise_a and p not in rids:
             out["violations_a"].append({"iter": k, "parked_rid": p})
         if not comp and nrun == 0:
             out["violations_b"].append({"iter": k, "parked_rid": p})
@@ -1306,7 +1335,13 @@ def q9(raw):
         if why:
             fails.append({"dir": r["dir"], "id": r.get("id"), "why": why})
     return {"label": "FAIL" if fails else "PASS", "boot_runs": len(runs), "failed": fails, "r14": r14, "r14_not_judgeable": r14_not_judged,
-            "r14_scope": "R14 judged on boots with iter_sync (R, C1, L, M1, M0); C2 / C3 / C4 / AB_OFF have no iteration records -> not judgeable (disclosed)"}
+            "r14_scope": "R14 judged on boots with iter_sync (R, C1, L, M1, M0); C2 / C3 / C4 / AB_OFF have no iteration records -> not judgeable (disclosed)",
+            "r14_premise_a_iterations": sum(v.get("premise_a_iterations", 0) for v in r14.values()),
+            "r14_disclosure": R14_DISCLOSURE}
+
+
+R14_DISCLOSURE = ("analyzer audit r2 N-5: (a) ⊆ (b) — (a) 위반은 언제나 (b) 위반이라 (a)는 독립 힘이 없다(전제 실현 반복 수 = r14_premise_a_iterations). "
+                  "\"1토큰 이상 진행\"은 iter_comp(k) comp 소속만 보며, extend > 0은 검사하지 않는다.")
 
 
 # ---------------------------------------------------------------- M cells: Q11 / Q12 -------------------------------------------------------------------
@@ -1510,22 +1545,35 @@ def q12(raw, B=B_BOOT):
     groups_realized = [c["cell"] for c in raw.cells_of("m_group", "M1") if m_group_probes(raw, c)["realized"]]
     if not realized or not groups_realized:
         return {"label": "INCONCLUSIVE(NOT_REALIZED)", "j2_scene": j2, "realized_groups": groups_realized}
-    refs = {}
+    refs, not_cmp = {}, {"REF_solo": set(), "M1": set(), "M0": set()}     # analyzer audit r2 N-3: ids that arrived in part (len != n_tokens) are never compared
     for r in read_gz_jsonl(ref["dir"] / "requests.jsonl.gz"):
-        refs.setdefault(r["name"], []).append(r.get("out_ids"))
-    stable = {n: v[0] for n, v in refs.items() if len(v) >= S.Q12_REF_REPS and v[0] is not None and all(x == v[0] for x in v)}
-    unstable = sorted(set(refs) - set(stable))
-    m1 = {r["name"]: r.get("out_ids") for r in recs.values()}
+        ids = complete_ids(r)
+        if ids is None and r.get("out_ids") is not None:
+            not_cmp["REF_solo"].add(r["name"])
+        refs.setdefault(r["name"], []).append(ids)
+    part_ref = not_cmp["REF_solo"]
+    stable = {n: v[0] for n, v in refs.items() if n not in part_ref and len(v) >= S.Q12_REF_REPS and v[0] is not None and all(x == v[0] for x in v)}
+    unstable = sorted(set(refs) - set(stable) - part_ref)
+    m1 = {}
+    for r in recs.values():
+        m1[r["name"]] = complete_ids(r)
+        if m1[r["name"]] is None:
+            not_cmp["M1"].add(r["name"])
     m0_recs = read_gz_jsonl(scene["M0"]["dir"] / "requests.jsonl.gz")
-    m0 = {r["name"]: r.get("out_ids") for r in m0_recs}
+    m0 = {}
+    for r in m0_recs:
+        m0[r["name"]] = complete_ids(r)
+        if m0[r["name"]] is None:
+            not_cmp["M0"].add(r["name"])
     m0_err = sorted(r["name"] for r in m0_recs if r.get("error"))      # analyzer audit r1 MINOR: an M0 error raises D_M0 (toward PASS); Q9 FAILs on it, flagged here
-    names = sorted(n for n in stable if n in m1 and n in m0)
+    names = sorted(n for n in stable if n in m1 and n in m0 and m1[n] is not None and m0[n] is not None)
     x1 = [int(m1[n] != stable[n]) for n in names]
     x0 = [int(m0[n] != stable[n]) for n in names]
     first_div = [next((i for i, (a, b) in enumerate(zip(m1[n] or [], stable[n])) if a != b), None) for n, x in zip(names, x1) if x]
     D1, D0 = (mean(x1) if names else None), (mean(x0) if names else None)
     res = {"D_M1": D1, "D_M0": D0, "n_requests": len(names), "ref_unstable_excluded": unstable, "first_divergence_positions": first_div, "j2_scene": j2,
            "m0_scene_request_errors": m0_err, "m0_scene_error_flag": bool(m0_err),
+           "output_not_compared": {k: sorted(v) for k, v in not_cmp.items()}, "output_not_compared_n": len(set().union(*not_cmp.values())),
            "not_realized_rule": "NOT_REALIZED = J-2 not realized on the M1 scene, or no M1 group realized by J-2"}
     if not names:
         res["label"] = "INCONCLUSIVE(NOT_REALIZED)"
@@ -1786,10 +1834,40 @@ def q10_merge_refusal(q10, dist_sha, n_r):
         why.append(f"N_R = {q10.get('N_R')!r} != {n_r}")
     if q10.get("script_sha256") != file_sha256(Q10_SCRIPT):
         why.append("script_sha256 != the cg_q10_replay.py next to this analyzer")
+    if q10.get("raw_inputs_sha256") != Q10_RAW_INPUTS_SHA256:                 # analyzer audit r2 N-2 (None refused too)
+        why.append(f"raw_inputs_sha256 = {q10.get('raw_inputs_sha256')!r} != the registered Job 3 idle.json sha256 (HARNESS_DIGEST_PREEMPT_SIM.txt raw)")
     return why
 
 
-def analyze(raw_dir, out_dir, q10_path=None, B=B_BOOT):
+def seal_self_check(seal_file=None, root=None):
+    """Analyzer audit r2 (optional item): re-hash every file of the seal list when it exists.  -> {status, ...}; status SEALED_OK / SEAL_MISMATCH / UNSEALED."""
+    seal_file = Path(seal_file or SEAL_FILE)
+    root = Path(root or ENG_ROOT)
+    if not seal_file.exists():
+        return {"status": "UNSEALED", "note": f"{seal_file.name} absent: the analyzer bytes are not checked against a seal (미봉인)"}
+    listed, bad = {}, []
+    for ln in seal_file.read_text().splitlines():
+        if not ln.strip():
+            continue
+        sha, _, rel = ln.strip().partition("  ")
+        rel = rel.lstrip("*")
+        listed[rel] = sha
+        p = root / rel
+        if not p.is_file() or file_sha256(p) != sha:
+            bad.append(rel)
+    me = {"results/preempt_engine/cg_analyze.py": Path(os.path.abspath(__file__)), "results/preempt_sim/cg_q10_replay.py": Q10_SCRIPT}
+    for rel, p in me.items():
+        if rel not in listed:
+            bad.append(f"{rel} (not listed)")
+        elif file_sha256(p) != listed[rel]:
+            bad.append(f"{rel} (the running copy differs from the sealed line)")
+    return {"status": "SEAL_MISMATCH" if bad else "SEALED_OK", "seal_file_sha256": file_sha256(seal_file), "files": len(listed), "mismatch": sorted(set(bad))}
+
+
+def analyze(raw_dir, out_dir, q10_path=None, B=B_BOOT, seal_file=None):
+    seal = seal_self_check(seal_file)
+    if seal["status"] == "SEAL_MISMATCH":
+        raise RuntimeError("analysis refused: the bytes differ from CG_HARNESS_SHA256: " + "; ".join(seal["mismatch"])[:2000])
     raw = Raw(raw_dir)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -1810,7 +1888,7 @@ def analyze(raw_dir, out_dir, q10_path=None, B=B_BOOT):
     q3["parts"] = {"R_units": len(r["CN_R_units"]), "L_units": len(cn_l),
                    "R_median": median([x for u in r["CN_R_units"] for x in u]), "L_median": median([x for u in cn_l for x in u])}
     res = {"first_line": FIRST_LINE, "what": "PREREG_COSTGATE_GATE rev1.1 analyzer output.  투자 관문 · 서빙 이득 인용 금지 · arm 비교 라벨 없음.",
-           "analyzer_sha256": file_sha256(os.path.abspath(__file__)), "q10_replay_sha256": file_sha256(Q10_SCRIPT), "selection_sha256": sel_sha, "rs_distribution_sha256": dist_sha, "Q1": r["Q1"], "Q2": q2, "Q3": q3, "Q4": r["Q4"], "RB_RY": r["RB_RY"], "R_cells": r["per_cell"]}
+           "analyzer_sha256": file_sha256(os.path.abspath(__file__)), "q10_replay_sha256": file_sha256(Q10_SCRIPT), "selection_sha256": sel_sha, "rs_distribution_sha256": dist_sha, "seal_check": seal, "Q1": r["Q1"], "Q2": q2, "Q3": q3, "Q4": r["Q4"], "RB_RY": r["RB_RY"], "R_cells": r["per_cell"]}
     res["Q5"] = q5(raw, B=B)
     res["Q6"] = q6(raw)
     res["Q7"] = {"C1b": q7_c1b(sel, c1b is not None), "C1c": q7_gate(closed_trials(raw, "C1", "c1c"), "FP1"), "C2a": q7_gate(closed_trials(raw, "C2", "c2a"), "FN"),

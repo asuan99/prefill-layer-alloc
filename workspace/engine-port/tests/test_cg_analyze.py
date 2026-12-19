@@ -26,6 +26,11 @@ sys.path.insert(0, os.environ.get("CG_ANALYZE_DIR", str(PE)))
 import cg_analyze as A  # noqa: E402
 import cg_runner as CR  # noqa: E402
 import cg_spec as S  # noqa: E402
+from unittest.mock import patch as _patch  # noqa: E402
+
+
+def mock_patch(obj, name, value):
+    return _patch.object(obj, name, value)
 
 CFG = S.load_config()
 OFF = 1.7e9
@@ -527,6 +532,18 @@ class TestR(TmpCase):
         r = A.q7_r(A.Raw(w.finish()))
         self.assertEqual((r["label"], r["max_parked_counter_descriptive"]), ("PASS", 2))
 
+    def test_r2_n4_q7_r_needs_r_parks(self):
+        """Analyzer audit r2 N-4: no R boot, or no park over the R boots -> INCONCLUSIVE(NOT_REALIZED) (a PASS would be vacuous); the park count is written."""
+        r = A.q7_r(A.Raw(build_r(self.tmp / "p", rs_reqs(3)).finish()))
+        self.assertEqual((r["label"], r["r_boots"], r["r_parks"]), ("PASS", 1, 3))
+        w = RawW(self.tmp / "none")
+        build_c1a(w, std_c1a())
+        r = A.q7_r(A.Raw(w.finish()))
+        self.assertEqual((r["label"], r["r_boots"], r["r_parks"]), ("INCONCLUSIVE(NOT_REALIZED)", 0, 0))
+        nopark = [{"name": f"c{i}", "arr": i * 5.0, "L": 4096, "out": 2} for i in range(3)]
+        r = A.q7_r(A.Raw(build_r(self.tmp / "np", nopark).finish()))
+        self.assertEqual((r["label"], r["r_boots"], r["r_parks"]), ("INCONCLUSIVE(NOT_REALIZED)", 1, 0))
+
     def test_cc_filter_n_and_request_error(self):
         """Sec 10 Q4 = the Q1 filter with the resume condition changed: CC needs n >= 2048 and no request error (analyzer audit r1 MINOR)."""
         reqs = [{"name": f"c{i}", "arr": i * 5.0, "L": 8192 + (1024 if i < 3 else 4096), "out": 2} for i in range(6)]
@@ -840,8 +857,9 @@ def build_q12(w, m1_ids, m0_ids, ref_ids, realized=True, m1_status="OK", ref_uns
         b.e({"ev": "iter_sync", "iter": it, "t": t, "t_sync": t, "forward_ct": fc, "n_running": 0})
         ids = m1_ids if bid == "M1" else m0_ids
         recs = [{"rid": f"{bid}.q12.{n}", "name": n, "kind": "decoder", "t_send_ns": (T0 - 1) * 1e9, "chunks_ms": [[(tt - T0 + 1) * 1e3, k + 1] for k, tt in enumerate(ch[n])],
-                 "out_ids": ids[n], "error": None} for n in dec]
-        recs += [{"rid": f"{bid}.q12.{p}", "name": p, "kind": "probe", "t_send_ns": T0 * 1e9, "chunks_ms": [[1.0, 1]], "out_ids": ids[p], "error": None} for p in prb]
+                 "out_ids": ids[n], "n_tokens": len(ids[n]), "error": None} for n in dec]
+        recs += [{"rid": f"{bid}.q12.{p}", "name": p, "kind": "probe", "t_send_ns": T0 * 1e9, "chunks_ms": [[1.0, 1]], "out_ids": ids[p], "n_tokens": len(ids[p]), "error": None}
+                 for p in prb]
         w.cell(b, "q12", "q12_scene", recs, ev=(a[0], None), lg=(a[1], None))
         out[bid] = b
         b._it, b._fc = it, fc
@@ -851,7 +869,7 @@ def build_q12(w, m1_ids, m0_ids, ref_ids, realized=True, m1_status="OK", ref_uns
     for p in range(3):
         for n, v in ref_ids.items():
             vv = list(v) if not (n in ref_unstable and p == 2) else list(v) + [9]
-            rr.append({"rid": f"M0.ref{p}.{n}", "name": n, "kind": "ref_solo", "out_ids": vv, "error": None})
+            rr.append({"rid": f"M0.ref{p}.{n}", "name": n, "kind": "ref_solo", "out_ids": vv, "n_tokens": len(vv), "error": None})
     w.cell(out["M0"], "ref_solo", "ref_solo", rr)
 
 
@@ -910,6 +928,32 @@ class TestQ12(TmpCase):
         r = self.run12("g", ref_unstable=("P3", "P4"))
         self.assertEqual(r["ref_unstable_excluded"], ["P3", "P4"])
         self.assertEqual(r["n_requests"], 44)
+
+    def test_r2_n3_partial_ids_not_compared(self):
+        """Analyzer audit r2 N-3: an M1 / M0 / REF_solo record whose ids are fewer than its n_tokens is left out of D_M1 / D_M0 and listed.  Here every arm holds the same
+        2-id prefix of a 3-token output for 20 requests: compared as lists they would agree (PASS by a prefix); they are 'output not compared' instead."""
+        ref = {n: [1, 2, 3] for n in names46()}
+        w = RawW(self.tmp / "n3")
+        build_q12(w, dict(ref), dict(ref), ref)
+        part = set(names46()[:20])
+        for b, cid, typ, recs, *_ in w.cells:
+            if typ in ("q12_scene", "ref_solo"):
+                for r in recs:
+                    if r.get("name") in part:
+                        r["out_ids"] = r["out_ids"][:2]                          # n_tokens stays 3
+        r = A.q12(A.Raw(w.finish()), B=50)
+        self.assertEqual(r["n_requests"], 26)
+        self.assertEqual(r["output_not_compared"]["REF_solo"], sorted(part))
+        self.assertEqual(r["output_not_compared"]["M1"], sorted(part))
+        self.assertEqual(r["output_not_compared_n"], 20)
+        self.assertEqual(r["ref_unstable_excluded"], [])
+        # only M1 partial: excluded from the comparison (not a divergence, not a match)
+        w = RawW(self.tmp / "n3b")
+        build_q12(w, dict(ref), dict(ref), ref)
+        m1 = next(c for c in w.cells if c[0].bid == "M1" and c[1] == "q12")
+        m1[3][0]["out_ids"] = [1, 2]
+        r = A.q12(A.Raw(w.finish()), B=50)
+        self.assertEqual((r["n_requests"], r["output_not_compared"]["M1"], r["label"]), (45, [m1[3][0]["name"]], "PASS"))
 
 
 # ------------------------------------------------------------------ closed cells (Q7 / Q8 / selection) ---------------------------------------------------------------------
@@ -1211,7 +1255,7 @@ class TestQ7(TmpCase):
         admitted = [[(True, "x", True, None, False, True, 1)]]
         self.assertEqual(self.gate_cell("p4", "C1", "FP1", admitted)["label"], "FAIL")
 
-    def c34(self, name, diff=None, sigdiff=False, empty_prog=None, no_ids=(), extra_park_c4=False):
+    def c34(self, name, diff=None, sigdiff=False, empty_prog=None, no_ids=(), extra_park_c4=False, partial=()):
         w = RawW(self.tmp / name)
         for bid in ("C3", "C4"):
             b = w.boot(bid, bid)
@@ -1235,7 +1279,8 @@ class TestQ7(TmpCase):
                         names = {"c1a": ("L", "S1", "S2"), "c1b": ("L", "S1", "S2"), "c1c": ("F0", "F1")}[prog]
                         for nm in names:
                             keep = not ((prog, nm) in A.C34_NOT_STORED or (bid == "C4" and prog in no_ids and nm != "L"))
-                            recs.append({"rid": f"{bid}.{tid}.{nm}", "name": nm, "kind": "closed", "meta": {"trial": tid}, "out_ids": ids if keep else None, "lp": None})
+                            recs.append({"rid": f"{bid}.{tid}.{nm}", "name": nm, "kind": "closed", "meta": {"trial": tid}, "out_ids": ids if keep else None, "lp": None,
+                                         "n_tokens": len(ids) + (1 if prog in partial else 0)})
                         recs.append({"rid": f"{bid}.{tid}.D0", "name": "D0", "kind": "decoder", "meta": {"trial": tid}, "out_ids": None, "lp": None})
                 w.cell(b, prog, "closed", recs, trials=trials)
         return A.q7_c3c4(A.Raw(w.finish()))
@@ -1262,6 +1307,17 @@ class TestQ7(TmpCase):
         self.assertEqual(r["c1b"]["output_not_compared"][0]["requests_without_stored_output"], ["S1", "S2"])
         self.assertEqual(r["c1a"]["label"], "PASS")
         self.assertEqual(r["label"], "INCONCLUSIVE")
+
+    def test_r2_n3_partial_ids_are_not_compared(self):
+        """Analyzer audit r2 N-3: ids that arrived only in part (len(out_ids) != n_tokens) on BOTH arms compare equal as prefixes -- they are 'output not compared', never a PASS."""
+        r = self.c34("n3", partial=("c1b",))
+        self.assertEqual(r["c1b"]["label"], "INCONCLUSIVE")
+        self.assertEqual(r["c1b"]["output_not_compared_pairs"], 3)
+        self.assertEqual(r["c1b"]["output_not_compared"][0]["requests_without_stored_output"], ["L", "S1", "S2"])
+        self.assertEqual((r["c1a"]["label"], r["c1c"]["label"]), ("PASS", "PASS"))
+        self.assertIsNone(A.complete_ids({"out_ids": [1, 2], "n_tokens": 3}))
+        self.assertIsNone(A.complete_ids({"out_ids": [1, 2]}))
+        self.assertEqual(A.complete_ids({"out_ids": [1, 2], "n_tokens": 2}), [1, 2])
 
     def test_u2_signature_mismatch_descriptive(self):
         """U2: a COST_LOG-free extra park makes the pair signature-mismatched (no FAIL, registered (iii)); the mismatch and its park / resume difference are reported."""
@@ -1392,6 +1448,11 @@ class TestQ9(TmpCase):
         self.assertGreater(bad["r14"]["R_w31.r1"]["violations_b"], 0)
         self.assertGreater(bad["r14"]["R_w31.r1"]["violations_a"], 0)
         self.assertIn("R14 progress violation", " ".join(bad["failed"][0]["why"]))
+        # analyzer audit r2 N-5: premise count per boot and in total, and the disclosure sentence
+        self.assertGreater(ok["r14"]["R_w31.r1"]["premise_a_iterations"], 0)
+        self.assertEqual(ok["r14_premise_a_iterations"], ok["r14"]["R_w31.r1"]["premise_a_iterations"])
+        for needle in ("(a) ⊆ (b)", "1토큰 이상 진행", "comp 소속만", "extend > 0은 검사하지 않는다"):
+            self.assertIn(needle, ok["r14_disclosure"])
 
     def test_r14_rules_and_scope(self):
         class Bt:
@@ -1402,6 +1463,7 @@ class TestQ9(TmpCase):
         self.assertEqual([v["iter"] for v in r["violations_a"]], [4])          # 1: parked progresses; 2: decode runs; 3: another request admitted (premise of (a) false)
         self.assertEqual([v["iter"] for v in r["violations_b"]], [4])
         self.assertEqual(r["undeterminable_no_next_sync"], 1)
+        self.assertEqual(r["premise_a_iterations"], 2)                          # analyzer audit r2 N-5: iterations 1 and 4 meet the premise of (a)
         w = RawW(self.tmp / "c4")
         b = w.boot("C4", "C4")
         w.cell(b, "c1a", "closed", [], trials=[])
@@ -1418,10 +1480,18 @@ class TestQ9(TmpCase):
         self.assertIn("cost events without a cost block", " ".join(r["failed"][0]["why"]))
 
 
+DIGEST_PS = PSIM / "HARNESS_DIGEST_PREEMPT_SIM.txt"
+
+
+def registered_raw():
+    """The registered Job 3 idle.json sha256 pair, read from the preempt_sim harness digest (independent of the analyzer constant)."""
+    return dict(json.loads(DIGEST_PS.read_text())["raw"])
+
+
 def registered_q10(sha, n_r):
     import hashlib
     return {"label": "UNRESOLVED", "input_sha256": sha, "registered_reps": True, "reps": 1000, "seed": 20261218, "windows": list(A.Q10_WINDOWS), "kinds_multiplied": ["parked", "yield"],
-            "arms": ["K1", "FN kpark"], "N_R": n_r, "script_sha256": hashlib.sha256(A.Q10_SCRIPT.read_bytes()).hexdigest()}
+            "arms": ["K1", "FN kpark"], "N_R": n_r, "script_sha256": hashlib.sha256(A.Q10_SCRIPT.read_bytes()).hexdigest(), "raw_inputs_sha256": registered_raw()}
 
 
 class TestEndToEnd(TmpCase):
@@ -1439,6 +1509,7 @@ class TestEndToEnd(TmpCase):
         self.assertTrue(res["first_line"].startswith(A.FIRST_LINE))
         self.assertTrue((out / "selection.json").exists() and (out / "rs_distribution.json").exists() and (out / "CG_RESULT.json").exists())
         self.assertEqual(res["Q10"]["label"], "PENDING")
+        self.assertEqual(res["seal_check"]["status"], "UNSEALED")                # no CG_HARNESS_SHA256 in the tree yet (analyzer audit r2 optional item)
         self.assertEqual(res["Q8"]["label"], "PASS")
         self.assertIn("8-4", res["branch_sec8"])
         self.assertIn("R_Q10", res["caveats"])
@@ -1468,11 +1539,62 @@ class TestEndToEnd(TmpCase):
         self.assertEqual(res2["q10_replay_sha256"], hashlib.sha256(A.Q10_SCRIPT.read_bytes()).hexdigest())
         # M-6: a non-registered replay (dry run reps 50, other seed / windows / kinds / arms / script) is refused
         for bad_field in ({"registered_reps": False, "reps": 50}, {"registered_reps": False}, {"reps": 50}, {"seed": 1}, {"windows": reg["windows"][:15]}, {"kinds_multiplied": ["parked"]}, {"arms": ["K1", "FN"]},
-                          {"script_sha256": "0" * 64}, {"N_R": 104}, {"label": "PASS"}, {"input_sha256": "0" * 64}):
+                          {"script_sha256": "0" * 64}, {"N_R": 104}, {"label": "PASS"}, {"input_sha256": "0" * 64}, {"raw_inputs_sha256": None}):
             p = self.tmp / "q10x.json"
             p.write_text(json.dumps(dict(reg, **bad_field)))
             with self.assertRaises(RuntimeError, msg=bad_field):
                 A.analyze(raw, out, q10_path=p, B=50)
+
+    def test_r2_seal_self_check(self):
+        """Analyzer audit r2 (optional item): CG_HARNESS_SHA256 absent -> UNSEALED in the result; present -> every listed file re-hashed, the analyzer and the replay must be listed
+        with their running bytes; any mismatch refuses the analysis."""
+        import hashlib
+        w = RawW(self.tmp / "raw")
+        build_c1a(w, std_c1a())
+        raw = w.finish()
+        res = A.analyze(raw, self.tmp / "o0", B=20, seal_file=self.tmp / "absent")
+        self.assertEqual(res["seal_check"]["status"], "UNSEALED")
+        root = self.tmp / "eng"
+        rels = ("results/preempt_engine/cg_analyze.py", "results/preempt_sim/cg_q10_replay.py", "results/preempt_engine/cg_spec.py")
+        srcs = (Path(A.__file__), A.Q10_SCRIPT, PE / "cg_spec.py")
+        for rel, src in zip(rels, srcs):
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, root / rel)
+        seal = self.tmp / "CG_HARNESS_SHA256"
+        seal.write_text("".join(f"{hashlib.sha256((root / r).read_bytes()).hexdigest()}  {r}\n" for r in rels))
+        ok = A.seal_self_check(seal, root)
+        self.assertEqual((ok["status"], ok["files"], ok["mismatch"]), ("SEALED_OK", 3, []))
+        with mock_patch(A, "ENG_ROOT", root):
+            self.assertEqual(A.analyze(raw, self.tmp / "o1", B=20, seal_file=seal)["seal_check"]["status"], "SEALED_OK")
+        p = root / rels[2]
+        p.write_bytes(p.read_bytes().replace(b"PLACEHOLDER", b"PLACEHOLDEr", 1))            # one listed file changed by one character
+        bad = A.seal_self_check(seal, root)
+        self.assertEqual((bad["status"], bad["mismatch"]), ("SEAL_MISMATCH", [rels[2]]))
+        seal.write_text(f"{hashlib.sha256((root / rels[0]).read_bytes()).hexdigest()}  {rels[0]}\n")   # the replay not listed
+        self.assertIn(f"{rels[1]} (not listed)", A.seal_self_check(seal, root)["mismatch"])
+        seal.write_text(f"{'0' * 64}  {rels[0]}\n{hashlib.sha256(A.Q10_SCRIPT.read_bytes()).hexdigest()}  {rels[1]}\n")
+        bad = A.seal_self_check(seal, root)
+        self.assertIn(f"{rels[0]} (the running copy differs from the sealed line)", bad["mismatch"])
+        with mock_patch(A, "ENG_ROOT", root):
+            with self.assertRaises(RuntimeError):
+                A.analyze(raw, self.tmp / "o2", B=20, seal_file=seal)
+
+    def test_r2_n2_raw_inputs_registered(self):
+        """Analyzer audit r2 N-2: the analyzer constant equals the registered digest 'raw' pair; the merge refuses None, a missing key and a one-character change."""
+        self.assertEqual(A.Q10_RAW_INPUTS_SHA256, registered_raw())
+        reg = registered_q10("s" * 64, 105)
+        self.assertEqual(A.q10_merge_refusal(reg, "s" * 64, 105), [])
+        k0 = sorted(reg["raw_inputs_sha256"])[0]
+        v0 = reg["raw_inputs_sha256"][k0]
+        one = dict(reg["raw_inputs_sha256"], **{k0: ("0" if v0[0] != "0" else "1") + v0[1:]})
+        miss = {k: v for k, v in reg["raw_inputs_sha256"].items() if k != k0}
+        nul = dict(reg["raw_inputs_sha256"], **{k0: None})
+        for bad in (None, one, miss, nul, {}):
+            why = A.q10_merge_refusal(dict(reg, raw_inputs_sha256=bad), "s" * 64, 105)
+            self.assertEqual(len(why), 1, bad)
+            self.assertIn("raw_inputs_sha256", why[0])
+        why = A.q10_merge_refusal({k: v for k, v in reg.items() if k != "raw_inputs_sha256"}, "s" * 64, 105)
+        self.assertTrue(any("raw_inputs_sha256" in x for x in why))
 
     def test_q12_pass_goes_on_the_first_line(self):
         w = RawW(self.tmp / "raw")
@@ -1546,6 +1668,9 @@ class TestQ10(unittest.TestCase):
             import hashlib
             self.assertEqual(r["script_sha256"], hashlib.sha256(Path(self.Q.__file__).read_bytes()).hexdigest())
             self.assertEqual(len(r["raw_inputs_sha256"]), 2)
+            self.assertEqual(sorted(r["raw_inputs_sha256"]), sorted(A.Q10_RAW_INPUTS_SHA256))      # N-2: same keys as the registered pair (values None without the git-ignored files)
+            if all(r["raw_inputs_sha256"].values()):
+                self.assertEqual(r["raw_inputs_sha256"], A.Q10_RAW_INPUTS_SHA256)
         finally:
             shutil.rmtree(d)
 

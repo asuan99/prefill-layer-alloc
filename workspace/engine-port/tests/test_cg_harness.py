@@ -919,6 +919,48 @@ class TestAnalyzerAuditR1(unittest.TestCase):
         for f in S.CG_SEAL_FILES:
             self.assertTrue((ENG / f).is_file(), f)
 
+    @staticmethod
+    def repo_rel(files, top=None):
+        rel = set()
+        for f in files:
+            try:
+                x = Path(f).resolve().relative_to(ENG.resolve())
+            except ValueError:
+                continue
+            if top is None or x.parts[0] in top:
+                rel.add(str(x))
+        return rel
+
+    def test_r2_n1_seal_list_covers_modules_loaded_by_one_analyze_and_one_run_arm(self):
+        """Analyzer audit r2 N-1: modules imported late (inside a function: ps_run.window() -> ps_windows) are seen only after the code ran.  The repo modules in sys.modules
+        AFTER one analyze (synthetic raw dir) and AFTER one run_arm of each replay arm must all be in CG_SEAL_FILES."""
+        code_a = r"""
+import sys, json, tempfile
+from pathlib import Path
+sys.path.insert(0, %r); sys.path.insert(0, %r)
+import test_cg_analyze as T
+d = Path(tempfile.mkdtemp())
+w = T.build_r(d / "a", T.rs_reqs(3)); T.build_c1a(w, T.std_c1a()); T.build_l(w)
+T.A.analyze(w.finish(), d / "o", B=20)
+print(json.dumps([m.__file__ for m in list(sys.modules.values()) if getattr(m, '__file__', None)]))
+""" % (str(PE), str(ENG / "tests"))
+        code_q = r"""
+import sys, json
+sys.path.insert(0, %r)
+import cg_q10_replay as Q
+Q.run_arm("K1", Q.WINDOWS[0], lambda: 1.0); Q.run_arm("FN kpark", Q.WINDOWS[0])
+print(json.dumps([m.__file__ for m in list(sys.modules.values()) if getattr(m, '__file__', None)]))
+""" % str(ENG / "results" / "preempt_sim")
+        seen = {}
+        for name, code in (("analyze", code_a), ("run_arm", code_q)):
+            r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=600, env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+            self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+            seen[name] = self.repo_rel(json.loads(r.stdout.strip().splitlines()[-1]), top=("results", "scripts"))
+            self.assertEqual(sorted(seen[name] - set(S.CG_SEAL_FILES)), [], name)
+        self.assertIn("results/preempt_sim/ps_windows.py", seen["run_arm"])          # the late import really happened in the run
+        self.assertIn("results/preempt_engine/cg_analyze.py", seen["analyze"])
+        self.assertIn("results/preempt_sim/ps_windows.py", S.CG_SEAL_FILES)
+
     def test_b1_seal_list_covers_files_one_replay_opens(self):
         code = r"""
 import sys, json, builtins, pathlib
@@ -958,6 +1000,22 @@ print(json.dumps(sorted(seen)))
         self.assertIn("\"Q7-C1b: 정지 ≥ 2 · 동시 정지 위반(U1) · 전 요청 미완료는 어느 변형에서든 FAIL. 정지 0회 trial은 미실현으로 센다(FAIL 아님). refuse 실현 판정만 첫 변형.\"", txt)
         self.assertIn("<td>PASS / FAIL / INCONCLUSIVE</td><td>R 칸 <span", txt)
         self.assertNotIn("<td>R 칸 · 닫힌 칸</td>", txt)
+
+    def test_r2_prereg_sentences(self):
+        """Analyzer audit r2: N-6 sentence verbatim in the U1 item; the B-1 seal sentence corrected (N-1, ps_windows); the r2 repair paragraph before sec 0 (N-1..N-5, optional seal check)."""
+        txt = sorted(PE.glob("PREREG_COSTGATE_GATE_rev1_*.html"))[0].read_text()
+        i = txt.index("<b>분석기 감사 r1 뒤 사용자 결정 (2026-12-19)</b>")
+        u1 = txt[txt.index("<b>U1</b>", i):txt.index("<b>U2</b>", i)]
+        self.assertIn("K=1 코드는 정지 자리 하나를 구조적으로 강제하므로(can_park, _resumed), 동시 정지 PASS는 이벤트 열이 그 구조와 모순되지 않았다는 확인이며 K>1 안전의 증거가 아니다.", u1)
+        mech = txt[txt.index("<b>기계적 수리</b>", i):txt.index("</p>", txt.index("<b>기계적 수리</b>", i))]
+        self.assertIn("ps_windows", mech)
+        self.assertIn("분석기 감사 r2 N-1 정정", mech)
+        j = txt.index("<b>분석기 감사 r2(마지막) 수리 (2026-12-19)</b>")
+        self.assertLess(i, j)
+        self.assertLess(j, txt.index("<h2>0. 결정 근거와 상태</h2>"))
+        r2 = txt[j:txt.index("<h2>0. 결정 근거와 상태</h2>")]
+        for needle in ("<b>N-1</b>", "<b>N-2</b>", "<b>N-3</b>", "<b>N-4</b>", "<b>N-5</b>", "<b>N-6</b>", "HARNESS_DIGEST_PREEMPT_SIM.txt", "(a) ⊆ (b)", "extend &gt; 0", "UNSEALED"):
+            self.assertIn(needle, r2)
 
     def test_m4_keep_ids_does_not_change_the_body(self):
         spec = {"rid": "C1.c1b-v0-0.S2", "tag": "S-2048", "n": 2048, "max_new": 1, "slo": 1.5}
