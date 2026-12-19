@@ -8,7 +8,7 @@
 ## cost model 기여
 - 채우는 칸: CM-7(대화 상태 재사용) 후보, 선점 처분 비용은 칸 없음. 이번 Job이 채울 후보: 재개 덩어리 시간 분포·섞인 반복 고정비 f(칸 번호 미지정, promote 때 제안).
 - 알게 된 것: 정지 +1.0 ms·재개 중앙값 0 ms[측정, 닫힌 배치]. "재개 덩어리 1.13"은 분모 결함으로 해석 철회(시뮬레이터 단위 중앙 1.07). 기준선 재생 라벨은 섞인 반복 고정비 가정에 의존(판정 불가).
-- promote 필요: 예 (결정·감사) — 12-14~12-19 결정·감사 원문은 아래 링크와 `results/preempt_{sim,engine}/AUDIT_*`·`VERDICT_*`. claim 등급 변경 없음. 메모리 색인 `no-job-time-limit.md` 한 줄 추가 필요.
+- promote 필요: 예 (결정·감사) — 12-14~12-19 결정(12-19 실행 단위 2차원 격자 포함)·감사 원문은 아래 링크와 `results/preempt_{sim,engine}/AUDIT_*`·`VERDICT_*`. claim 등급 변경 없음. 메모리 색인 `no-job-time-limit.md` 한 줄 추가 필요.
 ## 현재 상태 (2026-12-19)
 - 이전 결과 요약(12-14~12-18): 1대 재생 관문 통과[유도] · 엔진 GPU 정확성 시험 · 1대 서빙 P−N6 UNRESOLVED(+4.78 [−0.65, 10.20]) · 2대 CPU 5건 GAIN 0 · 비용 식 재생 Q1 GAIN(결함 수리 뒤 +5.1 [4.1, 6.1]) · 단일 구간 재판정. 세부와 링크는 `workspace/engine-port/results/preempt_sim/MAP_techniques_engine_experiments_verdicts_2026-12-19.html`(기법·엔진·실험·판정서 대조표).
 - **arm 이름 = 기존 기법 기준(12-19 결정)**: FCFS(F0)·SEDF(N3)·SEDF+고정보호(N6)·SEDF+고정보호+경계선점(P)·SEDF+기한문(FN)·SEDF+기한문+경계정지1(FP1), 기준선 Sarathi@b·적응덩어리. 대응 기존 연구 = MAP 1-2절(Niyama·Medha·FlowPrefill·SCORPIO·SLOWEAVE 본문 확인).
@@ -22,6 +22,7 @@
   - 감사 기록: `AUDIT_costgate_gate_prereg_r1/r2`, `AUDIT_cg_harness_r1/r2`, `AUDIT_cg_analyze_r1/r2`(모두 results/preempt_engine/). 결과 문서가 승계할 인용 금지 = C_closed 4·R_Q10 5(상한)·M 3·L 1.
   - SGLang 스트림 output_ids는 기본(incremental_streaming_output=False)에서 누적 — tokenizer_manager.py:1609-1617 확인, boot 인자에 해당 옵션 없음.
 ### 결정 (사용자)
+- **12-19 prefill 실행 단위 = (나) 2차원 격자(chunk × 층)** + G5 봉인·실행 진행(봉인 대기 해소). 확인(범위 감사 1회 포함)은 G5 실행 뒤. G5 등록 불변(chunk 축만 잼, 층 축 정지 비용은 미측정 칸). 원문 `results/preempt_sim/DECISION_2026-12-19_prefill_unit.md`.
 - 12-14 엔진 착수(`results/preempt_sim/DECISION_2026-12-14_engine_start.md`) · 12-15/16 서빙 설계·Job 시간 제한 없음·P 면책(PREREG_SERVE rev1 0·0-1절) · 12-16 Job A·B 승인(완료).
 - 12-18~12-19(이 세션 대화): 감사 규칙 단일 점·구간(main 7e1baeff) · 결함 수리 재계산 · 비용 식 보호 엔진 착수 · GPU 관문 rev1 권고안 · arm 이름 변경 + 기준선 추가 · 섞인 반복 칸 추가·측정 뒤 재생 재등록·적응덩어리 엔진은 그 뒤 · 하네스 결정 4건 · S2 변형 방식 (다) · 분석기 U1–U6. 원문은 각 PREREG·AUDIT의 "사용자 결정" 문단.
 ## 다음 행동 (새 세션 시작점: 봉인)
@@ -29,11 +30,10 @@
 2. PREREG를 DRAFT 이름에서 확정 이름 하나로(`PREREG_COSTGATE_GATE_rev1_*.html` glob에 정확히 하나, "초안" 표시 제거).
 3. `CG_HARNESS_SHA256` 생성 = `CG_SEAL_FILES` + 봉인 PREREG, engine-port 상대 경로(빈칸 채운 뒤). 자기 자신·idle.json·trace 제외.
 4. 최종 바이트에서 시험 전체 → 변이 장부 1회(하네스 r1/r2 + 분석기 59 + 56 + 17), 이후 바이트 변경 시 재봉인.
-5. 봉인 커밋 → `scripts/vessl/launch.sh` dry-run 보고 → 사용자 제출 승인 → `--submit` → `fetch.sh`. (봉인 자체도 사용자 "진행" 확인 뒤.)
-6. Job 뒤: cg_analyze → Q10 재생(1,000회) 병합 → 결과 감사 → §8 분기 → 기준선 재생 재등록(f 측정값) → G6 비교 PREREG.
+5. 봉인 커밋 → `scripts/vessl/launch.sh` dry-run 보고 → 사용자 제출 승인 → `--submit` → `fetch.sh`. (봉인 진행은 12-19 승인됨.)
+6. Job 뒤: 2차원 격자 확인(층 경계 정지 비용·layer span arm·범위 감사) + cg_analyze → Q10 재생(1,000회) 병합 → 결과 감사 → §8 분기 → 기준선 재생 재등록(f 측정값) → G6 비교 PREREG.
 ## 사용자 결정 대기
-- **봉인 진행 여부** / 왜: 모든 감사 통과, 남은 것은 기계적 봉인 단계 / 선택: 위 1–5 진행(권고) · 보류.
-- **G6 이후 방향**(G5 결과 뒤): 주 지표("둘 다" 주 + 첫 토큰 라벨 권고), 주 짝(FN−N3 권고, Q10 분기대로), 기준선(SEDF+적응덩어리·SEDF+Sarathi) arm, 적응덩어리 엔진 착수, K>1 보류, 선점을 논문 중심으로 유지할지(이득 원천이 출력 보호 정지라 "선점" 정의 재검토).
+- **G6 이후 방향**(G5 결과 뒤): 주 지표("둘 다" 주 + 첫 토큰 라벨 권고), 주 짝(FN−N3 권고, Q10 분기대로), 기준선 arm — **실행 단위 (나) 2차원 격자 결정에 맞춰 layer span(MuxWise·Bullet형) 선행 arm 포함 여부 추가** —, 적응덩어리 엔진 착수(= 정지 단위 질문과 겹침), 층 경계 정지 엔진 작업 착수, K>1 보류, 선점을 논문 중심으로 유지할지(이득 원천이 출력 보호 정지라 "선점" 정의 재검토).
 ## 실행 중·미회수 Job
 - 없음. 원장 `workspace/engine-port/results/preempt_serve/vessl_jobs.tsv`, `results/preempt_engine/vessl_jobs.tsv`.
 ## 금지 서술 (링크만)
