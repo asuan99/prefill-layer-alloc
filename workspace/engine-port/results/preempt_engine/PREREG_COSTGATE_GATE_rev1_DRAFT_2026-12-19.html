@@ -12,7 +12,7 @@ code{font-size:.9em}
 </style>
 </head>
 <body>
-<p class="tag">rev1 초안(2026-12-19) · 봉인 전 · 하네스 코드 0줄 · 제출·dry-run·서빙 실행 0회 · 규칙층 감사 r1 NO-GO → rev1 수리, r2(이 대상 마지막) 전 · 인용 불가. 시뮬레이터 수치는 전부 CPU 재분석 [유도]이며 서빙 이득이 아니다(게이트 1: 재생 시뮬레이터 = 투자 관문 전용).</p>
+<p class="tag">rev1 초안(2026-12-19) · 봉인 전 · 하네스 코드 0줄 · 제출·dry-run·서빙 실행 0회 · 규칙층 감사 r1 NO-GO → rev1 → 재감사 r2(마지막) GO-with-caveats(검출력 Q10) → r2 봉인 전 필수 문구 1–7 반영(rev1.1, 2026-12-19) · 봉인 전 · 인용 불가. 시뮬레이터 수치는 전부 CPU 재분석 [유도]이며 서빙 이득이 아니다(게이트 1: 재생 시뮬레이터 = 투자 관문 전용).</p>
 <h1>사전등록 초안: 비용 식 보호 GPU 관문 Job (재개 덩어리 시간 · 32k 이상 prefill · 정확성)</h1>
 <p>rev0 초안 2026-12-18, <b>rev1 초안 2026-12-19</b>(변경은 §0-rev1). 근거: 사용자 승인 2026-12-18 "진행"(비교보다 관문 먼저 — 재개 덩어리 시간과 32k 이상 prefill 시간을 잰다). 설계 문서 <code>DESIGN_costgate_engine_2026-12-18.html</code> §5·§7의 5단계와 규칙층 감사 r1(<code>AUDIT_costgate_design_r1_2026-12-18.md</code>)의 5단계 필수 G-1–G-4, caveat C1–C5, §6 모집단 층을 이 문서가 받는다.
 <span class="todo">엔진 구현이 병행 중이다. 이 문서에서 <b>"설계 기준, 구현 뒤 확인"</b>으로 표시한 이름·필드는 구현이 끝나 인터페이스가 확정된 뒤 이 문서를 고쳐 봉인한다(rev1). 하네스는 아직 없다. 파일 이름 중 "(예정)"은 가칭이다.</span></p>
@@ -31,6 +31,20 @@ code{font-size:.9em}
 <tr><td>8</td><td>기준선 재생 감사 r1: 섞인 반복 고정비 미측정이 Q1–Q3 기준선 라벨을 모두 좌우</td><td><b>새 칸 M</b>(§3-5): 섞인 반복 시간(덩어리 c 9종 × 실행 중 요청 5종 × 문맥 3구간, 칸마다 30회 이상), prefill만 하는 작은 덩어리 고정비, decode 반복 시간, Nano에서 mixed chunk 출력 일치. 새 질문 Q11(f 구간), Q12(mixed chunk 동작·출력 일치)</td><td>§1 · §3-5 · §4 · §5 · §8-3</td></tr>
 <tr><td>9</td><td>나머지 결정</td><td>홀수 창 사용(결정 3) · INSUFFICIENT 문턱 Q1 100·Q2 8 유지(결정 4) · Q5 라벨 없음(결정 5) · G-2 일치 문턱 0.99·ctx 허용 n_running + 1·최소 381(결정 6) · Job 시간 강제 한도 없음(결정 7, 12-16 결정과 같음) · caveat C4·C5는 비교 PREREG로(결정 13)</td><td>§12</td></tr>
 </table>
+
+<h2>0-r2. 재감사 r2 봉인 전 필수 수리 (2026-12-19, <code>AUDIT_costgate_gate_prereg_r2_2026-12-19.md</code>)</h2>
+<p>r2 판정: <b>GO-with-caveats(검출력: Q10)</b>, 死因 0. 이 등급은 실행 승인이 아니다. 실행 전에 필요한 사용자 확인 문장은 다음과 같다: <b>"Q10 예상 결과 = UNRESOLVED. 그러면 §8-1 둘째 행(FN − N3를 공동 주 짝으로)이 실행된다. 이 Job의 나머지 산출(Q11·Q12·Q2·Q6–Q9)은 도달 가능하다."</b> 아래 수리는 감사 문구대로 넣었고, 규칙층 재감사는 없다(상한 도달). 수리 대조는 하네스 감사가 한다.</p>
+<ol>
+<li><b>B-1(엔진)</b>: iter_comp 기록을 after_loop의 마지막(모든 반환 경로, finally)으로 옮겨 hook 6 D2 강제 재개를 포함하게 했다. 시험 <code>test_iter_comp_sees_d2_forced_resume</code>를 추가했고, 기록 순서를 되돌린 scratch 사본에서 이 시험이 실패함을 확인했다(교훈 53). 플래그 끈 동일성 시험 포함 80개 OK.</li>
+<li><b>B-2(Q6·Q7 시계 사상)</b>: offset = 그 boot의 wall과 t를 모두 가진 이벤트(boot·park·resume·gate)에서 (wall − t)의 중앙값. 반복 k의 클라이언트 시각 구간 = [t_sync(k), t_sync(k+1)] + offset. 첫 토큰·마지막 토큰 수신 시각이 구간 끝에서 δ = 69 ms(채점 TPOT) 안에 있으면 그 반복은 확정 불가. δ는 봉인 뒤 바꾸지 않는다. 변이 시험 m2는 이 δ에서 FAIL로 뒤집혀야 한다.</li>
+<li><b>J-1(Q11 → §8-3 입력)</b>: §8-3 입력 구간 [Lu, Uu] = 다음 구간들의 합집합: 합산 중앙값 구간, 합산 평균 구간, nr 5층 각각의 중앙값 구간(같은 방법: 탐침 단위 percentile 10,000회, seed 20261219 + nr, 2.5/97.5). §8-3은 Q11 라벨과 무관하게 [Lu, Uu]를 0.1 간격(양 끝 포함)으로 덮는 격자에서 판정하고, 모든 격자점에서 라벨이 같을 때만 그 라벨을 낸다. F_PRECISE/F_IMPRECISE는 (Uu − Lu)/2 ≤ 0.1로 정한다. 재등록 시뮬레이터는 prefill만 하는 반복에 고정비를 넣지 않는다(봉인 모형 그대로). nr=0의 p(c) − F(c)는 기술값이다.</li>
+<li><b>J-2(섞임 실현)</b>: 섞임 실현 = 집단마다 첫 탐침부터 마지막 탐침까지 decoder 클라이언트 토큰 수의 합이 nr × (그 구간의 iter_sync 반복 수) ± 2·nr 안에 있음. 섞이지 않았다면 nr × 탐침 반복 수만큼 모자라야 한다. 실현되지 않은 집단은 Q11에서 빼고 Q12는 NOT_REALIZED. 러너는 decoder의 토큰별 수신 시각과 개수를 저장한다. (<code>iter_comp.mixed_chunk</code>는 boot 설정값이라 실현의 증거가 아니다.)</li>
+<li><b>J-3(C1a 순서·서명)</b>: S2의 deadline 덮어쓰기를 재개 반복 시점의 slack이 L보다 작게 둔다. 그러면 재개 반복은 S2(2048) + L(6144), 2 seqs, resume kind=parked, position 1이다(G4 패턴의 parked판). 유효 TEST 서명 = iter_comp로 확인한 이 구성과 L의 offset. (a)의 비교는 같은 서명끼리만 한다.</li>
+<li><b>Q12 라벨 수정</b>: D_M1 = 0 또는 hi ≤ 0 → PASS / lo &gt; 0 → MIXED_WORSE / 그 밖 → UNRESOLVED. §8-3은 셋을 같은 행으로 처리한다.</li>
+<li><b>J-4</b>: §10 Q1 행을 §3-1과 같게(kind == "parked", forced 여부 무관, 구성은 iter_comp) 고쳤다. §5 Q1 표의 "1.12 부근에서 0" 문장을 지웠다(r1에 없는 주장). 시작 위치 o는 iter_comp의 offset을 쓰고 resume.prefilled와 다른 건수를 보고한다.</li>
+<li><b>결과 첫 줄 문구</b>(결과 문서에 그대로): "Q10 예보 = UNRESOLVED. 이 Job은 FP1 − FN을 주 짝으로 올릴 가능성이 낮다."</li>
+<li>MINOR m-1–m-8 반영: §7 양자화 문장 교체(ITER_SYNC 시계는 synchronize 뒤 perf_counter — 퍼짐 원천은 host·기록 쓰기 시간), c = 8192 탐침은 F(8192 − nr), Q11 재표집은 (집단 × c) 칸 안 층화, decode만 하는 반복 = iter_comp 없음 또는 comp = [], 짝 iter_comp가 없는 resume 건수를 경로별 보고, caveat는 결과별 배분표(§13), 낡은 문장 정리, Q10 곱하는 덩어리 = 재개 직후 그 반복의 덩어리 하나·trivial ×1·n &lt; 2048 재개에도 n ≥ 2048 분포 사용(공시).</li>
+</ol>
 
 <h2>0. 결정 근거와 상태</h2>
 <ul>
@@ -57,13 +71,13 @@ code{font-size:.9em}
 <tr><td>Q11 (rev1, 새)</td><td>섞인 반복(prefill 덩어리 + 실행 중 decode)의 시간에서, 시뮬레이터 모형이 decode 고정비 a0에 곱해야 하는 비율 f는 얼마인가?</td><td>F_PRECISE(구간 반폭 ≤ 0.1) / F_IMPRECISE / INSUFFICIENT</td><td>섞인 반복 칸 M</td></tr>
 <tr><td>Q12 (rev1, 새)</td><td>Nano에서 <code>--enable-mixed-chunk</code>가 서버 오류 없이 돌고, 섞인 배치의 출력이 섞지 않은 boot보다 단독 기준에서 더 많이 갈라지지 않는가?</td><td>PASS / MIXED_WORSE / FAIL / INCONCLUSIVE</td><td>섞인 반복 칸 M</td></tr>
 </table>
-<p><b>줄인 질문</b>: 없음. 다만 Q1의 도달은 칸 수에 달려 있어(§7) 예보가 미달이면 라벨이 UNRESOLVED로 예정된다(7-3). 사용자 결정 대기(§12)의 Job 분할이 그 대가다.</p>
+<p><b>줄인 질문</b>: 없음. Q10은 예보상 UNRESOLVED가 예정이다(§7, r2).</p>
 <p><b>이 Job이 답하지 않는 것</b>은 §13에 모았다(FP1 대 FN의 서빙 이득, 동기화 없는 비교 Job의 재개 시간, 원인 귀속 등).</p>
 
 <h2>2. 기판·엔진 (고정)</h2>
 <ul>
 <li>A100 SXM 80GB 1장(spec <code>resourcespec-a100x1</code>), Nano-9B-v2-Base rev dc0661c8, bf16, flashinfer, radix ON, <code>--disable-overlap-schedule</code>, decode cudagraph ON(운영점; <code>--disable-piecewise-cuda-graph</code>은 이전 Job과 같음), <code>--chunked-prefill-size 8192 --max-prefill-tokens 16384</code>, greedy, ignore_eos — 이전 서빙 Job(<code>PREREG_SERVE rev1</code> §4·10)과 같다. 서버 1개씩, 칸 사이 종료(env가 기동 시 읽힘).</li>
-<li>엔진: 패치 트리 + 새 <code>preempt_pb.py</code>(설계 §2–3, 구현 중). 스케줄러 패치 sha256 f963279e 불변. 새 config <code>preempt_config_nano_costgate_2026-12-18.json</code>(예정; decode_model, cost_margin 1.1, job2 계수). <span class="todo">모듈 sha256·engine digest·config sha256은 봉인 때 기입(미확인).</span> 사이드카 <code>runtime_source_manifest.sha256.preempt_engine</code>의 <code>preempt_pb_sha256</code>을 유효성 조건으로 읽는다(설계 §6-5, R4).</li>
+<li>엔진: 패치 트리 + 새 <code>preempt_pb.py</code>(설계 §2–3, 구현 완료: 모듈 커밋 45c145e3 + r2 B-1 수리). 스케줄러 패치 sha256 f963279e 불변. 새 config <code>preempt_config_nano_costgate_2026-12-18.json</code>(예정; decode_model, cost_margin 1.1, job2 계수). <span class="todo">모듈 sha256·engine digest·config sha256은 봉인 때 기입(미확인).</span> 사이드카 <code>runtime_source_manifest.sha256.preempt_engine</code>의 <code>preempt_pb_sha256</code>을 유효성 조건으로 읽는다(설계 §6-5, R4).</li>
 <li>이미지: 기존 공개 이미지(<code>sglang-py312-runtime@sha256:4414b5f9…</code>, 이전 두 Job과 같음) — <code>src/</code> 변경은 재빌드 조건이 아니다. <span class="todo">제출 직전 digest 재확인(미확인).</span></li>
 <li>env(설계 §3-1, 구현 뒤 확인): <code>PDMUX_PREEMPT_PB</code> · <code>_GATE</code> · <code>_COST</code> · <code>_COST_LOG</code> · <code>_ITER_SYNC</code> · <code>_MAX_PARKED</code> · <code>_CONFIG</code> · <code>_LOG</code>.</li>
 <li>기판 기록: GPU UUID·드라이버·호스트·이미지 digest·nvidia-smi clock/power/throttle(칸 시작·끝과 1 s 주기 <code>clk.csv</code>), <code>substrate.json</code>, <code>SUBSTRATE_WARNING</code>·throttle 플래그를 결과에 그대로 적는다. GPU 클럭은 VESSL에서 고정할 수 없다 — 칸 사이 동일성을 검사한다. dmesg는 이전 Job에서 읽히지 않았다(컨테이너). 이번에도 읽히는지는 첫 Job에서 모른다.</li>
@@ -98,7 +112,7 @@ code{font-size:.9em}
 <li>길이 L ∈ {32768, 49152, 65536}, 서로 다른 prompt 12개씩(길이마다 고유 prompt, 접두 공유 없음, radix ON이므로 <code>flush_cache</code> 후 한 번씩), 출력 64 토큰, 요청 사이 settle(running = queue = 0). 순서는 (길이 × prompt) 36 시도를 seed 20261218로 무작위. 식 예상 시간 F(32768)=3.88 s, F(49152)=6.04 s, F(65536)=8.33 s(job2 계수, 합계 12×18.25 = 약 219 s) — boot + 36 시도 + settle 약 15–20 min 예상(미측정).</li>
 <li>덩어리별 시각: 각 prompt에서 덩어리 k=0…(L/8192 − 1)의 Δt_k, 시작 위치 o_k = 8192k. 마지막 덩어리는 첫 decode step을 포함할 수 있다(이전 관문 정의와 같음; 그 덩어리 포함·제외 둘 다 기술값, 판정 R_L은 마지막 덩어리를 제외한 덩어리 합 대 식으로 한다 — <span class="todo">첫 토큰 포함 여부는 구현 뒤 시각 필드를 보고 확정, 미확인</span>).</li>
 <li><b>판정량 R_L</b> = prompt 하나의 [Σ_k (Δt_k − c0)] / [F(마지막 덩어리 제외 누적 토큰)]. 독립 단위 = prompt(길이 칸마다 n = 12). 시작 위치 구간별 덩어리 비율은 기술값.</li>
-<li>식의 F는 어느 범위의 자료로 적합됐는지 이 문서에서 확인하지 못했다 <span class="todo">(미확인: coeffs_job2.json의 적합 범위 — 32k 이상이 외삽이면 R_L이 1에서 벗어나도 놀랍지 않다)</span>.</li>
+<li>식의 F는 L 1024–126976 자료로 적합됐다(r1 확인; 32768 잔차 −1.0 %, 65536 −0.43 %, 외삽 아님). rev0 문장: 식의 F는 어느 범위의 자료로 적합됐는지 이 문서에서 확인하지 못했다 <span class="todo">(미확인: coeffs_job2.json의 적합 범위 — 32k 이상이 외삽이면 R_L이 1에서 벗어나도 놀랍지 않다)</span>.</li>
 </ul>
 
 <h3>3-3. A/B 창 — ITER_SYNC 켬 대 끔 (Q5)</h3>
@@ -159,15 +173,15 @@ code{font-size:.9em}
 <p><b>Q3 게이트 역할</b>: Q3 라벨이 OK_FOR_MARGIN이 아니면(MARGIN_TOO_SMALL · UNRESOLVED · INSUFFICIENT) Q1·Q2 라벨은 "계측 대조 미통과(Q3=…)"를 붙여 보고하고 §8의 분기 행동을 실행하지 않고 사용자 결정으로 넘긴다(계측이 새 요청에서 이미 1.05를 넘는다면 같은 계측으로 잰 재개 비율을 식 대 실제로 읽을 수 없다).</p>
 <p><b>Q4 기술값</b>: 시작 위치 구간별 (RS 중앙값 − CC 중앙값)과 단위 재표집 구간(같은 방법·seed 20261220). 라벨 없음. 구간별 RS·CC 단위 수가 각각 &lt; 30이면 그 구간은 "표본 부족"으로 적는다.</p>
 <p><b>Q10 (rev1, 분기 판정량, 감사 M-1 처방 그대로)</b>: 재생 기판 <code>kpark_sim.KEngine</code>(엔진 의미, 입력 예산 결함 수리 상태), arm = K1(SEDF+기한문+경계정지1) 대 FN kpark(SEDF+기한문), 튜닝 창 16개, 오차 없는 조건. 재생에서 <b>재개된 덩어리(kind parked)의 비용에 측정 RS 분포의 표본 비율</b>을 곱한다. 비율은 시뮬레이터 단위 r_sim = Δt / Σ(F(o+n) − F(o))(c0 안 뺌). 재표집: 반복마다 (i) RS 단위(요청)를 복원 추출해 경험 분포를 만들고 (ii) 창 16개를 복원 추출, 재생 안의 표본은 반복 번호 seed로 뽑는다. 1,000회, seed 20261218, percentile 2.5/97.5. 판정량 = 합산 "둘 다" 차이(%p). 3분 c = 0: lo &gt; 0 → <b>FP1_ABOVE</b>, hi &lt; 0 → <b>FP1_BELOW</b>, 그 밖 → <b>UNRESOLVED</b>; N_R &lt; 100 → INSUFFICIENT. 묶인 재개(RB)·양보(RY)에도 같은 분포를 쓴다(공시: RB 분포를 따로 재지 않음). 스크립트는 봉인 전에 저장소에 커밋한다. 1회 약 2.7 s → 약 45 min(감사 추정).</p>
-<p><b>Q11 (rev1)</b>: 통계량 = c ≤ 1024인 유효 탐침(nr ≥ 1, 모든 문맥)의 f_i <b>중앙값</b>. 독립 단위 = 탐침(시도). 구간 = 탐침 단위 재표집 percentile, 10,000회, seed 20261219, 2.5/97.5. 라벨: 유효 탐침 &lt; 100 → INSUFFICIENT; 반폭 (hi − lo)/2 ≤ 0.1 → <b>F_PRECISE</b>; 그 밖 → <b>F_IMPRECISE</b>. 반폭 0.1은 기준선 재생의 결정 경계(f ≈ 0.5–0.6, 1.0–1.25)를 가르는 데 필요한 값이다(기준선 감사 r1). c &gt; 1024의 f와 c·nr별 값은 기술값.</p>
-<p><b>Q12 (rev1)</b>: 서버 오류·예외·NaN·boot 실패 또는 M1에서 <code>mixed_chunk = true</code>인 섞인 반복이 관측되지 않음 → 각각 FAIL / INCONCLUSIVE(NOT_REALIZED). 그 밖: D_M1 = 0이면 PASS. D_M1 &gt; 0이면 D_M1 − D_M0의 요청 짝 재표집 구간(10,000회, seed 20261220, 2.5/97.5)에 3분 c = 0: lo &gt; 0 → <b>MIXED_WORSE</b>, 그 밖(hi &lt; 0 포함) → PASS. 첫 갈림 위치 분포는 기술값.</p>
+<p><b>Q11 (rev1)</b>: 통계량 = c ≤ 1024인 유효 탐침(nr ≥ 1, 모든 문맥)의 f_i <b>중앙값</b>. 독립 단위 = 탐침(시도). 구간 = 탐침 단위 재표집 percentile, 10,000회, seed 20261219, 2.5/97.5. 라벨(r2 J-1로 교체): 유효 탐침 &lt; 100 → INSUFFICIENT; 합집합 구간 [Lu, Uu](§0-r2 3)의 반폭 (Uu − Lu)/2 ≤ 0.1 → <b>F_PRECISE</b>; 그 밖 → <b>F_IMPRECISE</b>. 재표집은 (집단 × c) 칸 안 층화(r2 m-3). c = 8192 탐침은 F(8192 − nr)를 쓴다(r2 m-2). 반폭 0.1은 기준선 재생의 결정 경계(f ≈ 0.5–0.6, 1.0–1.25)를 가르는 데 필요한 값이다(기준선 감사 r1). c &gt; 1024의 f와 c·nr별 값은 기술값.</p>
+<p><b>Q12 (rev1)</b>: 서버 오류·예외·NaN·boot 실패 또는 M1에서 <code>mixed_chunk = true</code>인 섞인 반복이 관측되지 않음 → 각각 FAIL / INCONCLUSIVE(NOT_REALIZED). 그 밖: D_M1 = 0이면 PASS. D_M1 &gt; 0이면 D_M1 − D_M0의 요청 짝 재표집 구간(10,000회, seed 20261220, 2.5/97.5)에 3분 c = 0: hi ≤ 0 → PASS, lo &gt; 0 → <b>MIXED_WORSE</b>, 그 밖 → UNRESOLVED(r2 수정). 섞임 실현은 r2 J-2 규칙으로 판정한다. 첫 갈림 위치 분포는 기술값.</p>
 
 <h2>5. 가능한 결과 → 라벨 표 (실행 전 등록)</h2>
 <table>
 <tr><th>구간 [lo, hi] (Q1)</th><th>라벨</th><th>뜻 / 쓸 수 없는 말</th></tr>
 <tr><td>N_R &lt; 100</td><td>INSUFFICIENT</td><td>구간을 내지 않고 단위 수만 보고. "재개 덩어리가 식 안이다"·"밖이다" 모두 쓰지 않는다.</td></tr>
 <tr><td>hi ≤ 1.10</td><td>OK_FOR_MARGIN</td><td>이 부하·이 동기화 계측에서 재개 덩어리 시간 비율 중앙값이 1.10 이내. 꼬리·동기화 없는 시간은 별개.</td></tr>
-<tr><td>lo &gt; 1.10</td><td>MARGIN_TOO_SMALL</td><td>중앙값이 이미 여유 배수를 넘는다. 시뮬레이터 부호가 뒤집힐 수 있는 영역(감사 r1: 1.12 부근에서 FP1−FN이 0으로 감).</td></tr>
+<tr><td>lo &gt; 1.10</td><td>MARGIN_TOO_SMALL</td><td>중앙값이 이미 여유 배수를 넘는다(부 라벨; 분기는 Q10).</td></tr>
 <tr><td>lo ≤ 1.10 &lt; hi</td><td>UNRESOLVED</td><td>1.10 안인지 밖인지 말하지 않는다.</td></tr>
 </table>
 <table>
@@ -184,7 +198,8 @@ code{font-size:.9em}
 <tr><td>오류·예외</td><td>FAIL</td><td>SGLang mixed chunk 경로는 Nano에서 기준선으로 쓸 수 없다(이 기판·이 boot).</td></tr>
 <tr><td>섞인 반복 없음</td><td>INCONCLUSIVE(NOT_REALIZED)</td><td>장면 재설계(새 사전등록).</td></tr>
 <tr><td>lo &gt; 0</td><td>MIXED_WORSE</td><td>섞인 배치가 단독 기준에서 더 많이 갈라진다. 기준선 결과에 출력 차이 공시.</td></tr>
-<tr><td>그 밖 / D_M1 = 0</td><td>PASS</td><td>"출력이 같다"가 아니라 "섞지 않은 boot보다 더 갈라진다는 증거 없음".</td></tr>
+<tr><td>D_M1 = 0 또는 hi ≤ 0</td><td>PASS</td><td>"출력이 같다"가 아니라 "섞지 않은 boot보다 더 갈라진다는 증거 없음".</td></tr>
+<tr><td>그 밖</td><td>UNRESOLVED</td><td>구별 안 됨(§8-3에서 PASS·MIXED_WORSE와 같은 행)</td></tr>
 </table>
 <p>Q2·Q3는 §4의 같은 3분 규칙(문턱만 다름). 닫힌 칸(Q6–Q9)의 PASS / FAIL / INCONCLUSIVE 정의는 §3-4와 §9에 칸마다 적었다.</p>
 
@@ -202,14 +217,14 @@ code{font-size:.9em}
 <li>단위 수: 창당 RS 단위 약 18–38(감사 r1 rs_count) → 14창 N_R ≈ 250–530. rev0의 "창당 58–87"은 재개 건수를 요청 단위로 착각한 과대였다.</li>
 <li>Q1(부 라벨) 중앙값 구간 반폭 h ≈ 0.011·√(32/N)(감사 계산, 이전 32행의 시뮬레이터 단위 분포로부터) → N = 250: 약 0.004, N = 530: 약 0.003. 이전 중앙 1.072가 참이면 OK_FOR_MARGIN이 예정이다 — <b>그러나 중앙값은 분기를 정하지 않는다</b>(Q10).</li>
 <li>Q10 예보: 경험 분포 32행으로 한 감사 반전 시험은 +1.0 [−0.6, 2.5](튜닝 창, 등록 밖). 새 분포의 꼬리가 비슷하면 <b>UNRESOLVED가 예정</b>이다. 이상치(≥ 1.5)가 드물면 FP1_ABOVE(이상치 제외 +3.99), 더 많으면 FP1_BELOW 쪽. 이 예보는 분기표(§8)를 바꾸지 않는다.</li>
-<li>Q11 예보: 탐침 c ≤ 1024는 5종 × 15집단 × 30 = 2,250(완료·조건 충족 비율 미측정). f_i 퍼짐 σ_f를 0.3–1.0으로 가정하면 중앙값 반폭 ≈ 1.96 × 1.2533 × σ_f / √2250 ≈ 0.016–0.052 → F_PRECISE 예정. 다만 m_i·d_i의 1 ms 양자화(이전 관문)와 탐침 반복의 host 시간이 σ_f를 키울 수 있다(미측정).</li>
+<li>Q11 예보: 탐침 c ≤ 1024는 5종 × 15집단 × 30 = 2,250(완료·조건 충족 비율 미측정). f_i 퍼짐 σ_f를 0.3–1.0으로 가정하면 중앙값 반폭 ≈ 1.96 × 1.2533 × σ_f / √2250 ≈ 0.016–0.052 → F_PRECISE 예정. 다만 탐침 반복의 host·기록 쓰기 시간이 σ_f를 키울 수 있다(미측정; ITER_SYNC 시계는 synchronize 뒤 perf_counter라 1 ms 양자화는 없다 — r2 m-1).</li>
 <li>Q12 예보: 46요청으로는 D_M1 − D_M0 차이가 0.1 이하이면 구별되지 않을 가능성이 크다(UNRESOLVED는 PASS로 사상 — §4). 이것이 "출력 같음" 확인이 아님을 결과 첫 줄에 쓴다.</li>
 </ul>
 <h3>7-4. Q2·Q3 예보 [유도]</h3>
 <table>
 <tr><th>칸</th><th>σ 가정</th><th>구간 반폭</th><th>해소 조건</th></tr>
 <tr><td>Q2, 길이 칸마다 n=12 (t df 11, 2.201)</td><td>0.01 / 0.03 / 0.05(닫힌 배치; 이전 관문 대조 칸의 퍼짐이 반복당 수 ms/0.9 s)</td><td>0.006 / 0.019 / 0.032</td><td>평균이 1.10 ± h 밖이면 라벨이 선다. 평균이 1.08–1.12이면 σ가 0.03 이상일 때 UNRESOLVED 예정.</td></tr>
-<tr><td>Q3, 요청 ≈ 100(창 6개 × 새 요청 ≥ 2k 약 17)</td><td>0.03 (이전 p95 1.041 / 중앙 0.992로 거친 추정)</td><td>0.007</td><td>중앙값 ≤ 1.04이면 OK. 1.04–1.06이면 UNRESOLVED 예정. 동기화가 반복을 직렬화하므로 새 요청도 1을 넘을 수 있다(Q5의 몫).</td></tr>
+<tr><td>Q3, 요청 ≈ 240(창 14개 × 새 요청 ≥ 2k 약 17)</td><td>0.03 (이전 p95 1.041 / 중앙 0.992로 거친 추정)</td><td>0.007</td><td>중앙값 ≤ 1.04이면 OK. 1.04–1.06이면 UNRESOLVED 예정. 동기화가 반복을 직렬화하므로 새 요청도 1을 넘을 수 있다(Q5의 몫).</td></tr>
 </table>
 <p>Q2에서 "예정된 UNRESOLVED"가 문제가 되는 경우: 식 F가 32k 이상에서 외삽이면 R_L이 크게 벗어날 수 있다. 그때는 오히려 MARGIN_TOO_SMALL이 쉽게 선다. 어느 쪽인지 자료 전에는 모른다.</p>
 
@@ -234,8 +249,8 @@ code{font-size:.9em}
 <table>
 <tr><th>Q12</th><th>Q11</th><th>행동</th></tr>
 <tr><td>FAIL / INCONCLUSIVE</td><td>(무관)</td><td>SGLang mixed chunk 위의 기준선(Sarathi@b·적응덩어리)을 Nano에서 만들 수 없다. 기준선 재생 재등록은 하되 "엔진에서 재현 불가"를 공시. G6 기준선 arm을 어떻게 만들지(엔진 작업으로 mixed 경로 수리 / 기준선 없이 공시)는 사용자 결정.</td></tr>
-<tr><td>PASS / MIXED_WORSE</td><td>F_PRECISE</td><td>기준선 재생을 다시 등록(실행 전 커밋, 평가 1회): 시뮬레이터 섞인 반복 = F(c) + f·a0 + a1·b + a2·ctx, f ∈ {f̂, lo, hi} 세 값에서 각각 판정하고 셋이 같을 때만 그 라벨(다르면 UNRESOLVED). Sarathi b는 32 간격 격자(또는 Sarathi-Serve 규칙: 예측 반복 시간 ≤ TPOT/1.1인 최대 b — 둘 중 하나를 재등록 문서에서 실행 전에 정함), 적응덩어리 여유는 {1.1, 1.2, 1.3}을 튜닝 창에서 고른다(FN·FP1과 튜닝 예산을 같게). 정책 쪽과 시뮬레이터 쪽 시간 모형을 따로 지정. MIXED_WORSE면 결과에 출력 차이 공시.</td></tr>
-<tr><td>PASS / MIXED_WORSE</td><td>F_IMPRECISE / INSUFFICIENT</td><td>같은 재등록이되 f는 측정 구간 [lo, hi]를 0.1 간격으로 덮는 격자, 모든 격자점에서 라벨이 같을 때만 그 라벨. INSUFFICIENT면 기준선 감사 r1의 범위 0.75–1.25를 쓰고 "f 미측정" 공시.</td></tr>
+<tr><td>PASS / MIXED_WORSE</td><td>F_PRECISE / F_IMPRECISE (r2 J-1: 같은 행)</td><td>기준선 재생을 다시 등록(실행 전 커밋, 평가 1회): 시뮬레이터 섞인 반복 = F(c) + f·a0 + a1·b + a2·ctx, f는 [Lu, Uu]를 0.1 간격(양 끝 포함)으로 덮는 격자, 모든 격자점에서 라벨이 같을 때만 그 라벨(다르면 UNRESOLVED). prefill만 하는 반복에 고정비를 넣지 않는다. Sarathi b는 32 간격 격자(또는 Sarathi-Serve 규칙: 예측 반복 시간 ≤ TPOT/1.1인 최대 b — 둘 중 하나를 재등록 문서에서 실행 전에 정함), 적응덩어리 여유는 {1.1, 1.2, 1.3}을 튜닝 창에서 고른다(FN·FP1과 튜닝 예산을 같게). 정책 쪽과 시뮬레이터 쪽 시간 모형을 따로 지정. MIXED_WORSE면 결과에 출력 차이 공시.</td></tr>
+<tr><td>PASS / MIXED_WORSE</td><td>INSUFFICIENT</td><td>같은 재등록이되 f는 기준선 감사 r1의 범위 0.75–1.25를 0.1 간격으로 덮는 격자, "f 미측정" 공시.</td></tr>
 </table>
 <p>적응덩어리 엔진 작업(mixed chunk 위에서 반복마다 덩어리 예산을 바꾸는 패치)은 위 재등록 결과를 본 뒤 착수 여부를 정한다(사용자 승인 2026-12-19 순서).</p>
 <h3>8-4. 정확성 칸</h3>
@@ -258,7 +273,7 @@ code{font-size:.9em}
 <h2>10. 모집단 층 — 라벨마다 입력 레코드 필터 (한 줄씩)</h2>
 <table>
 <tr><th>라벨</th><th>입력 필터</th></tr>
-<tr><td>Q1</td><td>창 안(<code>t_load_start ≤ 반복 시각 ≤ t_load_end</code>; 예열·idle 측정·drain 제외) ∧ 재개 이벤트 kind ∈ {parked, forced} ∧ 재개 반복의 prefill 배치가 요청 하나 ∧ 덩어리 n ≥ 2048 ∧ 연속 t_sync 짝이 있음(없으면 제외하고 누락률 보고) ∧ 서버 오류·abort 반복 아님 ∧ R 칸(FP1, ITER_SYNC=1)</td></tr>
+<tr><td>Q1</td><td>창 안(<code>t_load_start ≤ 반복 시각 ≤ t_load_end</code>; 예열·idle 측정·drain 제외) ∧ 재개 이벤트 kind == "parked"(forced 여부 무관) ∧ 그 반복의 iter_comp.comp가 재개 요청 하나(r2 J-4) ∧ 덩어리 n ≥ 2048 ∧ 연속 t_sync 짝이 있음(없으면 제외하고 누락률 보고) ∧ 서버 오류·abort 반복 아님 ∧ R 칸(FP1, ITER_SYNC=1)</td></tr>
 <tr><td>Q2</td><td>L 칸의 유효 시도(요청 오류·leak·구성 서명 불일치는 폐기하고 목록에 남김) ∧ 길이·prompt 일치 ∧ 마지막 덩어리 제외 합(첫 토큰 포함 덩어리 규약은 구현 뒤)</td></tr>
 <tr><td>Q3</td><td>창 안 ∧ 새 요청 수 1 ∧ 시작 위치 0 ∧ 길이 ≥ 2048 ∧ 요청 입력 길이와 같은 prefill(또는 첫 덩어리) ∧ t_sync 짝 있음 (R 칸 + L 칸 시작 덩어리를 따로 낸 뒤 합산)</td></tr>
 <tr><td>Q4</td><td>Q1 필터에서 재개 조건만 "정지된 적 없음 ∧ 시작 위치 ≥ 8192"로 바꾼 CC와 RS를 시작 위치 구간으로 짝</td></tr>
@@ -307,7 +322,7 @@ code{font-size:.9em}
 <li>다른 부하·다른 모델·다른 GPU·TP>1·K>1·FP4. 창 12–14개의 홀수 창(이미 본 trace의 창), 단일 노드 또는 두 노드.</li>
 <li>식 계수의 서빙 재적합. 하지 않는다(게이트 8).</li>
 <li>4절 CPU 시험 통과 = 엔진 식이 시뮬레이터 식을 옮겨 적은 것과 같다는 뜻이다(C1). 식이 서빙 시간을 맞게 예측하는지는 Q1·Q2가 답하며 그 결과가 이 문서의 라벨이다.</li>
-<li>caveat 승계: C1–C5(감사 r1)를 결과 문서가 문자 그대로 승계한다. C5(FP1−FN이 정지 가능·θ_g B 분기·θ_p 식 셋을 함께 바꿈)는 관문에서도 그대로다.</li>
+<li>caveat 배분(r2 m-6, 결과별 ≤ 5): <b>R/Q10 결과</b> — 설계 감사 C1, 이 PREREG 감사 r1 C3′·G-a·G-c, r2 R-1 "Q10은 ITER_SYNC로 직렬화된 재개 반복 시간 분포를 재개 덩어리에만 곱한 재생이다. 새 요청 덩어리에는 같은 직렬화 몫을 곱하지 않아 FP1에 불리하게 기울 수 있고, 예보상 결과는 UNRESOLVED다. Q10 라벨은 서빙 FP1 − FN의 부호가 아니다." · <b>L/Q2 결과</b> — r1 G-b · <b>M/Q11·Q12 결과</b> — M-a "M 칸의 f는 ITER_SYNC로 직렬화된 닫힌 배치의 값이다.", M-b "Q12 PASS는 출력이 같다는 뜻이 아니다. 46요청, 한 장면.", M-c "f는 decoder 수·덩어리 크기·문맥을 합친 측정이고, 집단마다 반복은 하나다. 시뮬레이터의 상수 f 모형이 이 변화를 담는다는 근거가 아니며, 재등록 라벨은 합집합 구간 전체에서 같을 때만 선다." 설계 감사 C5(FP1−FN이 정지 가능·θ_g B 분기·θ_p 식 셋을 함께 바꿈)는 G6 PREREG로 넘긴다.</li>
 <li>(rev1) 기존 기법 기준선과의 비교 결과. M 칸은 기준선 재생 모형의 입력(f)을 잴 뿐이고, Sarathi·적응덩어리 대비 판정은 재등록 재생과 G6가 한다.</li>
 <li>(rev1) M 칸의 f는 ITER_SYNC로 직렬화된 반복의 값이고, 닫힌 배치(정해진 decoder 수·문맥)의 값이다. 서빙 부하의 섞인 반복이 같은 f를 갖는다고 주장하지 않는다.</li>
 <li>(rev1) Q12 PASS는 "출력이 같다"가 아니다. 46요청, 한 장면.</li>

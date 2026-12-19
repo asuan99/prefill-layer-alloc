@@ -839,3 +839,6 @@ by `results/stock_baseline/HARNESS_DIGEST.txt`); the variable reaches sync throu
   the decode tokens mixed into it (mixed-iteration time cell of the gate Job), without the 40-iteration server log.
 - Flags unset or ITER_SYNC unset: no change (pin + pb + cost tests 79 OK; COST_LOG / ITER_SYNC trajectory identity holds with the new
   event listed as opt-in; parity 19 OK).  New test `test_iter_comp_record`.
+- 2026-12-19 follow-up (gate PREREG re-audit r2 B-1): `iter_comp` moved to the end of `after_loop` (finally, every return path) so a
+  hook-6 D2 forced resume is in `comp`; module sha256 `e94cb136...` -> `eb99bbfcb0eec1464a2f86a4fe733c0579bafb9a4f77add0631deccd37f4cb8b`.
+  New test `test_iter_comp_sees_d2_forced_resume` (fails on a scratch copy with the old order); pin + pb + cost 80 OK.

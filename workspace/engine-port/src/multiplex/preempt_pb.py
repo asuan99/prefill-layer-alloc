@@ -885,13 +885,15 @@ class PreemptController:
 
     # ---- hook 6: after the admission loop (D2 forced resume when nothing was admitted)
     def after_loop(self, adder, s) -> None:
-        if self.cfg.iter_sync:
-            self._iter_comp(adder, s)
-        if self.parked is None or self._hold_new:
-            return
-        if len(adder.can_run_list) == 0 and adder.new_chunked_req is None and s.chunked_req is None:
-            self._add_parked(adder, s, forced=True)
-        self._unreserve(adder)                                        # the adder is not reused; keep it clean
+        try:
+            if self.parked is None or self._hold_new:
+                return
+            if len(adder.can_run_list) == 0 and adder.new_chunked_req is None and s.chunked_req is None:
+                self._add_parked(adder, s, forced=True)
+            self._unreserve(adder)                                    # the adder is not reused; keep it clean
+        finally:
+            if self.cfg.iter_sync:                                    # last, on every path: includes a D2 forced resume (re-audit r2 B-1)
+                self._iter_comp(adder, s)
 
     def _iter_comp(self, adder, s) -> None:
         """ITER_SYNC only (measurement, audit r1 M-3 of the gate PREREG): the composition of the batch this iteration forms --

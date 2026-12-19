@@ -620,6 +620,30 @@ class TestCostUnits(unittest.TestCase):
             self.assertEqual((r["forward_ct"], r["n_running"], r["mixed_chunk"], r["new_chunked_rid"]), (77, 2, True, None))
             self.assertEqual(ctl.c["iter_comp_events"], 1)
 
+    def test_iter_comp_sees_d2_forced_resume(self):
+        """re-audit r2 B-1: the composition record is written after hook 6's D2 forced resume, so the resumed request is in comp."""
+        from types import SimpleNamespace as NS
+        cfg = make(pp, pb=True, gate=True, cost=True, iter_sync=True, max_parked=1)
+        ev = []
+        ctl = pp.PreemptController(cfg, clock=lambda: 5.0, sink=ev.append, wall=lambda: 0.0)
+        ctl.sync = lambda: 1.0
+        parked = NS(rid="p", extend_input_len=None, prefix_indices=[0] * 8192, finished=lambda: False)
+        ctl.parked = parked
+        adder = NS(can_run_list=[], new_chunked_req=None)
+        s = NS(forward_ct=3, running_batch=NS(reqs=[]), is_mixed_chunk=False, chunked_req=None)
+
+        def fake_add(a, sch, forced):
+            parked.extend_input_len = 4096
+            a.can_run_list.append(parked)
+            ctl.parked = None
+            return "done"
+        ctl._add_parked = fake_add
+        ctl._unreserve = lambda a: None
+        ctl.after_loop(adder, s)
+        rec = [e for e in ev if e["ev"] == "iter_comp"]
+        self.assertEqual(len(rec), 1)
+        self.assertEqual(rec[0]["comp"], [["p", 4096, 8192]])
+
     def test_quiet_counter(self):
         cfg = make(pp, gate=True, cost=True)
         now = 50.0
