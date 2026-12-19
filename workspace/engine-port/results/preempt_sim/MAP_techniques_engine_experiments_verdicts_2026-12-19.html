@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>선점 트랙: 기법 · 엔진 수정 · 실험 · 판정서 대조표 (2026-12-19)</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:1280px;margin:2em auto;padding:0 16px;line-height:1.5;color:#1d1d1f}
+h1{font-size:1.45em}h2{font-size:1.2em;margin-top:2em;border-bottom:1px solid #ccc;padding-bottom:.2em}h3{font-size:1.02em}
+table{border-collapse:collapse;margin:.6em 0;font-size:.9em;width:100%}
+td,th{border:1px solid #bbb;padding:.25em .5em;vertical-align:top;text-align:left}
+th{background:#f2f2f2}
+code{font-size:.9em}
+.box{border:1px solid #999;background:#fafafa;padding:.6em 1em;margin:1em 0}
+.ok{background:#e8f4ea}.no{background:#f9e6e6}.mid{background:#fff6dc}.na{background:#f0f0f0;color:#666}.plan{background:#e8eef9}
+.small{font-size:.85em;color:#555}
+pre{background:#f6f6f6;padding:.6em;overflow-x:auto;font-size:.85em;line-height:1.35}
+</style></head><body>
+
+<h1>선점 트랙: 기법 · 엔진 수정 · 실험 · 판정서 대조표</h1>
+<p class="small">2026-12-19 작성. preemptsim 트랙(worktree <code>prefill-layer-alloc-preemptsim</code>, branch <code>preempt-sim</code>). 정리 문서이며 <b>새 계산 0, 새 판정 0</b>이다. 수치는 각 결과 문서와 판정서에서 옮겼다.
+시뮬레이터 값은 모두 CPU 재생 [유도]이며 투자 관문 전용이다. 서빙 이득으로 인용하지 않는다(방법론 게이트 1). 경로는 이 파일 기준 상대 경로다.</p>
+
+<div class="box">
+<b>요약</b>
+<ul>
+<li><b>서빙(GPU)으로 비교한 기법은 P(대기 요청 정지 + 상수 출력 보호) 하나뿐이다.</b> 등록 판정은 UNRESOLVED였다. 그 뒤 나온 식 보호(FN)와 출력 보호 정지(FP1)는 아직 시뮬레이터와 CPU 시험 단계에 있다.</li>
+<li>시뮬레이터에서 남은 이득의 원천은 대기 요청 선점이 아니다. <b>출력 보호용 덩어리 경계 정지</b>(FP1 − FN)다. 다만 재개 덩어리 시간의 꼬리를 넣으면 이 이득은 +1.0 [−0.6, 2.5] %p로 줄어든다. 감사의 반전 시험 값이며 등록 밖이다.</li>
+<li>2대 관련 기법 다섯 가지(배분, GPU 간 이동, 대화 상태 재사용·복사·응답 끝 저장, 출력 중 요청 축출, 구성 변화 대응)는 모두 CPU 계산에서 이득이 없었다. 엔진 작업은 하지 않았다.</li>
+<li>엔진 수정 상태
+  <ul>
+  <li>E1은 서빙에 썼다.</li>
+  <li>E2와 E3는 CPU 시험까지 마쳤다.</li>
+  <li>E4는 감사 처방이고 아직 착수하지 않았다.</li>
+  <li>E5(K&gt;1)는 설계 승인까지 받았고, 보류를 권고한다.</li>
+  </ul></li>
+<li><b>지금 막힌 곳은 GPU 관문 등록 문서(G5) rev1이다.</b> 감사 r1 결과는 NO-GO였고, 이 대상에 남은 감사는 1회다.</li>
+</ul>
+</div>
+
+<h2>1. 한눈에: 기법 × 증거 단계</h2>
+<p class="small">칸 색: 초록 = 등록 판정에서 통과·이득, 노랑 = 미결·조건부, 빨강 = 이득 없음·불합격, 파랑 = 계획, 회색 = 없음. 괄호 안 기호는 아래 2–5절의 행 번호다.</p>
+<table>
+<tr><th>기법</th><th>arm</th><th>시뮬레이터 (CPU)</th><th>엔진 구현</th><th>GPU 정확성</th><th>GPU 서빙 비교</th><th>지금</th></tr>
+<tr><td>T1 여유 순 정렬 + τ 포기</td><td>N3</td><td class="ok">C1 arm. 순서만으로 F0 대비 첫 토큰 상승</td><td class="ok">E1 (PB=1, MAX_PARKED=0)</td><td class="ok">G1 G1칸 PASS(경쟁 없을 때 기본과 bit 같음)</td><td class="mid">G3·G4의 arm. goodput 80.5(사후 기술값)</td><td>모든 비교의 기준 arm</td></tr>
+<tr><td>T2 상수 출력 보호 θ_g = 0.1 s</td><td>N6</td><td class="mid">C1 arm. C7: 0.1 s는 덩어리 0.92 s보다 작다 → "기준값 문제"(미감사)</td><td class="ok">E1 (GATE=1)</td><td class="ok">G1 G6 PASS</td><td class="mid">G3·G4 비교 상대. 사후 원인: 끼어들기 6→270회, 멈춤만 쪼갬</td><td>이전 서빙 기준값. 식 보호(T4)로 대체 예정</td></tr>
+<tr><td>T3 대기 요청 덩어리 경계 정지(θ_p 4) + T2</td><td>P (Pd형)</td><td class="ok">C1 관문 통과: P − N6 +6.4 [5.69, 7.03] %p, 엔진 제약 +5.0. 재판정 여유 0.23 %p</td><td class="ok">E1</td><td class="mid">G1: G2·G3 INCONCLUSIVE(규칙 오류, 사후 PASS), K1·ABORT·G5a PASS. G2: 비강제 재개 PASS. 묶여 재개는 미시험</td><td class="mid">G3·G4 UNRESOLVED: 첫 토큰 +4.78 [−0.65, +10.20] %p</td><td>서빙 완료. 판정 미결</td></tr>
+<tr><td>T4 식 출력 보호 θ_g = 1.1 × (B + s)</td><td>FN</td><td class="ok">C8 Q2 NOT_WORSE(상수 4 s 대비 +14.2). 감사 A16 §6: FN − N3 "둘 다" +24.7 [22.0, 27.5]. 단 첫 토큰은 FN 72.0 대 N3 84.7로 잃는다</td><td class="mid">E3 opt-in (COST=1). CPU 시험 통과</td><td class="plan">G5(등록 NO-GO)</td><td class="plan">G6 계획</td><td>FN − N3가 "둘 다"의 서빙 전이를 보기에 견고한 짝</td></tr>
+<tr><td>T5 출력 보호용 덩어리 경계 정지(θ_p 식)</td><td>FP1</td><td class="mid">C8 결함 수리 뒤 Q1 GAIN: FP1 − FN +5.1 [4.1, 6.1]. 경험 분포 재생은 +1.0 [−0.6, 2.5](등록 밖)</td><td class="mid">E3 (PB+GATE+COST, K=1)</td><td class="plan">G5 R칸이 재개 덩어리 시간 측정</td><td class="plan">G6 계획(주 짝 후보)</td><td>이득 원천. 재개 꼬리에 취약</td></tr>
+<tr><td>T6 정지 자리 K&gt;1</td><td>FP4 / K∈{1,2,4}</td><td class="mid">C8 FP4 − FP1 +7.3 [6.0, 8.6](구 시뮬레이터. K=1 모양이라 엔진 의미 아님). C12: 튜닝 창만</td><td class="plan">E5 설계 rev2(감사 승인, 보류 권고)</td><td class="plan">G7 계획</td><td class="plan">G7 계획</td><td>T5 캠페인 봉인 뒤로 보류 권고</td></tr>
+<tr><td>T7 2대 배분(길이 기준·남은 일감·예상 대기)</td><td>—</td><td class="no">C3: P − N6 +1.1 %p, 이득 칸 거의 없음</td><td class="na">없음</td><td class="na">—</td><td class="na">—</td><td>접음(CPU 기준)</td></tr>
+<tr><td>T8 정지 요청 GPU 간 이동(상태째)</td><td>—</td><td class="no">C3·C4: 이득 없음</td><td class="na">없음</td><td class="na">—</td><td class="na">—</td><td>접음</td></tr>
+<tr><td>T9 대화 상태 재사용·상태 복사·응답 끝 상태 저장</td><td>—</td><td class="no">C4: 재사용 +0.7~0.8, 복사·저장 이득 없음. 응답 끝 저장은 기존 기능(Marconi, SGLang)</td><td class="na">없음</td><td class="na">—</td><td class="na">—</td><td>접음. 시간을 늘린 재생에서 재사용 거의 0</td></tr>
+<tr><td>T10 출력 중 요청 축출(재계산 / 호스트 내보내기)</td><td>—</td><td class="no">C5: 자리 부족 칸에서도 이득 없음(평가 표본에 부족이 드묾)</td><td class="na">없음</td><td class="na">—</td><td class="na">—</td><td>접음</td></tr>
+<tr><td>T11 구성 변화에 맞춰 계속 조정하는 배분</td><td>—</td><td class="no">C6: +1.6~2.7 %p, NO_GAIN 3·UNRESOLVED 1</td><td class="na">없음</td><td class="na">—</td><td class="na">—</td><td>접음</td></tr>
+<tr><td>T12 짧은 요청 손해 항</td><td>—</td><td class="na">미설계(식 기준 GAIN 뒤 착수 전 3건 중 1)</td><td class="na">없음(E3 범위 밖 명시)</td><td class="na">—</td><td class="na">—</td><td>제안만</td></tr>
+</table>
+<p class="small">hybrid 관련 주의: T4·T5 식에는 hybrid 고유 항이 없다(<code>COST_RULE_RULES_2026-12-17.html</code> §9). hybrid가 드러나는 곳은 세 군데다.
+(i) 정지 중에도 Mamba 상태 칸을 들고 있다(G1 G3에서 decoder 4개의 칸 유지 확인).
+(ii) K&gt;1 좌석 조건(E5 S3).
+(iii) 상태 복사 비용(T9, 이득 없음).</p>
+
+<h2>2. 제안 기법 (T)</h2>
+<table>
+<tr><th>#</th><th>기법</th><th>무엇을 하는가</th><th>나온 곳</th><th>관련 엔진 수정</th><th>관련 실험</th></tr>
+<tr><td>T1</td><td>여유 순 정렬 + τ 포기</td><td>대기 요청을 첫 토큰 기한 여유가 작은 순서로 입장시키고, 이미 기한을 놓친 요청은 도착 순으로 뒤로 보낸다.</td><td>PREREG_PREEMPT_SIM rev1</td><td>E1</td><td>C1, C3–C8, G1, G3, G4, (G6 arm N3)</td></tr>
+<tr><td>T2</td><td>상수 출력 보호</td><td>출력 중 요청의 다음 토큰 여유가 θ_g보다 작으면 새 prefill 입장을 미룬다. 진행 중 덩어리는 계속한다.</td><td>같음</td><td>E1</td><td>C1, C7, G1(G6칸), G3, G4</td></tr>
+<tr><td>T3</td><td>대기 요청 덩어리 경계 정지</td><td>급한 대기 요청이 있으면 진행 중인 긴 prefill을 덩어리 경계에서 멈추고(자리 1개), 뒤에 다시 잇는다.</td><td>같음</td><td>E1</td><td>C1, G1, G2, G3, G4</td></tr>
+<tr><td>T4</td><td>식 출력 보호</td><td>θ_g를 상수 대신 "끊을 수 없는 prefill 시간 B + decode 한 반복 s"에 여유 배수 1.1을 곱한 값으로 매 반복 계산한다.</td><td>COST_RULE_RULES_2026-12-17 §2</td><td>E3</td><td>C8, C11, C12, G5(C2칸), G6</td></tr>
+<tr><td>T5</td><td>출력 보호용 덩어리 경계 정지</td><td>T4가 문을 닫을 때 진행 중 덩어리까지 경계에서 멈춰 decode를 먼저 낸다. θ_p도 식이다.</td><td>같음</td><td>E3 (+E4는 측정용)</td><td>C8, C12, G5(R·C1칸), G6</td></tr>
+<tr><td>T6</td><td>정지 자리 확장</td><td>정지 요청을 최대 K개(≤4) 둔다. 좌석·KV 예약·강제 재개 대상·KV 여유 거부를 함께 바꾼다(S1–S11).</td><td>DESIGN_kpark rev2</td><td>E2(전제), E5</td><td>C8(FP4), C12, G7</td></tr>
+<tr><td>T7</td><td>2대 배분</td><td>요청을 길이 기준(8k·16k·32k)·번갈아·남은 일감·예상 대기로 두 GPU에 나눈다.</td><td>TWOGPU_RULES</td><td>—</td><td>C3, C6</td></tr>
+<tr><td>T8</td><td>GPU 간 정지 요청 이동</td><td>멈춘 요청을 상태째 다른 GPU로 옮긴다.</td><td>TWOGPU_RULES, CONV_RULES</td><td>—</td><td>C3, C4</td></tr>
+<tr><td>T9</td><td>대화 상태 재사용 계열</td><td>이어지는 질문에서 앞 대화의 KV·Mamba 상태를 다시 쓴다. GPU 간 상태 복사와 응답 끝 상태만 저장하는 방식을 포함한다.</td><td>CONV_RULES</td><td>—</td><td>C4</td></tr>
+<tr><td>T10</td><td>출력 중 요청 축출</td><td>급한 요청이 자리·KV가 없어 못 들어가면, 다음 토큰 여유가 가장 큰 출력 중 요청을 내보낸다. 되돌리는 방식은 (가) 재계산, (나) 호스트 내보냈다 되읽기다.</td><td>SEAT_RULES, EVICT_RULES</td><td>—</td><td>C5</td></tr>
+<tr><td>T11</td><td>구성 변화 대응 배분</td><td>최근 2·5·15분의 prefill 일감으로 길이 기준을 계속 다시 정한다.</td><td>DRIFT_RULES</td><td>—</td><td>C6</td></tr>
+<tr><td>T12</td><td>짧은 요청 손해 항</td><td>식 보호가 짧은 요청의 첫 토큰을 늦추는 손해를 식에 넣는다. 아직 정의가 없다.</td><td>트랙 결정 대기 "식 기준 GAIN 뒤 3건"</td><td>—</td><td>—</td></tr>
+</table>
+
+<h2>3. 엔진 수정 (E)</h2>
+<table>
+<tr><th>#</th><th>내용</th><th>파일</th><th>식별값</th><th>시험</th><th>상태</th><th>기법</th><th>실험</th><th>판정서</th></tr>
+<tr class="ok"><td>E1</td><td>Pb·N6 엔진. 정렬, 덩어리 경계 정지·재개, 좌석 계산, KV 예약, 중단, 이벤트 로그. <code>PDMUX_PREEMPT_ENGINE=1</code>일 때만 sync가 설치한다.</td><td><code>src/multiplex/preempt_pb.py</code>(신설), <code>src/patches/preempt_pb_scheduler.patch</code>(scheduler.py 9 hunk), sync 블록</td><td>ENGINE_DIGEST 8a1443fc, 패치 f963279e, 모듈 7e864a26(sha 앞자리)</td><td><code>tests/test_preempt_pb.py</code> 33개</td><td>GPU 4 Job에 씀</td><td>T1, T2, T3</td><td>G1–G4</td><td>A5, A6, A7 (설계: <a href="../preempt_engine/DESIGN_preempt_pb_engine_2026-12-14.html">DESIGN_preempt_pb</a>)</td></tr>
+<tr class="ok"><td>E2</td><td>K≤1 동작 고정 시험. 엔진 코드는 바꾸지 않았다. 오염 검증에서 나온 구멍을 막는 데 쓴다: digest가 모듈을 보지 못하고, 기존 시험이 K≤1을 고정하지 못했다.</td><td><code>tests/test_preempt_pb_pin.py</code>, fixture k1·k0</td><td>8e71a747. 고정 태그 5개</td><td>33개. 변이 9종 중 8종을 잡음(held_always는 K≤1에서 동치)</td><td>완료</td><td>T3–T6의 전제</td><td>—</td><td>A15(오염 검증), <a href="../preempt_engine/SEAL_REVERIFY_2026-12-18.txt">SEAL_REVERIFY</a></td></tr>
+<tr class="mid"><td>E3</td><td>식 출력 보호 opt-in. <code>PDMUX_PREEMPT_COST</code>(판정에 식 사용), <code>_COST_LOG</code>(기록만), <code>_ITER_SYNC</code>(측정 전용 GPU 동기화). 순수 함수 cost_step·cost_block·cost_theta_p·cost_theta_g를 넣고, 감사 B-1–B-5를 반영했다.</td><td><code>preempt_pb.py</code>만. 스케줄러 패치 불변. 새 config <code>preempt_config_nano_costgate_2026-12-18.json</code></td><td>c23a7413, 모듈 d5ea4553. digest 불변이라 사이드카 라벨로 구분</td><td>pin+pb 66, cost 12, 시뮬레이터 대조 19(변이 14). θ_g 149만 개 비트 일치</td><td>CPU 완료, GPU 미실행</td><td>T4, T5</td><td>G5, G6</td><td>A16, A17</td></tr>
+<tr class="plan"><td>E4</td><td>측정 기록 보강(감사 M-3): iter_sync 기록에 반복 번호(forward_ct)와 직전 반복 배치 구성(#new-seq, 요청별 extend 길이) 추가. 재개 종류 규칙(RS = kind parked, trivial 따로)과 강제 재개의 chunk_tokens 빈 값 복원 규칙도 함께 넣는다.</td><td><code>preempt_pb.py</code>(측정 전용)</td><td>—</td><td>E3 시험 재실행 + 변이 t7·t8</td><td>미착수. 사용자 결정 (10)</td><td>T5 측정</td><td>G5</td><td>A17 M-3</td></tr>
+<tr class="plan"><td>E5</td><td>정지 자리 K&gt;1(≤4): S1 정지 목록, S2 정지 조건, S3 좌석, S4 KV 예약, S5 KV 여유 거부, S6 재개 순서, S7 강제 재개 대상, S8 중단, S9 기록, S10 좌석 상한, S11 요청별 상태.</td><td><code>preempt_pb.py</code> + 스케줄러 패치 → 새 digest</td><td>—</td><td>E2가 고치지 않은 채 통과해야 함</td><td>설계 rev2, §6-5 CPU 착수 승인(감사). <b>보류 권고</b>(한 캠페인 = 한 모듈 해시)</td><td>T6</td><td>C12, G7</td><td>A13 대상 B, A14, A15 (설계: <a href="../preempt_engine/DESIGN_kpark_engine_2026-12-18.html">DESIGN_kpark rev2</a>)</td></tr>
+</table>
+<p class="small">E3과 E5는 같은 파일(<code>preempt_pb.py</code>)을 바꾼다. 그래서 비교 캠페인 G6를 봉인하기 전까지는 E5를 넣지 않는 것을 권고한다(<code>DESIGN_costgate</code> §9). E4는 E3 위에 측정 필드만 더하는 변경이다. 하지만 모듈 해시가 바뀌므로 G5 하네스를 봉인하기 전에 넣어야 한다.</p>
+
+<h2>4. 실험 (C = CPU, G = GPU)</h2>
+<h3>4-1. CPU 계산 (재생 시뮬레이터·기존 자료 재분석)</h3>
+<table>
+<tr><th>#</th><th>날짜</th><th>질문</th><th>등록 라벨 / 핵심 값</th><th>기법</th><th>판정서</th><th>문서</th></tr>
+<tr class="ok"><td>C1</td><td>12-14</td><td>1대 재생 관문: 선점(P)이 보호(N6)보다 첫 토큰 기한을 더 지키는가</td><td>통과. +6.4 [5.69, 7.03] %p, 엔진 제약 +5.0. 12-18 단일 구간 재판정 뒤에도 통과(여유 0.23 %p)</td><td>T1–T3</td><td>A1, A2, A3</td><td><a href="RESULT_PREEMPT_SIM_2026-12-14.html">RESULT_PREEMPT_SIM</a></td></tr>
+<tr class="mid"><td>C2</td><td>12-14</td><td>동시 요청 출력 불일치(B) CPU 재분석</td><td>원인 미귀속. GPU 확인은 제안만 했다</td><td>(출력 일치 기준 — G5 C1a와 연결)</td><td>A4</td><td><a href="../mismatch_cpu/REPORT_mismatch_cpu_2026-12-14.html">REPORT_mismatch_cpu</a></td></tr>
+<tr class="no"><td>C3</td><td>12-16</td><td>2대 독립 요청: 선점 이득이 남는가, GPU 간 이동이 더 오르는가</td><td>P − N6 +1.1 %p. GAIN 1·NO_GAIN 7·NO_ROOM 7·UNRESOLVED 1(라벨 단어 집계). 12-18 재판정: 0.60 NO_ROOM→NO_GAIN</td><td>T7, T8</td><td>미감사</td><td><a href="out_2026-12-16/RESULT_TWOGPU_2026-12-16.html">RESULT_TWOGPU</a></td></tr>
+<tr class="no"><td>C4</td><td>12-16</td><td>대화 재사용을 넣은 2대</td><td>+0.7~0.8. 상태 복사·정지 요청 이동·응답 끝 저장 이득 없음</td><td>T8, T9</td><td>미감사</td><td><a href="CONV_RULES_2026-12-16.html">CONV_RULES</a>, <code>out_2026-12-16/CONV_*.json</code></td></tr>
+<tr class="no"><td>C5</td><td>12-16</td><td>자리 부족이 남는가 → 출력 중 요청 축출</td><td>이득 없음. 자리 부족 3칸은 12-18 재판정에서 미결</td><td>T10</td><td>미감사</td><td><a href="out_2026-12-16/RESULT_SEATS_EVICT_2026-12-16.html">RESULT_SEATS_EVICT</a></td></tr>
+<tr class="no"><td>C6</td><td>12-16</td><td>요청 구성이 바뀔 때 선점 대 계속 조정 배분</td><td>+1.6~2.7 %p. NO_GAIN 3, UNRESOLVED 1</td><td>T11</td><td>미감사</td><td><a href="out_2026-12-16/RESULT_DRIFT_2026-12-16.html">RESULT_DRIFT</a></td></tr>
+<tr class="mid"><td>C7</td><td>12-17</td><td>보호 기준값을 1–2 s로 올리면</td><td>"기준값 문제". N6@1.0이 N3 대비 누적 출력 +4.6 [3.5, 5.6], 첫 토큰 −2.1. 입력 예산 결함의 영향은 계산하지 않았다</td><td>T2</td><td>미감사</td><td><a href="RESULT_GATE_THETA_2026-12-17.html">RESULT_GATE_THETA</a></td></tr>
+<tr class="ok"><td>C8</td><td>12-17 → 12-18 수리</td><td>보호 기준을 비용 식으로: Q1 FP1 − FN, Q2 식 대 상수</td><td>Q1 GAIN +7.0 → <b>결함 수리 뒤 +5.1 [4.1, 6.1]</b>. Q2 NOT_WORSE. FN 대비 p99 표시는 꺼짐(1.01). 구 값은 철회</td><td>T4, T5, T6(FP4)</td><td>A8, A9, A10 (수리 규칙은 감사 없이 등록 후 1회 실행)</td><td><a href="RESULT_COST_RULE_2026-12-17.html">RESULT_COST_RULE</a>, <a href="REPAIR_BUDGET_RULE_2026-12-18.html">REPAIR_BUDGET_RULE</a></td></tr>
+<tr class="mid"><td>C9</td><td>12-17</td><td>서빙 부하에서 prefill 시간이 식과 맞는가(기존 Job A·B 자료)</td><td>UNRESOLVED. 새 요청 중앙 0.992(체계 오차 없음), p95 1.041 [1.023, 1.119]. <b>"재개 덩어리 1.13배" 해석은 12-18에 철회</b>(분모가 시작 위치 0이었음, 시뮬레이터 단위 중앙 1.072)</td><td>T4, T5 (식 B의 정확도)</td><td>A11, A12, A17 §0</td><td><a href="RESULT_SERVE_CHUNK_TIME_2026-12-17.html">RESULT_SERVE_CHUNK_TIME</a></td></tr>
+<tr class="ok"><td>C10</td><td>12-18</td><td>점·구간 단일 규칙으로 이전 결과 재판정</td><td>결정 단위 불변, 칸 라벨 62개 변경, 철회 0(재현 검사 결함 때문에 2회 실행, 공시)</td><td>전체</td><td>A13 대상 A</td><td><a href="RELABEL_RULE_single_interval_2026-12-18.html">RELABEL_RULE</a>, <code>out_2026-12-18/RELABEL_single_rule.json</code></td></tr>
+<tr class="na"><td>C11</td><td>12-18</td><td>"둘 다" 지표와 다른 지표의 관계</td><td>기술값만(라벨 없음). 식 arm에서 "둘 다"가 37–78 %로 움직인다</td><td>T4, T5 (주 지표 결정 근거)</td><td>미감사</td><td><a href="RESULT_METRIC_RELATIONS_2026-12-18.html">RESULT_METRIC_RELATIONS</a></td></tr>
+<tr class="mid"><td>C12</td><td>12-18</td><td>엔진 의미를 모든 K에서 따르는 시뮬레이터(kpark_sim)</td><td>K0·K1에서 엔진 가짜 세계와 1,200 trace 결정 일치. 튜닝 창만 실행. K1 − FN +5.6. <b>기존 시뮬레이터의 입력 예산 멈춤이 죽은 코드임을 발견</b>했다 → C8 수리로 이어짐</td><td>T4–T6</td><td>A14 승인 범위</td><td><a href="KPARK_SIM_REPORT_2026-12-18.md">KPARK_SIM_REPORT</a></td></tr>
+<tr class="na"><td>C13</td><td>12-16</td><td>관련 연구: Premix(arXiv 2612.17776)</td><td>prefill 양보·상태 인지 배분·GPU 간 상태 이동을 결합. 출력 중 요청은 다루지 않음</td><td>T3, T8, T9 위치</td><td>—</td><td><a href="RELATED_premix_2026-12-16.html">RELATED_premix</a></td></tr>
+</table>
+<p class="small">등록 밖 값 하나: 감사 A17의 반전 시험에서 측정된 재개 덩어리 분포 32행을 재생에 넣었다. 결과 FP1 − FN = +1.0 [−0.6, 2.5]이고, 이상치 3개를 빼면 +3.99다. 라벨이 아니다. G5 rev1에서 이 계산을 등록 판정량으로 바꾸자는 것이 감사 처방 M-1이다.</p>
+
+<h3>4-2. GPU Job (VESSL, A100x1)</h3>
+<table>
+<tr><th>#</th><th>Job (커밋)</th><th>날짜</th><th>내용</th><th>라벨</th><th>엔진</th><th>기법</th><th>판정서·규칙</th></tr>
+<tr class="ok"><td>G1</td><td>pdmux-preempt-engine-02c0b51 (PG)</td><td>12-14</td><td>Pb 엔진 정확성 관문 G0–G6·K1·중단 + 정지·재개 비용(닫힌 배치)</td><td>G0·G1·G4·K1·ABORT·G5a·G6 PASS. G2·G3 INCONCLUSIVE(NOT_REALIZED, 규칙 오류. 사후 PASS). 재개 비용 중앙 0.00 ms [−0.25, 0.00]</td><td>E1</td><td>T1–T3</td><td><a href="../preempt_engine/PG_RULES_2026-12-14.txt">PG_RULES</a>, <a href="../preempt_engine/PG_ADDENDUM_posthoc_2026-12-14.txt">ADDENDUM</a>, <a href="../preempt_engine/GATE_RESULT_pg_2026-12-14.txt">GATE_RESULT_pg</a></td></tr>
+<tr class="ok"><td>G2</td><td>pdmux-preempt-engine-9008f63 (PGU)</td><td>12-15</td><td>비강제 재개 칸(새 등록 칸)</td><td>PASS(D0·D4 bit 일치). 비용 |중앙| ≤ 2 ms. <b>묶여 재개는 범위 밖</b></td><td>E1</td><td>T3</td><td><a href="../preempt_engine/PG_RULES_unforced_2026-12-15.txt">PG_RULES_unforced</a>, <a href="../preempt_engine/GATE_RESULT_unforced_2026-12-15.txt">GATE_RESULT_unforced</a></td></tr>
+<tr class="mid"><td>G3·G4</td><td>pdmux-preempt-serve-ee88f67 (A), -7b62f98 (B)</td><td>12-16</td><td>1대 서빙 비교. F0·N3·N6·P, 0.6 λsat 대화 trace, 창 {0, 8, 16, 24}, 4라운드</td><td><b>UNRESOLVED</b>. P − N6 첫 토큰 +4.78 [−0.65, +10.20], 손해 조건·엔진 오류 없음</td><td>E1</td><td>T1–T3</td><td>A5, A6, A7. <a href="../preempt_engine/PREREG_SERVE_pb_vs_n6_rev1_2026-12-16.html">PREREG_SERVE rev1</a>, <a href="../preempt_engine/RESULT_SERVE_pb_vs_n6_2026-12-17.html">RESULT_SERVE</a></td></tr>
+<tr class="plan"><td>G5</td><td>(미제출) 비용 식 GPU 관문</td><td>등록 초안 12-18</td><td>R칸: FP1 서빙 부하 재개 덩어리 시간. L칸: 32k·48k·64k prefill. A/B칸: ITER_SYNC 켬·끔. C1–C4칸: 정확성(묶여 재개 출력 일치, K=1, 판정 기록, COST_LOG 동치)</td><td>등록 문서 감사 r1 <b>NO-GO</b>(死因: 중앙값 라벨→분기 연결, C1a 구성 생성 불가)</td><td>E3 (+E4)</td><td>T4, T5</td><td>A16 5단계, A17. <a href="../preempt_engine/PREREG_COSTGATE_GATE_rev0_DRAFT_2026-12-18.html">PREREG_COSTGATE_GATE rev0</a></td></tr>
+<tr class="plan"><td>G6</td><td>(설계만) 서빙 비교 캠페인</td><td>—</td><td>N3·N6·FN·FP1, 라운드 4 또는 8, Williams 라틴 방진</td><td>주 지표·판정 규칙 미결. 검출력 예보: 4라운드면 효과가 있어도 미결일 확률이 큼</td><td>E3</td><td>T1, T2, T4, T5</td><td>A16 7–8단계("설계 미완"). <a href="../preempt_engine/DESIGN_costgate_engine_2026-12-18.html">DESIGN_costgate</a> §6</td></tr>
+<tr class="plan"><td>G7</td><td>(설계만) K&gt;1 정확성 관문 + K∈{1,2,4} 비교</td><td>—</td><td>K=1 동치, K=2·4 안전, 용량 측정</td><td>보류</td><td>E5</td><td>T6</td><td>A14</td></tr>
+<tr class="na"><td>G8</td><td>(제안만) 동시 요청 출력 불일치 GPU 확인</td><td>—</td><td>C2의 원인 귀속</td><td>—</td><td>—</td><td>(출력 일치 기준)</td><td>A4</td></tr>
+</table>
+
+<h2>5. 판정서 (A)</h2>
+<p class="small">감사는 대상당 최대 2회다. "상한"은 2회를 다 썼다는 뜻이다. caveat 상한 5에 닿은 대상은 인용 금지 문장이 하나라도 더 붙으면 정본에 올리지 않는다.</p>
+<table>
+<tr><th>#</th><th>파일</th><th>대상</th><th>회차</th><th>판정</th><th>핵심</th><th>남은 감사</th></tr>
+<tr><td>A1</td><td><a href="AUDIT_harness_r1_2026-12-14.md">AUDIT_harness_r1</a></td><td>C1 규칙·시뮬레이터</td><td>1/2</td><td class="mid">GO-with-fixes</td><td>동률 규약 결함 B1</td><td rowspan="2">0</td></tr>
+<tr><td>A2</td><td><a href="AUDIT_harness_r2_2026-12-14.md">AUDIT_harness_r2</a></td><td>C1</td><td>2/2</td><td class="ok">GO-with-caveats(봉인 승인)</td><td>승계 caveat 2개</td></tr>
+<tr><td>A3</td><td><a href="AUDIT_result_r1_2026-12-14.md">AUDIT_result_r1</a></td><td>C1 결과</td><td>1/2</td><td class="ok">통과 재현</td><td>"decode 이유 정지" 귀속 REFUTED. 재개당 0.2–0.5 s에서 가드레일이 깨짐</td><td>1</td></tr>
+<tr><td>A4</td><td><a href="../mismatch_cpu/VERDICT_mismatch_cpu_r1_2026-12-14.html">VERDICT_mismatch_cpu_r1</a></td><td>C2</td><td>1/2</td><td class="mid">수치 재현, 해석 4곳 범위 초과</td><td>caveat 상한 → 정본에 올리지 않음. 정본 경로는 GPU 확인(G8)</td><td>1</td></tr>
+<tr><td>A5</td><td><a href="../preempt_engine/AUDIT_serve_harness_r1_2026-12-15.md">AUDIT_serve_harness_r1</a></td><td>G3·G4 하네스</td><td>1/2</td><td class="mid">GO after fixes</td><td>등급별 decode 가드레일 B1</td><td rowspan="2">0</td></tr>
+<tr><td>A6</td><td><a href="../preempt_engine/AUDIT_serve_harness_r2_2026-12-15.md">AUDIT_serve_harness_r2</a></td><td>G3·G4 하네스</td><td>2/2</td><td class="ok">seal after fixes</td><td>MAJOR 5(엔진 오류 판정 탈출 경로)</td></tr>
+<tr><td>A7</td><td><a href="../preempt_engine/VERDICT_serve_result_r1_2026-12-17.md">VERDICT_serve_result_r1</a></td><td>G3·G4 결과</td><td>1/2</td><td class="mid">UNRESOLVED CONFIRMED</td><td>goodput은 멈춤 횟수를 벌한다. 인용은 5절만</td><td>1</td></tr>
+<tr><td>A8</td><td><a href="AUDIT_cost_rule_rules_r1_2026-12-17.md">AUDIT_cost_rule_rules_r1</a></td><td>C8 규칙</td><td>1/2</td><td class="no">NO-GO</td><td>튜닝·평가 창 겹침 B1, 검출력 절 없음 B2</td><td rowspan="2">0</td></tr>
+<tr><td>A9</td><td><a href="AUDIT_cost_rule_rules_r2_2026-12-17.md">AUDIT_cost_rule_rules_r2</a></td><td>C8 규칙</td><td>2/2</td><td class="ok">GO-with-caveats</td><td>caveat C1–C5(상한)</td></tr>
+<tr><td>A10</td><td><a href="AUDIT_cost_rule_result_r1_2026-12-17.md">AUDIT_cost_rule_result_r1</a></td><td>C8 결과(수리 전)</td><td>1/2</td><td class="ok">CONFIRMED(서술 수리)</td><td>수리 전 값 기준. 12-18 결함 수리 값은 감사받지 않았다</td><td>1</td></tr>
+<tr><td>A11</td><td><a href="AUDIT_serve_chunk_time_r1_2026-12-17.md">AUDIT_serve_chunk_time_r1</a></td><td>C9 rev1</td><td>1/2</td><td class="no">rev1 라벨 REFUTED</td><td>P의 32행은 이어지는 덩어리였다</td><td rowspan="2">0</td></tr>
+<tr><td>A12</td><td><a href="AUDIT_serve_chunk_time_r2_2026-12-17.md">AUDIT_serve_chunk_time_r2</a></td><td>C9 rev2</td><td>2/2</td><td class="mid">UNRESOLVED</td><td>판정 이력을 결함 수리와 규칙 변경으로 나눔. 새 감사 규칙을 처음 적용</td></tr>
+<tr><td>A13</td><td><a href="AUDIT_relabel_rule_kpark_design_r1_2026-12-18.md">AUDIT_relabel_rule_kpark_design_r1</a></td><td>A: C10 규칙 / B: E5 설계 rev0</td><td>1/2 (각각)</td><td class="mid">A GO-with-caveats / B 수정 요구(B1–B7)</td><td>A-1–A-5. 주 지표 등록 조건</td><td>A 1 / B 0(→A14)</td></tr>
+<tr><td>A14</td><td><a href="AUDIT_kpark_design_r2_2026-12-18.md">AUDIT_kpark_design_r2</a></td><td>E5 설계 rev1</td><td>2/2</td><td class="ok">§6-4·§6-5 GO-with-caveats</td><td>조건 C1–C4, caveat 상한</td><td>0</td></tr>
+<tr><td>A15</td><td><a href="../preempt_engine/CONTAM_CHECK_kpark_2026-12-18.md">CONTAM_CHECK_kpark</a></td><td>E5가 기존 결과를 오염시킬 경로</td><td>검증 기록(감사 아님)</td><td class="na">구멍 3개</td><td>digest가 모듈을 보지 못함, 시험이 K≤1을 고정하지 못함, FP4는 K=1 모양. 요구 R1–R14</td><td>—</td></tr>
+<tr><td>A16</td><td><a href="../preempt_engine/AUDIT_costgate_design_r1_2026-12-18.md">AUDIT_costgate_design_r1</a></td><td>E3 설계 rev0</td><td>1/2</td><td class="mid">1–3단계 GO-with-caveats, 5·7–8단계 설계 미완</td><td>B-1–B-5(E3에 반영), caveat C1–C5</td><td>1</td></tr>
+<tr><td>A17</td><td><a href="../preempt_engine/AUDIT_costgate_gate_prereg_r1_2026-12-18.md">AUDIT_costgate_gate_prereg_r1</a></td><td>G5 등록 rev0</td><td>1/2</td><td class="no">NO-GO</td><td>1.13 해석 철회. 수리 M-1–M-6. 측정 수집부는 병행 작성 가능</td><td><b>1(마지막)</b></td></tr>
+</table>
+
+<h2>6. 연결: 무엇이 무엇을 기다리는가</h2>
+<pre>
+완료                                         지금 막힌 곳                              그 뒤
+────                                         ────────────                              ────
+E1 ─▶ G1·G2(정확성) ─▶ G3·G4(서빙, UNRESOLVED)
+                          │
+                          ├─ 사후 원인: θ_g 0.1 s < 덩어리 0.92 s ─▶ C7 ─▶ T4(식 보호) 착상
+                          └─ 원자료 ─▶ C9(prefill 시간 대 식) ─▶ "1.13" (A17에서 철회)
+
+C8(식 규칙) ─▶ C12(kpark_sim) ─▶ 입력 예산 결함 ─▶ C8 수리(Q1 +5.1)
+                                                    │
+E2(K≤1 고정) ─▶ E3(식 보호, CPU) ──────────────────┴─▶ G5 등록 rev1  ◀── 사용자 결정 (1)–(14)
+                                                         │ (감사 r2 = 마지막)
+                                    E4(측정 필드) ───────┤
+                                                         ▼
+                                                   G5 실행(별도 승인)
+                                                         │ 측정 재개 분포 → 재생 FP1 − FN 구간
+                                       ┌─────────────────┼──────────────────┐
+                                    하한 &gt; 0          0 포함              상한 &lt; 0
+                                  FP1 − FN 주       FN − N3 공동 주      FP1 뺌
+                                       └─────────────────┴──────────────────┘
+                                                         ▼
+                                       G6 비교 PREREG(주 지표·라운드) ─▶ G6 Job(별도 승인)
+                                                         ▼
+                                       E5(K&gt;1) ─▶ G7   (G6 봉인 뒤, 보류 권고)
+</pre>
+
+<h2>7. 열린 사용자 결정 (기법·엔진·실험별)</h2>
+<table>
+<tr><th>결정</th><th>걸린 곳</th><th>권고</th></tr>
+<tr><td>G5 rev1: 분기 판정량을 측정 분포 재생 FP1 − FN 구간으로(감사 결정 8)</td><td>G5, T5</td><td>감사 처방대로</td></tr>
+<tr><td>G5 Job 구성(결정 1)</td><td>G5</td><td>한 Job, 창 14개 고정, 약 4.6–4.9 h, 한 노드, 결과는 한 번만 봄</td></tr>
+<tr><td>측정 필드: 엔진에 넣을지, 분석에서 붙일지(결정 10)</td><td>E4, G5</td><td>엔진 측정 필드(E4)</td></tr>
+<tr><td>묶여 재개 출력 일치 기준(결정 11)</td><td>G5 C1a, C2·G8과 연결</td><td>TEST 반복 간 bit-equal + 단독 기준 대비 greedy 토큰 일치</td></tr>
+<tr><td>분기 (나) 새 배수 ρ(결정 12)</td><td>G5 → G6</td><td>삭제</td></tr>
+<tr><td>32k 이상 칸 Q2(결정 14)</td><td>G5 L칸</td><td>유지, "부하 하"는 기술값으로만</td></tr>
+<tr><td>G6 주 지표</td><td>G6, T4·T5</td><td>"둘 다"를 주로, 첫 토큰을 함께 라벨로(근거는 기전만)</td></tr>
+<tr><td>G6 주 짝</td><td>G6</td><td>FN − N3(재개 경로가 없어 꼬리에 영향받지 않음). FP1 − FN은 G5 분기 결과대로</td></tr>
+<tr><td>G6 라운드 수·판정 규칙 형태</td><td>G6</td><td>검출력 표(DESIGN_costgate §6-4)로 결정</td></tr>
+<tr><td>E5(K&gt;1) 순서</td><td>E5, G7</td><td>G6 봉인 뒤로 보류</td></tr>
+<tr><td>T12 짧은 요청 손해 항</td><td>—</td><td>G6 결과 뒤</td></tr>
+<tr><td>선점을 논문 중심으로 유지할지, "선점"의 정의</td><td>전체</td><td>G6 결과 보고 결정. 이득 원천이 출력 보호 정지라 정의 재검토가 필요</td></tr>
+</table>
+
+<h2>8. 이 문서가 하지 않는 것</h2>
+<ul>
+<li>새 계산·새 라벨·새 판정이 없다. 정본(PROJECT_STATUS·CONSENSUS·COSTMODEL)에 반영되지 않았다(main의 promote 몫).</li>
+<li>시뮬레이터 수치는 서빙 이득이 아니다. 인용 금지 목록(C1–C5, PREREG_SERVE rev1 11절, VERDICT_mismatch_cpu_r1)은 각 원문을 따른다.</li>
+</ul>
+</body></html>
