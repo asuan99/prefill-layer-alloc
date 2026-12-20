@@ -15,12 +15,15 @@ layer span × token chunk 2차원 격자로 prefill을 실행하는 엔진과, �
 - 엔진 구현 E0–E2 커밋 `53ca061e`(CPU 전용, GPU 0, 정확성·성능 주장 0): 새 `src/multiplex/layerchunk.py`, `layerchunk_scheduler.patch`(삽입 전용 6 hunk)·`layerchunk_tp_worker.patch`(reinit 전달), sync 블록 `PDMUX_LAYERCHUNK_ENGINE`(조각만 있으면 rc 5, 사이드카 `.layerchunk_engine`). 새 테스트 38 OK. ENGINE_DIGEST: off `8d8f6720` 불변, on `5811ad11`, on+preempt `2030d8c4`, preempt 단독 `8a1443fc` 불변. preempt 패치와 적용 순서 무관(fuzz 0).
 - 전체 회귀 3490건 중 실패 42·오류 30(sgl_kernel 부재·PDMUX_ROOT·미추적 결과·옛 해시 — 원인 판독만, 기준선 실행 안 함).
 - GPU 게이트 위험(구현 보고): ① 비트 일치 기준은 plan 56 또는 piecewise graph off stock(플래그 off는 piecewise 재생 가능) ② no-reinit 변이가 불일치를 못 내면 UNRESOLVED ③ no-stash-skip 변이는 마지막 아닌 chunk에서만 — 긴 프롬프트·radix ON·같은 prefix 재요청 필요 ④ opt-in 없이 빌드한 트리에서 `PDMUX_LAYERCHUNK=1`은 조용히 stock → 하네스가 사이드카 라벨 요구 ⑤ decode_probe는 SPLIT_PREFILL 미계측 ⑥ admin endpoint 미방어 ⑦ sync 스크립트 바이트 변경 → PG/PGU/SV 하네스 봉인은 이 branch에서 깨짐(G6 봉인 목록엔 없음).
+- 구현 독립 리뷰 r1(`reports/layerchunk/REVIEW_impl_r1_2026-12-20.html`): BLOCKER 0·MAJOR 4(M1 logprob 거부로 비트 일치 판정 불가·루프 안 예외 / M2 stash 변이는 radix 재요청 없으면 공허 / M3 reinit 변이는 decode가 돌 때 서버 오류로만 검출 / M4 끼움 장면 배치 크기 맞춤 필요)·MINOR 6·NOTE 5.
+- E3 수정 식·E4 배치 분할 설계(`reports/layerchunk/DESIGN_E3_formula_E4_batch_split_2026-12-20.html`, 미감사): B = 다음 decode 가능 경계까지 시간, 계획 56이면 봉인 식과 같음; E4 권고 O2(다른 prefill은 chunk 경계에서만, 새 장치 없음).
+- GPU 정확성 게이트 PREREG rev0 초안: `workspace/engine-port/results/layerchunk_gate/PREREG_LCGATE_rev0_DRAFT_2026-12-20.html`(boot 9개·약 1.5–2.5 h [유도], 봉인 전).
 ## 다음 행동
-1. 설계·구현 리뷰(review-lead) → GPU 정확성 게이트 PREREG(위험 ①–④ 반영).
+1. 리뷰 수리 커밋(engine-porter 진행 중) + PREREG 설계 감사 r1(claims-auditor 진행 중) → PREREG rev1 → 하네스.
 2. GPU 정확성 게이트 Job(launch.sh dry-run → 사용자 승인).
 3. 갈래 1(Nano PD-mux 출력 일치 게이트)은 이 트랙 우선순위 뒤.
 ## 사용자 결정 대기
-- 없음(아래 결정 반영 중).
+- E3 chunk 축 식 위치: (가) chunk 축 고정 임계값 유지 + 층 축만 새 식 / (나) layerchunk 안에 chunk 축 판단 별도 사본 · 계수 측정을 게이트 Job에 붙일지(권고: PASS 뒤 별도).
 - **결정(2026-12-20, 사용자) 2차**: ① env 이름 `PDMUX_LAYERCHUNK_*` 그대로 확정. ② E3 판단식 수정 필요 — 끊을 수 없는 단위가 층 구간 하나만이 아니라 chunk도 포함되는 2차원 격자이므로 식을 그에 맞게 고친다. ③ 다른 prefill 끼움(E4) 검토 — 여러 요청을 배치 처리하므로 일부 요청은 옮기고 일부는 계속 실행해야 하는데, 둘이 한 배치에 있으면 동기화·재구성 문제가 생길 수 있음 → 확인. ④ 설계·구현 리뷰 진행 + GPU 정확성 게이트 PREREG 작성.
 - **결정(2026-12-20, 사용자)**: "새로운 워크트리를 기반으로 엔진 수정 진행 … 본 트랙에서는 2차원 격자에 대한 설계 및 엔진 수정을 최우선 사항으로" · 이름 `layerchunk` · 기준 preempt-sim HEAD. G6 봉인 파일(`preempt_pb.py`·`preempt_pb_scheduler.patch`)은 이 branch에서도 고치지 않음.
 ## 실행 중·미회수 Job
