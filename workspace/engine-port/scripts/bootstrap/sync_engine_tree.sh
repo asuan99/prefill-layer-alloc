@@ -260,6 +260,46 @@ case "${preempt_engine}" in
     ;;
 esac
 
+# Chunk x layer grid prefill "layerchunk", stages E0-E2 (2026-12-20; dev_tree_edits.md item 45; user decision 2026-12-20 in
+# tracks/layerchunk.md; design reports/layerchunk/DESIGN_layerchunk_engine_2026-12-20.html).  OPT-IN like the preempt block
+# above: applied ONLY when PDMUX_LAYERCHUNK_ENGINE=1, which installs multiplex/layerchunk.py and applies
+# layerchunk_scheduler.patch + layerchunk_tp_worker.patch.  Unset/0 = the pre-existing tree (ENGINE_DIGEST unchanged); a tree
+# that already carries any of the three pieces while the variable is off is REFUSED (rc 5).  Any other value exits 2.
+# The manifest keeps its 30 entries (engine_digest.py fixes K = 30): scheduler.py (entry 10) moves ENGINE_DIGEST; the sidecar
+# label below hashes layerchunk.py, both patches and the installed tp_worker.py (no manifest entry hashes tp_worker.py).
+# Runtime is a SECOND opt-in: on a patched tree nothing changes unless PDMUX_LAYERCHUNK=1 is set in the server env.
+# MUST run after the preempt block only by convention: the scheduler patch shares no context with preempt_pb_scheduler.patch
+# and the two give the same bytes in either order (tests/test_layerchunk_build.py).
+layerchunk_engine="${PDMUX_LAYERCHUNK_ENGINE:-0}"
+layerchunk_sched_patch="${track_root}/src/patches/layerchunk_scheduler.patch"
+layerchunk_tpw_patch="${track_root}/src/patches/layerchunk_tp_worker.patch"
+layerchunk_module="${runtime_python}/sglang/srt/multiplex/layerchunk.py"
+layerchunk_tpw="${runtime_python}/sglang/srt/managers/tp_worker.py"
+case "${layerchunk_engine}" in
+  1)
+    install -D -m 0644 "${track_root}/src/multiplex/layerchunk.py" "${layerchunk_module}"
+    if ! grep -q "maybe_create_layerchunk_controller" \
+      "${runtime_python}/sglang/srt/managers/scheduler.py"; then
+      patch --forward --batch -p1 -d "${runtime_python}" < "${layerchunk_sched_patch}"
+    fi
+    if ! grep -q "PDMUX layerchunk: resume after another forward" "${layerchunk_tpw}"; then
+      patch --forward --batch -p1 -d "${runtime_python}" < "${layerchunk_tpw_patch}"
+    fi
+    ;;
+  0)
+    if [[ -e "${layerchunk_module}" ]] || grep -q "maybe_create_layerchunk_controller" \
+      "${runtime_python}/sglang/srt/managers/scheduler.py" || grep -q "PDMUX layerchunk" "${layerchunk_tpw}"; then
+      echo "ERROR: PDMUX_LAYERCHUNK_ENGINE is off but ${runtime_python} already carries" \
+        "layerchunk (module, scheduler hook or tp_worker edit); rebuild from a pristine tree or set it to 1" >&2
+      exit 5
+    fi
+    ;;
+  *)
+    echo "ERROR: PDMUX_LAYERCHUNK_ENGINE must be 0, 1 or unset (got '${layerchunk_engine}')" >&2
+    exit 2
+    ;;
+esac
+
 mkdir -p "$(dirname "${manifest_path}")"
 # MANIFEST (2026-09-13: 17 -> 24 -> 25 entries; 2026-10-12: -> 27; 2026-10-20: -> 29 -> 30).  Two kinds of line:
 #   (a) installed from tracked source  -- multiplex/*, configs/{mamba2,zamba2},
@@ -371,6 +411,22 @@ if [[ "${preempt_engine}" == 1 ]]; then
   } > "${preempt_label}"
 else
   rm -f "${preempt_label}"
+fi
+
+# Label of the opt-in layerchunk engine (2026-12-20), same convention: written ONLY when PDMUX_LAYERCHUNK_ENGINE=1, removed
+# otherwise.  Covers layerchunk.py and tp_worker.py, which no manifest entry hashes.  A harness that sets PDMUX_LAYERCHUNK=1
+# must require this file: on a tree built without the opt-in the runtime flag is read by nothing (silent stock run).
+layerchunk_label="${manifest_path}.layerchunk_engine"
+if [[ "${layerchunk_engine}" == 1 ]]; then
+  {
+    echo "layerchunk_engine=1"
+    echo "scheduler_patch_sha256=$(sha256sum "${layerchunk_sched_patch}" | cut -d' ' -f1)"
+    echo "tp_worker_patch_sha256=$(sha256sum "${layerchunk_tpw_patch}" | cut -d' ' -f1)"
+    echo "layerchunk_sha256=$(sha256sum "${layerchunk_module}" | cut -d' ' -f1)"
+    echo "tp_worker_sha256=$(sha256sum "${layerchunk_tpw}" | cut -d' ' -f1)"
+  } > "${layerchunk_label}"
+else
+  rm -f "${layerchunk_label}"
 fi
 
 echo "Synced PD-mux runtime: ${runtime_python}"

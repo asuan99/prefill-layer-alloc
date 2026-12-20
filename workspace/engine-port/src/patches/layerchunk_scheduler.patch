@@ -1,0 +1,109 @@
+layerchunk: chunk x layer grid prefill, scheduler hooks (2026-12-20, engine-porter, CPU only; stages E0-E2).
+
+OPT-IN BUILD: applied by scripts/bootstrap/sync_engine_tree.sh ONLY when PDMUX_LAYERCHUNK_ENGINE=1 (which also installs
+sglang/srt/multiplex/layerchunk.py and applies layerchunk_tp_worker.patch).  Unset/0 = the pre-existing tree, ENGINE_DIGEST
+unchanged.  Applied AFTER the preempt block: shares no context with preempt_pb_scheduler.patch (no hunk in
+_get_new_batch_prefill_raw / init_chunked_prefill / is_fully_idle; the abort_request hunk is at the end of the method, the
+preempt one ~60 lines above), so the two apply in either order with --fuzz=0 to the same bytes (tests/test_layerchunk_build.py).
+OPT-IN RUNTIME on a patched tree: PDMUX_LAYERCHUNK=1.  Otherwise maybe_create_layerchunk_controller returns None and each hook
+below is a single `self._pdmux_lc is not None` test (invariant I1).
+Not a performance or correctness claim: the GPU correctness gate (reports/layerchunk/DESIGN_*.html sec 6) has NOT been run.
+
+Hunks (scheduler.py only; Scheduler methods):
+  __init__               construct the controller after the holb probe (every attribute it validates exists by then)
+  get_next_batch_to_run  head: while a chunk is in flight, return the next cell or one decode iteration and skip the body
+                         (I2 / I6: no stash_chunked_request, no last_batch filter / merge, no admission, no preempt hook)
+                         tail: a new EXTEND batch becomes SPLIT_PREFILL with the plan's first cell
+  run_batch              SPLIT_PREFILL dispatch without --enable-pdmux (holb probe bracketed as on the pdmux branch)
+  process_batch_result   head: a non-final cell returns before any processing (I5)
+  abort_request          end: requests of the in-flight chunk get to_finish (I4; cur_batch may be a decode batch)
+  pause_generation       head: a non-in_place pause with a chunk in flight is refused (I4)
+Lines inserted mid-file: every scheduler.py line citation after line 457 moves on a PATCHED tree only.
+Idempotent: grep guard "maybe_create_layerchunk_controller".
+
+--- a/sglang/srt/managers/scheduler.py
++++ b/sglang/srt/managers/scheduler.py
+@@ -457,6 +457,12 @@
+         # See sglang/srt/multiplex/holb_probe.py.
+         self.holb_probe = maybe_create_holb_probe(self)
+ 
++        # PDMUX layerchunk: chunk x layer grid prefill (opt-in build PDMUX_LAYERCHUNK_ENGINE=1; runtime
++        # PDMUX_LAYERCHUNK=1).  None unless the runtime flag is set; every hook below is then one `is None` test.
++        from sglang.srt.multiplex.layerchunk import maybe_create_layerchunk_controller
++
++        self._pdmux_lc = maybe_create_layerchunk_controller(self)
++
+         self.is_initializing = False
+ 
+     def init_model_config(self):
+@@ -2200,6 +2206,13 @@
+         return batch
+ 
+     def get_next_batch_to_run(self) -> Optional[ScheduleBatch]:
++        # PDMUX layerchunk: between two cells of an in-flight chunk the iteration body below does not run
++        # (no stash, no last_batch merge / filter, no admission); next cell or one decode iteration.
++        if self._pdmux_lc is not None and self._pdmux_lc.active is not None:
++            ret = self._pdmux_lc.between_cells(self)
++            set_schedule_time_batch(ret)
++            return ret
++
+         self._abort_on_waiting_timeout()
+         self._abort_on_running_timeout()
+         if self.dllm_config is not None:
+@@ -2301,6 +2314,10 @@
+         # Handle ngram embedding
+         ret = self._maybe_prepare_ngram_embedding(ret)
+ 
++        # PDMUX layerchunk: a new prefill extend batch runs as cells (SPLIT_PREFILL)
++        if self._pdmux_lc is not None:
++            ret = self._pdmux_lc.on_batch_formed(self, ret)
++
+         if ret:
+             set_schedule_time_batch(ret)
+ 
+@@ -2743,6 +2760,17 @@
+                     # The future value, usually for next batch preparation
+                     # Current implementation strictly synchronizes the seq_lens
+                     batch.seq_lens = batch_result.next_draft_input.new_seq_lens
++            elif self._pdmux_lc is not None and batch.forward_mode.is_split_prefill():
++                # PDMUX layerchunk: one cell [split_index, split_index + split_forward_count)
++                _holb = (
++                    self.holb_probe.begin(batch, self.running_batch)
++                    if self.holb_probe is not None
++                    else None
++                )
++                batch_result = self._pdmux_lc.run_cell(self, batch)
++                if _holb is not None:
++                    self.holb_probe.end(_holb)
++                future_indices_or_next_token_ids = batch_result.next_token_ids
+             elif self.enable_pdmux and batch.forward_mode.is_split_prefill():
+                 _holb = (
+                     self.holb_probe.begin(batch, self.running_batch)
+@@ -2859,6 +2887,9 @@
+         batch: ScheduleBatch,
+         result: Union[GenerationBatchResult, EmbeddingBatchResult],
+     ):
++        # PDMUX layerchunk: a non-final cell has no result to process (no sample, no cache update)
++        if self._pdmux_lc is not None and self._pdmux_lc.after_forward(self, batch, result):
++            return
+         if batch.forward_mode.is_decode():
+             self.process_batch_result_decode(batch, result)
+         elif batch.forward_mode.is_extend():
+@@ -3301,10 +3332,17 @@
+                 logger.debug(f"Abort running request. {req.rid=}")
+                 req.to_finish = FINISH_ABORT()
+ 
++        # PDMUX layerchunk: requests of an in-flight chunk finish after its last cell
++        if self._pdmux_lc is not None:
++            self._pdmux_lc.on_abort(recv_req, FINISH_ABORT)
++
+     def _pause_engine(self) -> Tuple[List[Req], int]:
+         raise NotImplementedError()
+ 
+     def pause_generation(self, recv_req: PauseGenerationReqInput):
++        # PDMUX layerchunk: only an in_place pause leaves an in-flight chunk intact
++        if self._pdmux_lc is not None:
++            self._pdmux_lc.on_pause(recv_req)
+         self._engine_paused = True
+ 
+         if recv_req.mode == "in_place":

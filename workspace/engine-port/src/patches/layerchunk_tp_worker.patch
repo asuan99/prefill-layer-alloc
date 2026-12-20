@@ -1,0 +1,35 @@
+layerchunk: reinit_attn_backend through TpModelWorker.forward_batch_split_prefill (2026-12-20, engine-porter, CPU only).
+
+OPT-IN BUILD with layerchunk_scheduler.patch (PDMUX_LAYERCHUNK_ENGINE=1).  The keyword defaults to False, so the only other
+caller (multiplex/multiplexing_mixin.py event_loop_pdmux, through Scheduler.run_batch) is unchanged.  ModelRunner.forward
+already accepts reinit_attn_backend (model_runner.py:2754) and forward_split_prefill re-runs
+attn_backend.init_forward_metadata when it is True (model_runner.py:2715).  tp_worker.py is NOT a manifest entry: the
+sidecar label <manifest>.layerchunk_engine records the installed file's sha256.
+Idempotent: grep guard "PDMUX layerchunk: resume after another forward".
+
+--- a/sglang/srt/managers/tp_worker.py
++++ b/sglang/srt/managers/tp_worker.py
+@@ -533,7 +533,11 @@
+                 expert_distribution_metrics=out.expert_distribution_metrics,
+             )
+ 
+-    def forward_batch_split_prefill(self, batch: ScheduleBatch):
++    def forward_batch_split_prefill(
++        self,
++        batch: ScheduleBatch,
++        reinit_attn_backend: bool = False,  # PDMUX layerchunk: resume after another forward
++    ):
+         if batch.split_index == 0:
+             model_worker_batch = batch.get_model_worker_batch()
+             forward_batch = ForwardBatch.init_new(model_worker_batch, self.model_runner)
+@@ -543,7 +547,9 @@
+             model_worker_batch = batch.get_model_worker_batch(batch.seq_lens_cpu_cache)
+ 
+         out = self.model_runner.forward(
+-            batch.split_forward_batch, split_forward_count=batch.split_forward_count
++            batch.split_forward_batch,
++            reinit_attn_backend=reinit_attn_backend,
++            split_forward_count=batch.split_forward_count,
+         )
+         logits_output, can_run_cuda_graph = out.logits_output, out.can_run_graph
+         if logits_output:

@@ -847,3 +847,40 @@ by `results/stock_baseline/HARNESS_DIGEST.txt`); the variable reaches sync throu
   Module sha256 `eb99bbfc...` -> `90d06dadc503dd35c92c7369d1b1019858c331b2063a27974e79fbc4777793ac`.  Tests: engine-free
   `test_validate_mixed_chunk_only_order_only` (fails on a scratch copy whose allowance is widened to PB without the K=0/no-gate
   condition) and World-based `test_C11b_...` (skips without a local engine tree); pin + pb + cost 81 OK.
+
+## Chunk x layer grid prefill "layerchunk" E0-E2, OPT-IN (2026-12-20, GPU 0, user decision 2026-12-20 in `tracks/layerchunk.md`)
+
+45. **NEW tracked source + 2 patches, opt-in build** `src/multiplex/layerchunk.py` (installed as `sglang/srt/multiplex/layerchunk.py`),
+    `src/patches/layerchunk_scheduler.patch` (scheduler.py, insert-only: `__init__` after the holb probe, `get_next_batch_to_run` head
+    + tail, `run_batch` SPLIT_PREFILL dispatch without `--enable-pdmux`, `process_batch_result` head, `abort_request` end,
+    `pause_generation` head) and `src/patches/layerchunk_tp_worker.patch` (`TpModelWorker.forward_batch_split_prefill` gains
+    `reinit_attn_backend=False`, passed to `ModelRunner.forward`), applied by `sync_engine_tree.sh` ONLY when
+    **`PDMUX_LAYERCHUNK_ENGINE=1`**, after the preempt block.  Unset/`0` leaves the tree untouched; off on a tree that carries any
+    of the three pieces (module, marker `maybe_create_layerchunk_controller`, tp_worker marker `PDMUX layerchunk`) exits 5; any
+    other value exits 2.  `install_runtime.sh` unchanged.  `preempt_pb.py` / `preempt_pb_scheduler.patch` unchanged (G6 bytes).
+- The scheduler patch shares no context with `preempt_pb_scheduler.patch`; both orders apply with `--fuzz=0` and give the same
+  bytes (`tests/test_layerchunk_build.py::test_both_opt_ins_commute`); also applies on top of `pd_decode_retract_hybrid_state.patch`.
+- Runtime is a second opt-in: nothing changes unless `PDMUX_LAYERCHUNK=1`.  Knobs (provisional names, one constants block in the
+  module): `PDMUX_LAYERCHUNK_PLAN` (`full`/`56` = one cell, `14,28,42`, `every:K`), `_LEAD` (issue-lead limit in cells, CUDA event
+  per non-final cell), `_FORCE=SEL:LAYER:D` (E2 forced decode interleave; SEL `all`/`last`/ordinal), `_LOG` (JSONL per cell),
+  `_LOG_GPU` (timed event pair per cell).  Any knob without `PDMUX_LAYERCHUNK=1` raises (no silent stock run); `_DECODE_GATE` (E3)
+  refused in this build; `_FORCE` with `PDMUX_PREEMPT_PB`/`_GATE` refused.  Mutation switches for the GPU gate
+  `_MUT_NO_REINIT` (needs FORCE) and `_MUT_NO_STASH_SKIP` (needs >= 2 cells) refused unless `PDMUX_LAYERCHUNK_MUTATION_GATE=1`.
+  Fail-fast list: preempt_pb's UNSUPPORTED + attention CP, DP attention, ngram embedding, non-generation model, model without
+  `forward_split_prefill`, `SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY`; per batch return_logprob / prefill-only / grammar /
+  return_hidden_states / input_embeds / multimodal.
+- With the runtime flag on, EVERY prefill extend batch runs eager through the split path (also plan `56`): the piecewise prefill
+  CUDA graph is never used for prefill.  Decode CUDA graph unchanged.
+- Manifest stays 30 entries.  ENGINE_DIGEST (sync on a scratch copy of the local dev tree, 2026-12-20): unset/`0` -> `8d8f6720...`
+  (unchanged; also equal to the parent commit's sync script output, test `test_off_digest_equals_parent_script`);
+  `=1` -> `5811ad1170a4146240d41df323c2244ee232c9c031017e589d176be6e6b9873b`; `=1` with `PDMUX_PREEMPT_ENGINE=1` ->
+  `2030d8c4b3db8002ffdc275ddaee61f1e415d184cb3060a3e92c4b6fb40985d8` (`PDMUX_PREEMPT_ENGINE=1` alone stays `8a1443fc...`).
+  Label `<manifest>.layerchunk_engine` (only with `=1`): both patch sha256s + installed `layerchunk.py` + installed `tp_worker.py`
+  (no manifest entry hashes either file; a module-only change moves the label, not the digest).  A harness that sets
+  `PDMUX_LAYERCHUNK=1` must require the label (on a default tree the runtime flag is read by nothing).
+- Line citations: every scheduler.py line after 457 and tp_worker.py after 536 moves on a PATCHED tree only; the local live dev
+  tree stays at the default build.
+- CPU regression: `tests/test_layerchunk.py` (config, refusals, the patched engine methods on a fake world incl. OFF == unpatched,
+  plan 56 == stock schedule, I2-I6 call order, abort / pause / retract, lead events, records, 4 mutants) and
+  `tests/test_layerchunk_build.py` (opt-in matrix, rc 5 per piece, commutation, reverse, label, digest).  GPU correctness gate
+  (design sec 6): NOT RUN.
