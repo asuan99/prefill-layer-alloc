@@ -21,7 +21,7 @@
 - 12-14 엔진 착수(`results/preempt_sim/DECISION_2026-12-14_engine_start.md`) · 12-15/16 서빙 설계·Job 시간 제한 없음·P 면책(PREREG_SERVE rev1 0·0-1절) · 12-16 Job A·B 승인(완료).
 - 12-18~12-19(이 세션 대화): 감사 규칙 단일 점·구간(main 7e1baeff) · 결함 수리 재계산 · 비용 식 보호 엔진 착수 · GPU 관문 rev1 권고안 · arm 이름 변경 + 기준선 추가 · 섞인 반복 칸 추가·측정 뒤 재생 재등록·적응덩어리 엔진은 그 뒤 · 하네스 결정 4건 · S2 변형 방식 (다) · 분석기 U1–U6. 원문은 각 PREREG·AUDIT의 "사용자 결정" 문단.
 ## 다음 행동
-1. G6 PREREG rev1.1(`results/preempt_engine/PREREG_G6_SERVE_DRAFT_2026-12-20.html`; 설계 감사 r1 NO-GO → r2 GO-with-repairs; arm F0·N3 기술값 + FN·FP1 판정, 8 Job × 1 라운드 × 4칸, Job당 약 62.8분·합계 약 8.4 h) → G6 하네스(`g6_spec/runner/job/analyze/mkseal`, 12-20 사용자 "G6 하네스 작성 진행") → 하네스 감사 r1 GO-with-repairs(`AUDIT_g6_harness_r1_2026-12-20.md`, MAJOR 3·MINOR 5) **수리 완료**(사본 규칙·TERMINATED·버린 사본 결함 승계·`--final`, raw별 출처 검사, 등록 추가 표시·분위·seed, replay_entered, 같은 8창 재생 기준 `g6_replay_ref.py`, TZ=UTC, chunk 토큰 계수) → 하네스 감사 r2(마지막, 수리 diff만) → 사용자 봉인 확인 → `PREREG_G6_SERVE_rev1_*.html` + `g6_mkseal.sh` → dry-run → 제출 승인.
+1. **G6 봉인 완료**(`932af185`: `results/preempt_engine/PREREG_G6_SERVE_rev1_2026-12-20.html` + `G6_HARNESS_SHA256` 46파일; 설계 감사 r1 NO-GO → r2 GO-with-repairs, 하네스 감사 r1·r2 GO-with-repairs 수리 `644574c8`·`5a1ffdc1`, 봉인 사본 시험 227 OK) → dry-run 완료(Job 1, a100x1) → **제출 승인 대기**(8 Job × 1 round × 4칸 F0·N3·FN·FP1, Job당 약 63분, 재실행 예산 index당 1회) → 회수 8개 → `g6_analyze.py`.
 ## 사용자 결정 대기
 - 없음(G6: 12-20 재실행 예산 1회·강제 종료 사실 기재 결정 → R1–R4 수리 `5a1ffdc1` → 봉인; 제출 승인은 dry-run 뒤).
 - 없음(G6 설계). U1 = Sarathi arm 제거로 해소(`results/preempt_sim/DECISION_2026-12-20_G6_preconditions.md` 추가 결정). 다음 사용자 확인 = G6 봉인·dry-run·제출 승인.
