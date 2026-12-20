@@ -1,10 +1,10 @@
-"""Registered values of the layerchunk correctness GPU gate (collection side), in ONE place.  PREREG_LCGATE rev1.1 (results/layerchunk_gate/PREREG_LCGATE_rev1.1_DRAFT_2026-12-20.html;
-section numbers below are that file's).  Engine = src/multiplex/layerchunk.py @4f94a494.  CPU only; nothing here is a verdict.
+"""Registered values of the layerchunk correctness GPU gate (collection side), in ONE place.  PREREG_LCGATE rev1.2 (results/layerchunk_gate/PREREG_LCGATE_rev1.2_2026-12-21.html;
+section numbers below are that file's; rev1.1 DRAFT is superseded).  Engine = src/multiplex/layerchunk.py @4f94a494.  CPU only; nothing here is a verdict.
 
 Rules of this file
   * every registered number / string lives here; lcg_runner.py and lcg_job.sh read it (the job script through `lcg_runner.py`), nothing is retyped;
   * the engine's env-variable NAMES are imported from layerchunk.py (loaded by path), never typed;
-  * an OPEN placeholder (None, or a PREREG that is still a DRAFT) makes `seal_problems()` non-empty, which makes `lcg_runner.py seal-check` fail
+  * an OPEN placeholder (a PREREG that is still a DRAFT, or missing / not unique) makes `seal_problems()` non-empty, which makes `lcg_runner.py seal-check` fail
     (rc 16 in lcg_job.sh) and `lcg_mkseal.sh` refuse.  A harness-time decision that is made here is marked [CPU] with its derivation in
     NOTE_lcg_harness_cpu_decisions_2026-12-21.txt.
 """
@@ -123,12 +123,7 @@ VR = {"k": 1, "l": 14}                                  # V1: FORCE 3:14:<D>, ca
 ABORT_A_LEN = 65536
 ABORT_A_CELL_AT = 0                                     # [CPU] abort (a) fires right after the FIRST cell record of the request's second chunk
 POST_ABORT_LEN = 8192
-R_DEC_N, R_DEC_LEN, R_DEC_OUT = 8, 4096, 2048
-R_B_LEN, R_B_OUT = 32768, 64
-R_BASE_TOKENS = R_B_LEN + R_DEC_N * R_DEC_LEN           # 65536
-R_M_LADDER = (1024, 4096, 16384)
-R_FORCE = "10:14:64"                                    # R2: warmup 0, decoders 1-8, B chunk 0 = 9, chunk 1 = 10
-R_DEC_FIRST_TOKEN_WAIT_S = 600.0
+# G8 (retract) and its AR boot are DROPPED from the gate by user decision 2026-12-21 (PREREG rev1.2 sec 0-rev1.2 (a)); no retract / KV-squeeze constant exists here.
 G9_KINDS = ("logprob", "max_new_tokens0", "regex", "return_hidden_states", "input_embeds")
 G9_ENGINE_KINDS = ("logprob", "max_new_tokens0", "regex")                       # R6: engine request_refusal; the other two are refused by the tokenizer first
 G9_SUPPORTED_LEN, G9_UNSUPPORTED_LEN = 32768, 512
@@ -136,11 +131,6 @@ G9_WEIGHT_UPDATE_PAUSE_BRACKET = True   # [CPU] see NOTE: without /pause_generat
                                         # (tokenizer_manager.py:513, :1419-1425), so the engine's in-flight refusal could never be reached; flush_cache has no such lock.
 G9_PAUSE_BODY = {"mode": "in_place"}
 G9_FLUSH_EXPECT_STATUS = 400
-# Open decision (blocks sealing): the registered m candidates cannot realize a retraction inside the B stop window (derivation in the NOTE, section 2).  None = not decided.
-# Set to the string "KEEP_REGISTERED_CANDIDATES" (G8 will be NOT_REALIZED by construction, accepted) or put a re-registered rule here once PREREG decides.
-G8_KV_SQUEEZE_DECISION = None
-RETRACT_RX = r"^\[(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)\.(\d{3})[^\]]*\] KV cache pool is full\. Retract requests\."
-RETRACT_BOUNDARY_S = 0.001                               # R3: within +-1 ms of a window boundary counts as outside
 ON_LINE_RX = r"PDMUX layerchunk ON plan=(\S+) cells="
 
 
@@ -159,9 +149,6 @@ def _registry() -> dict:
     for nA, _ in I_LADDER:
         d[f"IA{nA}"] = I_A_LEN
     d["IB"] = I_B_LEN
-    for j in range(R_DEC_N):
-        d[f"RD{j}"] = R_DEC_LEN
-    d["RB"] = R_B_LEN
     d["ABA"] = ABORT_A_LEN
     d["PA"] = POST_ABORT_LEN
     d["PB"] = POST_ABORT_LEN
@@ -191,8 +178,8 @@ def prompt_sha(ids) -> str:
 RUNTIME_PLAN = {"A0": None, "A56": "56", "A3": "14,28,42", "A1": "every:1"}
 
 
-def _boot(row, bid, tree, runtime, scenes, force=None, mut=None, mtt=None, ladder=None, params=None, death_is_evidence=False):
-    return {"id": bid, "row": row, "tree": tree, "runtime": runtime, "force": force, "mut": mut, "scenes": list(scenes), "max_total_tokens": mtt,
+def _boot(row, bid, tree, runtime, scenes, force=None, mut=None, ladder=None, params=None, death_is_evidence=False):
+    return {"id": bid, "row": row, "tree": tree, "runtime": runtime, "force": force, "mut": mut, "scenes": list(scenes),
             "ladder": ladder, "cand": 0, "params": params or {}, "death_is_evidence": death_is_evidence}
 
 
@@ -209,19 +196,8 @@ def i_candidate(boot: dict, i: int) -> dict:
     return b
 
 
-def r_candidate(boot: dict, i: int) -> dict:
-    m = boot["ladder"][i]
-    b = json.loads(json.dumps(boot))
-    b["params"]["m"] = m
-    b["max_total_tokens"] = R_BASE_TOKENS + m
-    b["cand"] = i
-    if i:
-        b["id"] = f"{boot['id'].split('_c')[0]}_c{i}"
-    return b
-
-
 def make_plan() -> dict:
-    """The 20 registered boots, first candidate of every laddered boot.  Retry boots (candidates 1, 2) are generated by the runner from `ladder`."""
+    """The 19 registered boots (rev1.2: no AR boot), first candidate of every laddered boot.  Retry boots (candidates 1, 2) are generated by the runner from `ladder`."""
     base_scenes = ["G6", "S", "M"]
     boots = [
         _boot(1, "U1", "U", None, base_scenes + ["REF"]),
@@ -242,10 +218,9 @@ def make_plan() -> dict:
     b["force"] = f"{FORCE_ORD0 + IAB['k']}:{IAB['l']}:{D}"
     boots.append(b)
     boots.append(_boot(17, "U2", "U", None, base_scenes + ["REF"]))
-    boots.append(r_candidate(_boot(18, "AR", "A", "14,28,42", ["R"], force=R_FORCE, ladder=R_M_LADDER, params={}), 0))
-    boots.append(i_candidate(_boot(19, "VR", "A", "14,28,42", ["I"], mut="no_reinit", ladder=I_LADDER, params=dict(VR), death_is_evidence=True), 0))
-    boots.append(_boot(20, "VS", "A", "14,28,42", ["G6"], mut="no_stash_skip", death_is_evidence=True))
-    return {"job": JOB, "prereg": "rev1.1", "boots": boots}
+    boots.append(i_candidate(_boot(18, "VR", "A", "14,28,42", ["I"], mut="no_reinit", ladder=I_LADDER, params=dict(VR), death_is_evidence=True), 0))
+    boots.append(_boot(19, "VS", "A", "14,28,42", ["G6"], mut="no_stash_skip", death_is_evidence=True))
+    return {"job": JOB, "prereg": "rev1.2", "boots": boots}
 
 
 def plan_sha(plan: dict) -> str:
@@ -274,8 +249,6 @@ def boot_server_env(boot: dict, log_path=None) -> dict:
 
 def server_argv(boot: dict) -> list:
     a = ["-m", "sglang.launch_server", "--model-path", MODEL_ID, "--revision", MODEL_REV] + list(SERVER_FLAGS) + ["--host", HOST, "--port", str(PORT)]
-    if boot.get("max_total_tokens"):
-        a += ["--max-total-tokens", str(boot["max_total_tokens"])]
     return a
 
 
@@ -287,7 +260,6 @@ def u_reference_requests() -> list:
     """Solo reference requests of the U boots beyond G6 / S / M (scene REF): [(key, tag, max_new)] in run order."""
     out = [(f"IA{nA}", f"IA{nA}", nA) for nA, _ in I_LADDER]
     out.append(("IB", "IB", I_B_OUT))
-    out.append(("RB", "RB", R_B_OUT))
     out.append(("ABA", "ABA", I_B_OUT))
     out.append(("PA", "PA", I_B_OUT))
     out.append(("PB", "PB", I_B_OUT))
@@ -304,14 +276,22 @@ LCG_SEAL_FILES = (
     "scripts/bootstrap/sync_engine_tree.sh", "scripts/bootstrap/engine_digest.py", "scripts/vessl/install_runtime.sh", "scripts/vessl/engine_tree.py",
     "env/devtree_manual_edits.patch", "env/sglang_v0.5.10_python_tree.sha256",
 )
-LCG_SEAL_PREREG_GLOB = str(ENG / "results" / "layerchunk_gate" / "PREREG_LCGATE_rev1.1_*.html")      # exactly one match; a name containing DRAFT is an open placeholder
+LCG_SEAL_PREREG_GLOB = str(ENG / "results" / "layerchunk_gate" / "PREREG_LCGATE_rev1.2_*.html")      # exactly one match; a name containing DRAFT is an open placeholder
+
+
+EXPECTED_BOOT_IDS = ("U1", "A0", "A56", "A3", "A1", "IA1_k0_l13", "IA1_k2_l14", "IA1_k3_l15", "IA1_k0_l15", "IA1_k2_l13", "IA1_k3_l14",
+                     "IA3_k0_l14", "IA3_k3_l42", "IA3_k2_l42", "IA3_k3_l14", "IAB", "U2", "VR", "VS")      # PREREG rev1.2 sec 3-7: 19 boots, no AR (G8 dropped, user decision 2026-12-21)
 
 
 def seal_problems() -> list:
-    """Open placeholders / drift.  Non-empty = the harness is not sealable and a sealed Job refuses (rc 16)."""
+    """Open placeholders / drift.  Non-empty = the harness is not sealable and a sealed Job refuses (rc 16).  Empty when nothing is open."""
     p = []
-    if G8_KV_SQUEEZE_DECISION is None:
-        p.append("G8_KV_SQUEEZE_DECISION open: the registered m candidates cannot realize a retraction in the B stop window (NOTE section 2); PREREG owner decides")
+    plan = make_plan()
+    ids = tuple(b["id"] for b in plan["boots"])
+    if ids != EXPECTED_BOOT_IDS:
+        p.append(f"plan boots {ids} != the 19 registered in PREREG rev1.2 sec 3-7 (an AR / retract boot must not be reintroduced without a new registration)")
+    if any("R" in b["scenes"] or b.get("max_total_tokens") for b in plan["boots"]):
+        p.append("plan carries a retract scene or a max_total_tokens lever (G8 is dropped in rev1.2)")
     pre = sorted(glob.glob(LCG_SEAL_PREREG_GLOB))
     if len(pre) != 1:
         p.append(f"{len(pre)} PREREG files match {Path(LCG_SEAL_PREREG_GLOB).name} (need exactly one)")

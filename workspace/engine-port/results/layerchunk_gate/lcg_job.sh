@@ -1,7 +1,7 @@
 #!/bin/bash
-# Job target of the layerchunk correctness GPU gate (collection side), PREREG_LCGATE rev1.1.  NOT SEALED YET: LCG_HARNESS_SHA256 is written by lcg_mkseal.sh once lcg_spec.seal_problems() is empty
-# (open decisions + a non-DRAFT PREREG).  Submitting needs the user's approval of each Job (launch.sh dry-run -> approval -> --submit); nothing here submits.
-# One Job = 20 registered boots + boot-level candidate retries, each boot a fresh server of tree U (unpatched) or tree A (layerchunk build), same node:
+# Job target of the layerchunk correctness GPU gate (collection side), PREREG_LCGATE rev1.2.  NOT SEALED YET: LCG_HARNESS_SHA256 is written by lcg_mkseal.sh once lcg_spec.seal_problems() is empty
+# (a non-DRAFT PREREG, unchanged engine bytes).  Submitting needs the user's approval of each Job (launch.sh dry-run -> approval -> --submit); nothing here submits.
+# One Job = 19 registered boots (rev1.2: no AR boot) + boot-level candidate retries, each boot a fresh server of tree U (unpatched) or tree A (layerchunk build), same node:
 #
 #   launch.sh --campaign layerchunk_gate --target workspace/engine-port/results/layerchunk_gate/lcg_job.sh --env PDMUX_LCG_SEALED=1
 #

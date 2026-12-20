@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runner (collection side) of the layerchunk correctness GPU gate Job, PREREG_LCGATE rev1.1.  lcg_job.sh gates it.  CPU-testable: every I/O object is injectable (tests use a loopback fake server).
+"""Runner (collection side) of the layerchunk correctness GPU gate Job, PREREG_LCGATE rev1.2.  lcg_job.sh gates it.  CPU-testable: every I/O object is injectable (tests use a loopback fake server).
 
   lcg_runner.py plan [--json]
   lcg_runner.py seal-check                          rc 0 only when lcg_spec.seal_problems() is empty
@@ -8,7 +8,7 @@
   lcg_runner.py tree-check --py PY --tree-u DIR --tree-a DIR     `import sglang` resolves under each tree dir; layerchunk.py installed (A, == the commit's) / absent (U)  (rc 20)
   lcg_runner.py run --out RAW --py PY --cache-root DIR --tree-u DIR --tree-a DIR --snapshot DIR [--resume-from RAW] [--boots ID,..]
 
-One Job = the 20 boots of lcg_spec.make_plan (sec 3-7) + boot-level candidate retries (sec 3-2 laddered (n_A, D); sec 3-5 laddered m; R7 for VR), each boot a FRESH server of its tree.
+One Job = the 19 boots of lcg_spec.make_plan (sec 3-7; rev1.2: no AR boot) + boot-level candidate retries (sec 3-2 laddered (n_A, D); R7 for VR), each boot a FRESH server of its tree.
 Per boot: spawn -> ready (`fired up` line + /health 200; SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION=0 so /health is no generation) -> server_args dump / pinned-args check -> scenes -> idle -> stop.
 No client warm-up request: the server's own warm-up is ordinal 0 (R1).  Registered scenes only; every output (token ids + output-token logprobs) of every request is stored in requests.jsonl.
 This file does REALIZATION BOOKKEEPING (is the registered window / ordinal / abort point reached?  needed to choose the next candidate) and NOTHING else: no output comparison, no verdict (lcg_analyze.py, after the seal).
@@ -19,7 +19,6 @@ Nothing here prints the environment (the env dump keeps only registered name pre
 from __future__ import annotations
 
 import argparse
-import calendar
 import hashlib
 import http.client
 import json
@@ -40,7 +39,6 @@ import lcg_spec as S  # noqa: E402
 EXIT_OK, EXIT_SETUP, EXIT_PREFLIGHT, EXIT_CONFIG, EXIT_BOOT, EXIT_ABORT, EXIT_ENGINE, EXIT_TERMINATED = 0, 2, 13, 16, 17, 19, 20, 143
 BOOT_SUMS = "BOOT_SHA256SUMS"
 _ON_RX = re.compile(S.ON_LINE_RX)
-_RETRACT_RX = re.compile(S.RETRACT_RX, re.M)
 _SECRET = re.compile(S.SECRET_RX, re.I)
 
 
@@ -547,22 +545,6 @@ def scene_abort_b(sc: SceneCtx) -> dict:
     return {"force_ord": force_ord, "abort_sent_wall": sent, "abort_sent": hit is not None, "B_rid": sc.rid("I:B"), "A_rid": sc.rid("I:A")}
 
 
-def scene_r(sc: SceneCtx) -> dict:
-    """8 decode requests (4096 in, 2048 out), each sent after the previous one's first token (ordinals 1-8), then B (32768, 64 out; chunk 1 = ordinal 10 = FORCE).  KV pressure only."""
-    sc.idle()
-    jobs = []
-    for j in range(S.R_DEC_N):
-        jb = sc.go(f"R:D{j}", f"RD{j}", S.R_DEC_OUT, "R")
-        jb.first.wait(S.R_DEC_FIRST_TOKEN_WAIT_S)
-        jobs.append(jb)
-    jbb = sc.go("R:B", "RB", S.R_B_OUT, "R")
-    jbb.join(sc.ctx.request_timeout)
-    for jb in jobs:
-        jb.join(sc.ctx.request_timeout)
-    sc.idle()
-    return {"B_rid": sc.rid("R:B"), "decoder_rids": [sc.rid(f"R:D{j}") for j in range(S.R_DEC_N)]}
-
-
 def g9_unsupported_body(kind: str, rid: str) -> dict:
     sp = {"temperature": 0, "max_new_tokens": 8, "ignore_eos": True}
     if kind == "input_embeds":
@@ -620,19 +602,10 @@ def scene_g9(sc: SceneCtx) -> dict:
     return res
 
 
-SCENES = {"G6": scene_g6, "S": scene_s, "M": scene_m, "REF": scene_ref, "G9": scene_g9, "ABORT_A": scene_abort_a, "I": scene_i, "ABORT_B": scene_abort_b, "R": scene_r}
+SCENES = {"G6": scene_g6, "S": scene_s, "M": scene_m, "REF": scene_ref, "G9": scene_g9, "ABORT_A": scene_abort_a, "I": scene_i, "ABORT_B": scene_abort_b}
 
 
 # ------------------------------------------------------------------ log parsing / realization bookkeeping ---------------------------------------------
-def retract_times(log_text: str) -> list:
-    """Epoch seconds (the server process's TZ is lcg_spec's TZ=UTC) of every 'KV cache pool is full. Retract requests.' line (SGLANG_LOG_MS=1: ms stamp)."""
-    out = []
-    for m in _RETRACT_RX.finditer(log_text):
-        y, mo, d, h, mi, s, ms = (int(x) for x in m.groups())
-        out.append(calendar.timegm((y, mo, d, h, mi, s)) + ms / 1000.0)
-    return out
-
-
 def _chunk_ends(recs):
     return [r for r in recs if r.get("ev") == "chunk_end"]
 
@@ -685,24 +658,6 @@ def real_i(recs, force_ord: int, k: int, b_rid: str, mutated: bool = False, expe
                 why.append("interleave_skipped_empty did not rise (A did not end inside the window)")
     return {"realized": not why, "why": why, "pre_b_chunk_ends": pre, "b_chunk_ends": len(bce),
             "stop_index": stop_i, "interleaved_before": (nxt or {}).get("interleaved_before"), "reinit_next": (nxt or {}).get("reinit")}
-
-
-def real_ar(recs, log_text: str, b_rid: str, force_ord: int = 10, k: int = 1) -> dict:
-    why = []
-    info = real_i(recs, force_ord, k, b_rid, expect_pre=1 + S.R_DEC_N, interleave_checks=False)
-    why += info["why"]
-    stop_i = info["stop_index"]
-    times = retract_times(log_text)
-    inside = []
-    if stop_i is not None:
-        nxt = next((r for r in recs[stop_i + 1:] if r.get("ev") == "cell" and r.get("ord") == force_ord), None)
-        if nxt is not None:
-            lo, hi = recs[stop_i]["wall"], nxt["wall"]
-            inside = [t for t in times if t - lo > S.RETRACT_BOUNDARY_S and hi - t > S.RETRACT_BOUNDARY_S]
-            info["window_wall"] = [lo, hi]
-    if not inside:
-        why.append(f"no 'KV cache pool is full. Retract requests.' line inside [stop wall, next cell wall] ({len(times)} such lines in the log)")
-    return {"realized": not why, "why": why, "retract_times": times, "retract_inside": inside, "i_info": info}
 
 
 def real_abort_a(recs, target_ord: int, rid: str, n_cells: int) -> dict:
@@ -803,16 +758,15 @@ def boot_validity(boot: dict, log_text: str, recs: list, probe_file: str, tree_r
 
 
 def pin_args(info: dict, boot: dict) -> dict:
-    """Registered cross-boot equality set (sec 2).  max_total_tokens is the ServerArgs field (None unless --max-total-tokens is given) and is excluded on the AR boot only."""
+    """Registered cross-boot equality set (sec 2).  max_total_tokens is the ServerArgs field (None: no boot passes --max-total-tokens since rev1.2) and is compared like the others."""
     pins = {k: info.get(k) for k in S.PIN_KEYS}
     pins.update({k: v for k, v in info.items() if "mamba" in k})
     return pins
 
 
 def pins_differ(first: dict, pins: dict, boot: dict) -> list:
-    """Keys that differ between the first boot's pins and this boot's; max_total_tokens is not compared on the AR boot (--max-total-tokens is its registered lever)."""
-    skip = {"max_total_tokens"} if boot.get("max_total_tokens") else set()
-    return sorted(k for k in (set(first) | set(pins)) - skip if first.get(k) != pins.get(k))
+    """Keys that differ between the first boot's pins and this boot's (every pinned key, max_total_tokens included: rev1.2 has no boot with a KV lever)."""
+    return sorted(k for k in (set(first) | set(pins)) if first.get(k) != pins.get(k))
 
 
 def covariates(info: dict) -> dict:
@@ -863,8 +817,6 @@ def realization_of(boot: dict, sc: SceneCtx, scene_res: dict, recs: list, reqs: 
     for s in boot["scenes"]:
         if s == "I":
             part = real_i(recs, S.FORCE_ORD0 + p["k"], p["k"], scene_res["I"]["B_rid"], mutated=boot["mut"] == "no_reinit")
-        elif s == "R":
-            part = real_ar(recs, log_text, scene_res["R"]["B_rid"])
         elif s == "ABORT_A":
             part = real_abort_a(recs, scene_res["ABORT_A"]["target_ord"], scene_res["ABORT_A"]["rid"], S.n_cells(boot["runtime"]))
         elif s == "ABORT_B":
@@ -877,7 +829,7 @@ def realization_of(boot: dict, sc: SceneCtx, scene_res: dict, recs: list, reqs: 
         else:
             continue
         out["parts"][s] = part
-        if "realized" in part and not part["realized"] and s in ("I", "R", "ABORT_A", "ABORT_B"):
+        if "realized" in part and not part["realized"] and s in ("I", "ABORT_A", "ABORT_B"):
             out["realized"] = False
     last_c = next((r["c"] for r in reversed(recs) if isinstance(r.get("c"), dict)), {})
     out["final_counters"] = last_c
@@ -1032,7 +984,7 @@ def next_candidate(boot: dict, res: dict):
     i = boot["cand"] + 1
     if i >= len(lad):
         return None
-    return S.r_candidate(boot, i) if boot["id"].startswith("AR") else S.i_candidate(boot, i)
+    return S.i_candidate(boot, i)
 
 
 def done_result(out: Path, carried: Path, boot_id: str):
@@ -1171,7 +1123,7 @@ def preflight(snapshot: str) -> dict:
             prob.append(f"{len(high)} added tokens with id >= ID_LO")
     except (OSError, ValueError) as e:
         prob.append(f"tokenizer.json: {e}")
-    for tag in ("G6P", "S12345", "RB"):
+    for tag in ("G6P", "S12345"):
         ids = S.ids_for(tag)
         if len(ids) != S.prompt_len(tag) or min(ids) < S.ID_LO or max(ids) >= S.ID_HI:
             prob.append(f"prompt {tag} out of range")

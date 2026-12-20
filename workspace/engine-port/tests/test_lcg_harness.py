@@ -1,13 +1,13 @@
-"""CPU tests of the layerchunk correctness gate collection harness (results/layerchunk_gate/lcg_spec.py, lcg_runner.py, lcg_job.sh, lcg_mkseal.sh).  PREREG_LCGATE rev1.1.
+"""CPU tests of the layerchunk correctness gate collection harness (results/layerchunk_gate/lcg_spec.py, lcg_runner.py, lcg_job.sh, lcg_mkseal.sh).  PREREG_LCGATE rev1.2 (G8 / AR boot dropped, user decision 2026-12-21).
 No GPU, no SGLang: a loopback fake server (HTTP: /generate SSE + batch, /abort_request, /flush_cache, /pause_generation, /update_weights_from_disk, /get_load, /health, /server_info) drives a fake
 single-thread scheduler that writes the engine's JSONL records (boot / cell / chunk_end / abort_inflight / reject_request / refuse_* / summary, fields as layerchunk.py writes them) and server.log lines.
 The fake's env handling goes through the REAL layerchunk.LayerChunkConfig.from_env, so an env the engine would reject (preempt flags, a knob without PDMUX_LAYERCHUNK=1, a mutation without its gate)
 makes the fake boot die here too.
 
-  spec     : 20 boots in order, trees, plans, FORCE strings (2+k / 10:14:64 / 3:14:<D> / 4:14:16), every l an interior cut of its plan (layerchunk's own validation), laddered candidates, env
-             (health generation 0, ms log, no PDMUX_PREEMPT_*, mutation names from the engine constants), registered values pinned to the PREREG text, seal-check fails on open placeholders
+  spec     : 19 boots in order (no AR), trees, plans, FORCE strings (2+k / 3:14:<D> / 4:14:16), every l an interior cut of its plan (layerchunk's own validation), laddered candidates, env
+             (health generation 0, ms log, no PDMUX_PREEMPT_*, mutation names from the engine constants), registered values pinned to the PREREG text, seal-check fails on open placeholders, a reintroduced AR boot is caught
   runner   : realization bookkeeping on synthetic records, validity (sec 2), env scrub, JSONL follower
-  fake job : every scene end to end (G6, S, M, REF, I with warmup -> A -> B and JSONL-following abort timing, R, G9, mutation boots), candidate retries, death evidence, resume, rc codes
+  fake job : every scene end to end (G6, S, M, REF, I with warmup -> A -> B and JSONL-following abort timing, G9, mutation boots), candidate retries, death evidence, resume, rc codes
   job sh   : gating, exclusivity, sealed refusals, test-mode return-code handling, a GPU visible refuses a test-mode run
 Run with PYTHONDONTWRITEBYTECODE=1.
 """
@@ -35,7 +35,7 @@ import lcg_spec as S  # noqa: E402
 import lcg_runner as R  # noqa: E402
 
 LC = S.LC
-PREREG = next(LG.glob("PREREG_LCGATE_rev1.1_*.html"))
+PREREG = next(LG.glob("PREREG_LCGATE_rev1.2_*.html"))
 PREREG_TEXT = PREREG.read_text()
 
 
@@ -240,11 +240,6 @@ class FakeEngine:
                     a["since"] += 1
                     a["interleaved"] += 1
                     self.c["interleaves"] += 1
-                    if self.opts.get("retract_in_window") and not a.get("retract_logged"):
-                        a["retract_logged"] = True
-                        time.sleep(0.005)                                   # keep > 1 ms away from the stop record's wall (the log stamp is truncated to ms)
-                        t = time.time()
-                        self.log("[%s.%03d TP0] KV cache pool is full. Retract requests. #retracted_reqs: 1, #new_tokens_gained: 3" % (time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(t)), int((t % 1) * 1000)))
                     time.sleep(self.DEC_S)
                     return
                 a["pending"] = 0
@@ -411,8 +406,6 @@ class FakeProc:
         self.engine = FakeEngine(cfg, self.log_path, cfg.log_path if cfg else None, opts)
         mtt = int(argv[argv.index("--max-total-tokens") + 1]) if "--max-total-tokens" in argv else None
         self.engine.opts = dict(opts, mtt=mtt)
-        if opts.get("retract_min_mtt") is not None:
-            self.engine.opts["retract_in_window"] = bool(mtt and mtt >= opts["retract_min_mtt"])
         info = {"attention_backend": "flashinfer", "prefill_attention_backend": None, "decode_attention_backend": None, "disable_piecewise_cuda_graph": True, "chunked_prefill_size": 8192,
                 "disable_overlap_schedule": True, "enable_mixed_chunk": False, "page_size": 1, "random_seed": 1, "disable_cuda_graph": False, "disable_radix_cache": False,
                 "max_total_tokens": mtt, "mamba_scheduler_strategy": "no_buffer", "model_path": S.MODEL_ID, "max_total_num_tokens": 100000}
@@ -499,16 +492,18 @@ class TestSpec(unittest.TestCase):
     def test_plan_shape_and_order(self):
         p = S.make_plan()
         ids = [b["id"] for b in p["boots"]]
-        self.assertEqual(len(ids), 20)
+        self.assertEqual(len(ids), 19)
+        self.assertEqual(tuple(ids), S.EXPECTED_BOOT_IDS)
         self.assertEqual(ids, ["U1", "A0", "A56", "A3", "A1", "IA1_k0_l13", "IA1_k2_l14", "IA1_k3_l15", "IA1_k0_l15", "IA1_k2_l13", "IA1_k3_l14",
-                               "IA3_k0_l14", "IA3_k3_l42", "IA3_k2_l42", "IA3_k3_l14", "IAB", "U2", "AR", "VR", "VS"])
-        self.assertEqual([b["row"] for b in p["boots"]], list(range(1, 21)))
+                               "IA3_k0_l14", "IA3_k3_l42", "IA3_k2_l42", "IA3_k3_l14", "IAB", "U2", "VR", "VS"])
+        self.assertEqual([b["row"] for b in p["boots"]], list(range(1, 20)))
+        self.assertFalse([i for i in ids if i.startswith("AR")])
         trees = {b["id"]: b["tree"] for b in p["boots"]}
         self.assertEqual({k for k, v in trees.items() if v == "U"}, {"U1", "U2"})
         rt = {b["id"]: b["runtime"] for b in p["boots"]}
         self.assertEqual((rt["U1"], rt["A0"], rt["A56"], rt["A3"], rt["A1"]), (None, None, "56", "14,28,42", "every:1"))
         self.assertTrue(all(rt[i] == "every:1" for i in ids[5:11]) and all(rt[i] == "14,28,42" for i in ids[11:15]) and rt["IAB"] == "every:1")
-        self.assertEqual((rt["AR"], rt["VR"], rt["VS"]), ("14,28,42",) * 3)
+        self.assertEqual((rt["VR"], rt["VS"]), ("14,28,42",) * 2)
         sc = {b["id"]: b["scenes"] for b in p["boots"]}
         self.assertEqual(sc["U1"], ["G6", "S", "M", "REF"])
         self.assertEqual(sc["U2"], sc["U1"])                                           # G0: the same scenes
@@ -524,7 +519,6 @@ class TestSpec(unittest.TestCase):
         for k, l in S.I_A3_CELLS:
             self.assertEqual(f[f"IA3_k{k}_l{l}"], f"{2 + k}:{l}:16")
         self.assertEqual(f["IAB"], "4:14:16")
-        self.assertEqual(f["AR"], "10:14:64")
         self.assertEqual(f["VR"], "3:14:16")
         for bid in ("U1", "U2", "A0", "A56", "A3", "A1", "VS"):
             self.assertIsNone(f[bid])                                                   # S / M / G6 / abort(a) / G9 boots carry no FORCE (sec 3-7 row 5)
@@ -534,7 +528,7 @@ class TestSpec(unittest.TestCase):
     def test_every_force_layer_is_interior_cut_by_layerchunk_validation(self):
         for cand in range(3):
             for b in S.make_plan()["boots"]:
-                if b["ladder"] and b["id"] != "AR":
+                if b["ladder"]:
                     b = S.i_candidate(b, cand)
                 if not b["force"]:
                     continue
@@ -560,10 +554,7 @@ class TestSpec(unittest.TestCase):
     def test_ladders(self):
         self.assertEqual(S.I_LADDER, ((8, 16), (24, 32), (48, 64)))
         self.assertTrue(all(nA <= D for nA, D in S.I_LADDER))
-        self.assertEqual(S.R_M_LADDER, (1024, 4096, 16384))
-        ar = [S.r_candidate(boot_of("AR"), i) for i in range(3)]
-        self.assertEqual([b["id"] for b in ar], ["AR", "AR_c1", "AR_c2"])
-        self.assertEqual([b["max_total_tokens"] for b in ar], [32768 + 8 * 4096 + m for m in (1024, 4096, 16384)])
+        self.assertFalse(hasattr(S, "R_M_LADDER") or hasattr(S, "r_candidate"))           # G8 dropped (rev1.2)
         vr = [S.i_candidate(boot_of("VR"), i) for i in range(3)]
         self.assertEqual([b["force"] for b in vr], ["3:14:16", "3:14:32", "3:14:64"])
         self.assertEqual([b["id"] for b in vr], ["VR", "VR_c1", "VR_c2"])
@@ -599,11 +590,12 @@ class TestSpec(unittest.TestCase):
         self.assertEqual(a[a.index("--chunked-prefill-size") + 1], "8192")
         for no in ("--enable-mixed-chunk", "--disable-radix-cache", "--disable-cuda-graph", "--enable-pdmux", "--max-total-tokens"):
             self.assertNotIn(no, a)
-        self.assertEqual(S.server_argv(S.r_candidate(boot_of("AR"), 1))[-2:], ["--max-total-tokens", str(65536 + 4096)])
+        for b in S.make_plan()["boots"]:
+            self.assertNotIn("--max-total-tokens", S.server_argv(b))
 
     def test_registered_values_match_prereg_text(self):
-        for needle in (S.DIGEST_U, S.DIGEST_A, "10:14:64", "3:14:&lt;D", "4:14:16", "20261220", "SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION=0", "SGLANG_LOG_MS=1", "--chunked-prefill-size 8192",
-                       "(8,16) → (24,32) → (48,64)", "1024 → 4096 → 16384", "PDMUX_LAYERCHUNK_MUTATION_GATE=1"):
+        for needle in (S.DIGEST_U, S.DIGEST_A, "3:14:&lt;D", "4:14:16", "20261220", "SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION=0", "SGLANG_LOG_MS=1", "--chunked-prefill-size 8192",
+                       "(8,16) → (24,32) → (48,64)", "PDMUX_LAYERCHUNK_MUTATION_GATE=1"):
             self.assertIn(needle, PREREG_TEXT, needle)
         self.assertEqual(S.PROMPT_SEED, 20261220)
         for k, l in S.I_A1_CELLS:
@@ -631,7 +623,7 @@ class TestSpec(unittest.TestCase):
         self.assertEqual(S.ENGINE_COMMIT, "4f94a494")
 
     def test_prompts(self):
-        for tag in ("G6P", "S512_0", "S65536_2", "S8193", "S12345", "M0_L", "IB", "RD7", "G9S_regex"):
+        for tag in ("G6P", "S512_0", "S65536_2", "S8193", "S12345", "M0_L", "IB", "G9S_regex"):
             ids = S.ids_for(tag)
             self.assertEqual(len(ids), S.prompt_len(tag))
             self.assertTrue(min(ids) >= 1000 and max(ids) < 131072)
@@ -641,34 +633,86 @@ class TestSpec(unittest.TestCase):
         self.assertNotEqual(S.ids_for("S512_0"), S.ids_for("S512_1"))
         self.assertNotEqual(S.ids_for("S512_0")[:50], S.ids_for("S8192_0")[:50])         # no shared prefix between prompts
         self.assertEqual(S.prompt_ids("x", 5), S.prompt_ids("x", 5))
-        self.assertEqual(sorted(set(S.PROMPTS.values())), [512, 4096, 8192, 8193, 12345, 20480, 32768, 65536])
+        self.assertEqual(sorted(set(S.PROMPTS.values())), [512, 8192, 8193, 12345, 20480, 32768, 65536])
         # every REF request has a prompt in the registry and every I / R / abort / G9 consumer finds its tag
         for _, tag, _ in S.u_reference_requests():
             self.assertIn(tag, S.PROMPTS)
 
-    def test_seal_check_fails_on_open_placeholders(self):
-        pr = S.seal_problems()
-        self.assertTrue(any("G8_KV_SQUEEZE_DECISION" in x for x in pr))
-        self.assertTrue(any("DRAFT" in x for x in pr))
+    def test_g8_is_absent_from_the_harness(self):
+        for name in ("G8_KV_SQUEEZE_DECISION", "R_M_LADDER", "R_FORCE", "R_DEC_N", "RETRACT_RX", "RETRACT_BOUNDARY_S", "r_candidate"):
+            self.assertFalse(hasattr(S, name), name)
+        for name in ("scene_r", "real_ar", "retract_times"):
+            self.assertFalse(hasattr(R, name), name)
+        self.assertNotIn("R", R.SCENES)
+        self.assertFalse([t for t in S.PROMPTS if t.startswith("R")])
+        self.assertFalse([k for k, _, _ in S.u_reference_requests() if k.startswith("R")])
+        self.assertIn("G8", PREREG_TEXT)                                               # the registration states the removal ...
+        self.assertIn("판정에서 뺐", PREREG_TEXT)
+
+    def test_seal_problems_empty_with_rev12_prereg(self):
+        self.assertEqual(S.seal_problems(), [])
+        self.assertNotIn("DRAFT", PREREG.name)
+        self.assertEqual(len(list(LG.glob("PREREG_LCGATE_rev1.2_*.html"))), 1)
         r = subprocess.run([sys.executable, str(LG / "lcg_runner.py"), "seal-check"], capture_output=True, text=True)
-        self.assertEqual(r.returncode, R.EXIT_CONFIG)
-        self.assertIn("G8_KV_SQUEEZE_DECISION", r.stdout)
-        # closing both placeholders in a patched module state makes the check pass (and nothing else is open)
-        old = S.G8_KV_SQUEEZE_DECISION, S.LCG_SEAL_PREREG_GLOB
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_a_draft_prereg_name_still_blocks_sealing(self):
+        old = S.LCG_SEAL_PREREG_GLOB
         d = Path(tempfile.mkdtemp())
-        (d / "PREREG_LCGATE_rev1.1_FINAL.html").write_text("x")
+        (d / "PREREG_LCGATE_rev1.2_DRAFT.html").write_text("x")
         try:
-            S.G8_KV_SQUEEZE_DECISION, S.LCG_SEAL_PREREG_GLOB = "KEEP_REGISTERED_CANDIDATES", str(d / "PREREG_LCGATE_rev1.1_*.html")
-            self.assertEqual(S.seal_problems(), [])
+            S.LCG_SEAL_PREREG_GLOB = str(d / "PREREG_LCGATE_rev1.2_*.html")
+            self.assertTrue(any("DRAFT" in x for x in S.seal_problems()))
         finally:
-            S.G8_KV_SQUEEZE_DECISION, S.LCG_SEAL_PREREG_GLOB = old
+            S.LCG_SEAL_PREREG_GLOB = old
             shutil.rmtree(d)
 
+    def test_mutant_reintroduced_ar_boot_is_caught(self):
+        orig = S.make_plan
+
+        def with_ar():
+            p = orig()
+            b = json.loads(json.dumps(p["boots"][-1]))
+            b.update(id="AR", row=20, scenes=["R"], runtime="14,28,42", force="10:14:64", max_total_tokens=65536 + 1024)
+            p["boots"].append(b)
+            return p
+        S.make_plan = with_ar
+        try:
+            pr = S.seal_problems()
+        finally:
+            S.make_plan = orig
+        self.assertTrue(any("AR" in x or "retract" in x for x in pr), pr)
+        self.assertEqual(S.seal_problems(), [])
+        # the same for a lever slipped into an existing boot
+        def with_lever():
+            p = orig()
+            p["boots"][1]["max_total_tokens"] = 70000
+            return p
+        S.make_plan = with_lever
+        try:
+            self.assertTrue(any("max_total_tokens" in x for x in S.seal_problems()))
+        finally:
+            S.make_plan = orig
+
     def test_mkseal_refuses_while_open(self):
-        r = subprocess.run(["bash", str(LG / "lcg_mkseal.sh")], capture_output=True, text=True)
+        # rev1.2: nothing is open, so the script would WRITE the seal; this test must not seal -> run it only against a refusing state (drifted engine bytes in a scratch copy)
+        d = Path(tempfile.mkdtemp())
+        root = d / "workspace" / "engine-port"
+        cp = root / "results" / "layerchunk_gate"
+        cp.mkdir(parents=True)
+        for n in ("lcg_spec.py", "lcg_runner.py", "lcg_job.sh", "lcg_mkseal.sh"):
+            shutil.copy(LG / n, cp)
+        for rel in ("src/multiplex/layerchunk.py", "src/patches/layerchunk_scheduler.patch", "src/patches/layerchunk_tp_worker.patch"):
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ENG / rel, root / rel)
+        shutil.copy(PREREG, cp)
+        with open(root / "src/patches/layerchunk_scheduler.patch", "ab") as f:
+            f.write(b"\n")
+        r = subprocess.run(["bash", str(cp / "lcg_mkseal.sh")], capture_output=True, text=True)
         self.assertEqual(r.returncode, 2)
         self.assertIn("open placeholders", r.stderr)
-        self.assertFalse((LG / "LCG_HARNESS_SHA256").exists())
+        self.assertFalse((cp / "LCG_HARNESS_SHA256").exists())
+        shutil.rmtree(d)
 
     def test_seal_list_files_exist(self):
         for rel in S.LCG_SEAL_FILES:
@@ -688,14 +732,6 @@ def cell(ord_, i, wall, stop=None, c=None, **kw):
 
 
 class TestRunnerUnits(unittest.TestCase):
-    def test_retract_times(self):
-        t = "[2026-12-21 00:00:01.250 TP0] KV cache pool is full. Retract requests. #retracted_reqs: 1\n[2026-12-21 00:00:02] other\n[2026-12-21 00:00:03.001] KV cache pool is full. Retract requests."
-        v = R.retract_times(t)
-        self.assertEqual(len(v), 2)
-        self.assertAlmostEqual(v[0], 1797811201.25, places=2)
-        self.assertAlmostEqual(v[1] - v[0], 1.751, places=3)
-        self.assertEqual(R.retract_times("[2026-12-21 00:00:01 TP0] KV cache pool is full. Retract requests."), [])      # second resolution = no ms stamp: not parsed
-
     def synth_i(self, pre=2, bn=4, k=1, reinit=True, interleaved=2, skipped=True, ordb=3):
         recs = [ce(i, [f"w{i}"]) for i in range(pre)]
         recs += [ce(ordb + j, ["B"]) for j in range(bn)]
@@ -721,20 +757,6 @@ class TestRunnerUnits(unittest.TestCase):
         self.assertTrue(R.real_i(recs, 4, 1, "B", mutated=True)["realized"])
         recs[3]["c"]["mut_reinit_skipped"] = 0
         self.assertFalse(R.real_i(recs, 4, 1, "B", mutated=True)["realized"])
-
-    def test_real_ar_retract_window(self):
-        recs = [ce(i, [f"d{i}"]) for i in range(9)] + [ce(9 + j, ["B"]) for j in range(4)]
-        recs.insert(9, cell(10, 0, 100.0, stop=64))
-        recs.insert(10, cell(10, 1, 100.5))
-        lines = lambda t: "[%s.%03d TP0] KV cache pool is full. Retract requests." % (time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(t)), int((t % 1) * 1000))
-        base = 1797811200.0
-        recs[9]["wall"], recs[10]["wall"] = base, base + 0.5
-        self.assertTrue(R.real_ar(recs, lines(base + 0.25), "B")["realized"])
-        for off in (-0.2, 0.7, 0.0005, 0.4995):                                           # outside, outside, within 1 ms of a boundary (counts as outside) x2
-            self.assertFalse(R.real_ar(recs, lines(base + off), "B")["realized"], off)
-        self.assertFalse(R.real_ar(recs, "", "B")["realized"])
-        bad = [r for r in recs if not (r["ev"] == "chunk_end" and r["ord"] == 0)]         # 8 chunk_end before B: R1 count
-        self.assertFalse(R.real_ar(bad, lines(base + 0.25), "B")["realized"])
 
     def test_real_abort(self):
         ab = {"ev": "abort_inflight", "rid": "r", "ord": 5, "next_cell": 3}
@@ -812,8 +834,7 @@ class TestRunnerUnits(unittest.TestCase):
         self.assertIn("max_total_tokens", R.pin_args(info, {"max_total_tokens": None}))
         a, b = R.pin_args(info, {}), R.pin_args(dict(info, max_total_tokens=70000), {})
         self.assertEqual(R.pins_differ(a, b, {"max_total_tokens": None}), ["max_total_tokens"])
-        self.assertEqual(R.pins_differ(a, b, {"max_total_tokens": 70000}), [])           # AR: excluded
-        self.assertEqual(R.pins_differ(a, dict(b, page_size=64), {"max_total_tokens": 70000}), ["page_size"])
+        self.assertEqual(R.pins_differ(a, dict(b, page_size=64), {}), ["max_total_tokens", "page_size"])
         self.assertEqual(R.pin_args(info, {})["max_mamba_cache_size"], 3)
         self.assertEqual(R.server_args_problems({**S.EXPECT_SERVER_ARGS}), [])
         self.assertTrue(R.server_args_problems({**S.EXPECT_SERVER_ARGS, "chunked_prefill_size": 16384}))
@@ -825,7 +846,6 @@ class TestRunnerUnits(unittest.TestCase):
         self.assertIsNone(R.next_candidate(b, {"status": "DEAD", "realization": {"realized": False}}))             # a dead boot is never retried
         self.assertIsNone(R.next_candidate(S.i_candidate(boot_of("IA1_k0_l13"), 2), {"status": "OK", "realization": {"realized": False}}))
         self.assertIsNone(R.next_candidate(boot_of("IAB"), {"status": "OK", "realization": {"realized": False}}))   # abort (b): first candidate only
-        self.assertEqual(R.next_candidate(S.r_candidate(boot_of("AR"), 0), {"status": "OK", "realization": {"realized": False}})["max_total_tokens"], 65536 + 4096)
 
     def test_g9_bodies(self):
         b = R.g9_unsupported_body("logprob", "r")
@@ -1001,32 +1021,6 @@ class TestFakeBoots(FakeJobBase):
         self.assertEqual([r["id"] for r in done["boots"]], ["IA1_k3_l14", "IA1_k3_l14_c1", "IA1_k3_l14_c2"])
         self.assertEqual(rc, 0)                                                         # not realized is not a run failure: the analysis labels it
 
-    def test_ar_ladder_and_retract_clock(self):
-        w = FakeWorld(opts={"retract_min_mtt": 65536 + 4096, "dec_s": 0.0004})
-        rc, done = self.run_plan(["AR"], world=w)
-        self.assertEqual([r["id"] for r in done["boots"]], ["AR", "AR_c1"], done)
-        self.assertFalse(done["boots"][0]["realization"]["realized"])
-        self.assertTrue(done["boots"][1]["realization"]["realized"], done["boots"][1]["realization"])
-        self.assertEqual([s["argv"][s["argv"].index("--max-total-tokens") + 1] for s in self.world.spawned], ["66560", "69632"])
-        for s in self.world.spawned:
-            self.assertEqual(s["env"][S.ENV_FORCE], "10:14:64")
-        # decoders: one at a time, each after the previous one's first token; B only after the eighth
-        rq = {q["key"]: q for q in self.reqs("AR_c1")}
-        for j in range(1, 8):
-            self.assertGreaterEqual(rq[f"R:D{j}"]["t_send_wall"], rq[f"R:D{j - 1}"]["t_first_wall"] - 1e-9)
-        self.assertGreaterEqual(rq["R:B"]["t_send_wall"], rq["R:D7"]["t_first_wall"] - 1e-9)
-        recs = read_recs(self.boot_dir("AR_c1"))
-        ces = [x for x in recs if x["ev"] == "chunk_end"]
-        self.assertEqual(len(ces), 1 + 8 + 4)
-        self.assertEqual([x["ord"] for x in ces[9:]], [9, 10, 11, 12])
-        self.assertEqual([x for x in recs if x["ev"] == "cell" and "stop" in x][0]["ord"], 10)
-
-    def test_ar_all_candidates_unrealized_is_not_a_run_failure(self):
-        rc, done = self.run_plan(["AR"], world=FakeWorld(opts={"dec_s": 0.0004}))
-        self.assertEqual([r["id"] for r in done["boots"]], ["AR", "AR_c1", "AR_c2"])
-        self.assertEqual(rc, 0)
-        self.assertEqual(done["not_realized"], ["AR", "AR_c1", "AR_c2"])
-
     def test_abort_a_timing_from_jsonl(self):
         rc, done = self.run_plan(["A1"])
         self.assertEqual(rc, 0, done)
@@ -1142,10 +1136,10 @@ class TestFakeBoots(FakeJobBase):
         rc, done = self.run_plan(["A0"], world=w)
         self.assertEqual(rc, R.EXIT_CONFIG)
 
-    def test_ar_excludes_max_total_tokens_from_the_cross_boot_pin(self):
-        w = FakeWorld(opts={"dec_s": 0.0004})
-        rc, done = self.run_plan(["A0", "AR"], world=w)
-        self.assertNotEqual(rc, R.EXIT_CONFIG, done)
+    def test_max_total_tokens_is_compared_across_boots(self):
+        """rev1.2: no boot carries a KV lever, so a differing max_total_tokens is a pin violation like any other."""
+        info = {"attention_backend": "flashinfer", "max_total_tokens": 5, "mamba_scheduler_strategy": "no_buffer", "max_mamba_cache_size": 3}
+        self.assertEqual(R.pins_differ(R.pin_args(info, {}), R.pin_args(dict(info, max_total_tokens=70000), {}), {}), ["max_total_tokens"])
 
     def test_resume_skips_done_boots_and_carries_over(self):
         rc, done = self.run_plan(["A0", "A56"])
@@ -1238,11 +1232,13 @@ class TestJobScript(unittest.TestCase):
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(ENG / rel, root / rel)
         shutil.copy(PREREG, cp)
+        with open(root / "src/patches/layerchunk_scheduler.patch", "ab") as f:        # drifted engine bytes = the open problem (rev1.2 has no other placeholder)
+            f.write(b"\n")
         (cp / "LCG_HARNESS_SHA256").write_text(f"{hashlib.sha256((cp / 'lcg_job.sh').read_bytes()).hexdigest()}  results/layerchunk_gate/lcg_job.sh\n")
         r = subprocess.run(["bash", str(cp / "lcg_job.sh")], env=dict(self.base, PDMUX_LCG_SEALED="1", PDMUX_LCG_SUMMARY=str(d / "s"), PDMUX_DATA=str(d / "d")), capture_output=True, text=True, timeout=120)
         self.assertEqual(r.returncode, 16, r.stderr)
         self.assertIn("ABORT_PLACEHOLDERS", r.stderr)
-        self.assertIn("G8_KV_SQUEEZE_DECISION", (d / "s" / "seal_check.json").read_text())
+        self.assertIn("layerchunk_scheduler.patch", (d / "s" / "seal_check.json").read_text())
         shutil.rmtree(d)
 
     def test_test_mode_return_code_handling_and_gpu_refusal(self):
