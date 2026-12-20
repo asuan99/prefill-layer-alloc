@@ -19,8 +19,9 @@ layer span × token chunk 2차원 격자로 prefill을 실행하는 엔진과, �
 - E3 수정 식·E4 배치 분할 설계(`reports/layerchunk/DESIGN_E3_formula_E4_batch_split_2026-12-20.html`, 미감사): B = 다음 decode 가능 경계까지 시간, 계획 56이면 봉인 식과 같음; E4 권고 O2(다른 prefill은 chunk 경계에서만, 새 장치 없음).
 - GPU 정확성 게이트 PREREG rev0 초안: `workspace/engine-port/results/layerchunk_gate/PREREG_LCGATE_rev0_DRAFT_2026-12-20.html`(boot 9개·약 1.5–2.5 h [유도], 봉인 전).
 - **감사 판정(2026-12-20)**: 게이트 PREREG rev0 설계 감사 r1 = **NO-GO**(死因 3: FORCE 순번이 전역 순번·warmup 포함 / G5 ℓ {14,28,42}에서 Mamba 다음 칸 구조상 0건 / n_A > D 후보에서 oracle 무효), 필수 수리 13 → rev1, r2가 마지막(`workspace/engine-port/results/layerchunk_gate/AUDIT_lcgate_prereg_r1_2026-12-20.md`). promote 필요: 예.
+- 리뷰 수리 커밋 `4f94a494`(CPU): 출력 token logprob 분할 경로 통과(입력 logprob 등은 요청 단위 400 거부), boot 거부(piecewise·비flashinfer·preempt 런타임 동시), fuzz 0, flush_cache·가중치 갱신 칸 사이 거부, 카운터·boot 줄·summary·wall 기록. ENGINE_DIGEST A `8102d7cb`, A+preempt `16496f15`, off `8d8f6720`·preempt `8a1443fc` 불변. 회귀: 기준 5404fdee와 실패 집합 동일(67), 새 시험 56 OK. 미수리 공시: chunk 중 release_memory_occupation, handle_rpc_request.
 ## 다음 행동
-1. 리뷰 수리 커밋(engine-porter 진행 중) + PREREG 설계 감사 r1(claims-auditor 진행 중) → PREREG rev1 → 하네스.
+1. PREREG rev1(`a8775748`) 재감사 r2(마지막, 진행 중) → 하네스 → 하네스 감사 → 봉인 → dry-run.
 2. GPU 정확성 게이트 Job(launch.sh dry-run → 사용자 승인).
 3. 갈래 1(Nano PD-mux 출력 일치 게이트)은 이 트랙 우선순위 뒤.
 ## 사용자 결정 대기
@@ -32,4 +33,4 @@ layer span × token chunk 2차원 격자로 prefill을 실행하는 엔진과, �
 ## 금지 서술 (링크만)
 범위 감사 r1 F1–F5(`results/preempt_sim/VERDICT_2d_grid_scope_r1_2026-12-20.md`) · 층 시간 M-a 인용 불가 · 식·[유도] 값 서빙 이득 인용 금지.
 ## 최근 로그
-- 2026-12-20: 트랙 시작, 설계 rev0, 작업 계획 2장. E0–E2 CPU 구현 `53ca061e`.
+- 2026-12-20: 트랙 시작, 설계 rev0, 작업 계획 2장. E0–E2 CPU 구현 `53ca061e`. 리뷰 r1·수리 `4f94a494`. 게이트 PREREG rev0 NO-GO → rev1.
