@@ -21,13 +21,14 @@
 - 12-14 엔진 착수(`results/preempt_sim/DECISION_2026-12-14_engine_start.md`) · 12-15/16 서빙 설계·Job 시간 제한 없음·P 면책(PREREG_SERVE rev1 0·0-1절) · 12-16 Job A·B 승인(완료).
 - 12-18~12-19(이 세션 대화): 감사 규칙 단일 점·구간(main 7e1baeff) · 결함 수리 재계산 · 비용 식 보호 엔진 착수 · GPU 관문 rev1 권고안 · arm 이름 변경 + 기준선 추가 · 섞인 반복 칸 추가·측정 뒤 재생 재등록·적응덩어리 엔진은 그 뒤 · 하네스 결정 4건 · S2 변형 방식 (다) · 분석기 U1–U6. 원문은 각 PREREG·AUDIT의 "사용자 결정" 문단.
 ## 다음 행동
-1. **G6 봉인 완료**(`932af185`: `results/preempt_engine/PREREG_G6_SERVE_rev1_2026-12-20.html` + `G6_HARNESS_SHA256` 46파일; 설계 감사 r1 NO-GO → r2 GO-with-repairs, 하네스 감사 r1·r2 GO-with-repairs 수리 `644574c8`·`5a1ffdc1`, 봉인 사본 시험 227 OK) → dry-run 완료(Job 1, a100x1) → **제출 승인 대기**(8 Job × 1 round × 4칸 F0·N3·FN·FP1, Job당 약 63분, 재실행 예산 index당 1회) → 회수 8개 → `g6_analyze.py`.
+1. **G6 봉인 완료**(`932af185`: `results/preempt_engine/PREREG_G6_SERVE_rev1_2026-12-20.html` + `G6_HARNESS_SHA256` 46파일; 설계 감사 r1 NO-GO → r2 GO-with-repairs, 하네스 감사 r1·r2 GO-with-repairs 수리 `644574c8`·`5a1ffdc1`, 봉인 사본 시험 227 OK) → dry-run 완료(Job 1, a100x1) → **제출 완료(8개)**(8 Job × 1 round × 4칸 F0·N3·FN·FP1, Job당 약 63분, 재실행 예산 index당 1회) → 회수 8개 → `g6_analyze.py`.
 ## 사용자 결정 대기
 - 없음(G6: 12-20 재실행 예산 1회·강제 종료 사실 기재 결정 → R1–R4 수리 `5a1ffdc1` → 봉인; 제출 승인은 dry-run 뒤).
 - 없음(G6 설계). U1 = Sarathi arm 제거로 해소(`results/preempt_sim/DECISION_2026-12-20_G6_preconditions.md` 추가 결정). 다음 사용자 확인 = G6 봉인·dry-run·제출 승인.
 - 층 축·layer span 엔진 작업은 다른 세션 할당(프롬프트 `results/preempt_sim/HANDOFF_PROMPT_engine_layer_axis_2026-12-20.md`). 12-20 G6 전 세 결정 원문 `results/preempt_sim/DECISION_2026-12-20_G6_preconditions.md`.
 - f 분해 측정 → **별도 세션**(12-20 지시, 프롬프트 `results/preempt_sim/HANDOFF_PROMPT_f_decomposition_2026-12-20.md`, 1단계 의미 정리 → 감사 → 인가 → 측정).
 ## 실행 중·미회수 Job
+- **G6 8 Job 제출(2026-12-20 13:53–13:56Z, 사용자 "일단 제출")**: J1 `pdmux-preempt-engine-bb00045-20261220135253` · J2 `…2178d96-20261220135402` · J3 `…730a639-20261220135420` · J4 `…54421e0-20261220135436` · J5 `…a4a74f6-20261220135453` · J6 `…232d89e-20261220135511` · J7 `…2d386f3-20261220135530` · J8 `…29be0d7-20261220135549`(커밋은 장부 tsv 커밋마다 다름, 봉인 바이트 `932af185`와 동일). 회수 = fetch.sh 각각, 실패분은 회수 뒤 재제출(재실행 예산 index당 1회).
 - 없음. Q7 재설계 원자료 = `results/preempt_engine/q7r_runs/pdmux-preempt-engine-276ec34-20261220095000/raw.tar.gz`(+.sha256). G5 원자료 = `results/preempt_engine/cg_runs/pdmux-preempt-engine-180cd92-20261219160505/raw.tar.gz`(+.sha256, raw/는 git 밖).
 ## 금지 서술 (링크만)
 `VERDICT_mismatch_cpu_r1_2026-12-14.html` 인용 금지 · PREREG_SERVE rev1 11절 · 시뮬레이터 값을 서빙 이득으로 인용 금지 · RESULT_BASELINE 4-2절 · 각 AUDIT의 인용 금지 문장.
