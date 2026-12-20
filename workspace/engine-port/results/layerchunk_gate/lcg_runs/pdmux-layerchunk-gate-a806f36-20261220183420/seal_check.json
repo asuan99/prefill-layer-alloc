@@ -1,0 +1,15 @@
+/opt/conda/lib/python3.14/site-packages/torch/cuda/__init__.py:63: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+Traceback (most recent call last):
+  File "/opt/pdmux/prefill-layer-alloc/workspace/engine-port/results/layerchunk_gate/lcg_runner.py", line 37, in <module>
+    import lcg_spec as S  # noqa: E402
+    ^^^^^^^^^^^^^^^^^^^^
+  File "/opt/pdmux/prefill-layer-alloc/workspace/engine-port/results/layerchunk_gate/lcg_spec.py", line 37, in <module>
+    LC = _load_engine()
+  File "/opt/pdmux/prefill-layer-alloc/workspace/engine-port/results/layerchunk_gate/lcg_spec.py", line 33, in _load_engine
+    spec.loader.exec_module(m)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^
+  File "<frozen importlib._bootstrap_external>", line 755, in exec_module
+  File "<frozen importlib._bootstrap_external>", line 892, in get_code
+  File "<frozen importlib._bootstrap_external>", line 950, in get_data
+FileNotFoundError: [Errno 2] No such file or directory: '/data/runs/pdmux-layerchunk-gate-a806f36-20261220183420/src/multiplex/layerchunk.py'

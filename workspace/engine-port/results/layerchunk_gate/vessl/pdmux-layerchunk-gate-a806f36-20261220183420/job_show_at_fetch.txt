@@ -1,0 +1,17 @@
+=== Job ===
+Name:                 pdmux-layerchunk-gate-a806f36-20261220183420
+Slug:                 job-qi93u8jhqs5j
+State:                failed
+Image:                ghcr.io/asuan99/sglang-runtime@sha256:1e0d335b2e68571c6bc424bed69ad78b481e4f418fc9222a924b4aa302a6867d
+Command:              bash /io/code/a806f360757aa37d0fbdfbf983f77c749bae5144/job_entry.sh
+Cluster:              cluster-betelgeuse
+Resource Spec:        resourcespec-a100x1
+Job Type:             k8s-job
+Created:              2026-12-20T18:34:35Z
+Started At:           2026-12-20T18:34:40Z
+Completed At:         2026-12-20T18:35:38Z
+Duration:             58s
+Image Pull Policy:    IfNotPresent
+Env Vars:             PDMUX_COMMIT=a806f360757aa37d0fbdfbf983f77c749bae5144, PDMUX_JOB_NAME=pdmux-layerchunk-gate-a806f36-20261220183420, PDMUX_CAMPAIGN=layerchunk_gate, PDMUX_TARGET=workspace/engine-port/results/layerchunk_gate/lcg_job.sh, PDMUX_IMAGE=ghcr.io/asuan99/sglang-runtime@sha256:1e0d335b2e68571c6bc424bed69ad78b481e4f418fc9222a924b4aa302a6867d, PDMUX_SPEC=resourcespec-a100x1, PDMUX_LCG_SEALED=1
+Object Volumes:       objvol-9vgmwmerzwd3:/io
+Cluster Volumes:      clustervol-havdzigstmv7:/data
