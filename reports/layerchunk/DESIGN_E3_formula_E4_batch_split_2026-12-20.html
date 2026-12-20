@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>layerchunk E3 판단식 수정과 E4 배치 분할 검토 (2026-12-20)</title>
+<style>
+body { font-family: sans-serif; max-width: 62em; margin: 2em auto; line-height: 1.55; padding: 0 1em; }
+table { border-collapse: collapse; margin: 0.8em 0; }
+th, td { border: 1px solid #999; padding: 0.3em 0.55em; vertical-align: top; text-align: left; }
+th { background: #eee; }
+code, .f { font-family: monospace; }
+.f { display: block; background: #f6f6f6; padding: 0.5em 0.8em; margin: 0.5em 0; white-space: pre-wrap; }
+.note { color: #444; font-size: 0.93em; }
+</style>
+</head>
+<body>
+<h1>layerchunk E3 판단식 수정과 E4 배치 분할 검토</h1>
+<p class="note">설계 문서, 2026-12-20, engine-porter. 미감사. GPU 실행 0, 성능 주장 0. 코드 사실은 코드 읽기 [유도]이고, 식과 식으로 계산한 값은 전부 [유도]다(인용 불가, 서빙 이득 근거 아님).
+D = <code>~/Experiments/KISTI/sglang_engine_dev/python/sglang/srt/</code>(로컬 dev tree, layerchunk 패치 미적용 상태의 줄 번호),
+E = 이 worktree의 <code>workspace/engine-port/</code>,
+S = preemptsim worktree의 <code>workspace/engine-port/results/preempt_sim/</code>(읽기 전용).
+봉인 파일 <code>E/src/multiplex/preempt_pb.py</code>·<code>preempt_pb_scheduler.patch</code>는 고치지 않는다. 수정 식은 layerchunk에만 둔다.
+범위 감사 r1 금지 문장 F1–F5(<code>E/results/preempt_sim/VERDICT_2d_grid_scope_r1_2026-12-20.md</code>)는 그대로 적용된다.</p>
+
+<h2>1. 결론 요약</h2>
+<ol>
+<li><b>E3 식.</b> 봉인 식의 B(끊을 수 없는 prefill 시간)를 "지금부터 decode를 끼울 수 있는 첫 경계까지의 시간"으로 다시 정의하면, 2차원 격자에서도 식 모양(θ_g = m(B + s + 합류 항), θ_p = m(B_i + W))은 유지된다. 바뀌는 것은 B를 재는 단위다. 층 경계 정지가 켜져 있으면 B는 "GPU에 이미 발행된 칸의 남은 시간 + 다음 칸 하나의 시간 + 칸 오버헤드 + (재개면) metadata 다시 세우기"가 된다. chunk 경계의 B는 다음 batch의 첫 칸이 된다. 층 계획이 "56"(chunk마다 칸 1개)이면 칸 내부 경계가 없으므로 모든 새 항이 0이 되고, 봉인 <code>cost_block</code>·<code>cost_theta_g</code>·<code>cost_theta_p</code>와 정확히 같아진다(2.5절).</li>
+<li><b>층 경계와 chunk 경계 중 어디서 멈출지</b>는 별도 규칙 없이 "늦게 멈출 수 있으면 늦게"로 정리된다. 칸 경계마다 θ_g^L로 다시 판단하면, chunk 끝까지 버틸 여유가 있을 때는 자동으로 chunk 경계까지 간다. 층 경계 정지에는 metadata 다시 세우기 ρ와 hidden·residual 보유(8,192토큰 chunk에 146.8 MB [유도])가 따른다. chunk 경계 정지에는 봉인 정지 비용 π와 정지 자리 제한이 따른다.</li>
+<li><b>새로 재야 하는 계수</b>는 층 종류별 시간 계수(κ_M, κ_F, κ_A, λ_A), 층당 고정 비용 η, 칸당 호스트·발행 오버헤드 ω, 재개 metadata 비용 ρ(prefix 길이에 따라 달라지고 호스트-GPU 동기화를 포함한다), 발행 앞섬 backlog Q, 끼운 decode step 시간 s_int다. 지금 손에 있는 측정값은 전체 모델 F(b1, b2), decode s(a0, a1, a2), TPOT, 정지 비용 π뿐이다. 층 구간별 분배는 <code>analytic_terms.py</code>의 FLOP 비율로 만든 사전값 [유도]이고, 측정으로 바꿔야 한다.</li>
+<li><b>E4 배치 분할.</b> 층 스택 중간에서 배치를 요청 단위로 나누는 것은 원리상 가능하다. 그러나 <code>filter_batch</code>·<code>merge_batch</code>는 decode로 갈 batch용이라 extend 필드(input_ids, extend_lens, prefix_lens, out_cache_loc, split_forward_batch)를 다루지 않는다. 그래서 ScheduleBatch·ForwardBatch·attention/Mamba metadata·sampling_info·hidden/residual 행을 새로 만들어야 하고, "진행 중 chunk 1개" 불변식(I2·I5·I6)과 "chunked 요청 1개" 불변식이 깨진다. 서로 다른 층 위치의 두 batch는 합칠 수 없다(forward 한 번이 모든 행에 같은 층 구간을 적용한다). 합칠 수 있는 곳은 같은 층 경계뿐이고, 실무적으로는 chunk 경계(층 0)뿐이다.</li>
+<li><b>권고.</b> E4는 <b>O2(요청 분할·다른 prefill 끼움은 chunk 경계에서만)</b>로 한다. 층 축에는 decode만 끼운다(E3). O2에는 새 엔진 기구가 없다. stock 루프가 chunk 경계에서 이미 요청 단위로 나누고(finished는 running으로, chunked는 다음 round로), preempt_pb가 그 경계에서 Pb 정지를 한다. 다음 후보 O1(배치 전체 정지 + 한 chunk 안에 끝나는 다른 prefill만 끼움)은 측정에서 "남은 칸 대기"가 실제 병목으로 나올 때만 검토한다. O3(층 경계 요청 분할)·O4(층 맞춤 병합)는 지금 권하지 않는다.</li>
+<li><b>GPU 게이트에 지금 넣을 것</b>(새 엔진 코드 없음): 여러 요청이 한 extend batch에 묶이고 그중 하나만 chunked인 구성을 넣는다. 여기서 출력 일치, 칸별 GPU 시간(G 적합용), prefix별 재개 비용 ρ, LEAD에 따른 ω, held_bytes가 Σc에 비례하는지를 본다. 측정값은 계수 적합용이고 성능 주장이 아니다. 게이트 PASS 전에는 쓰지 않는다.</li>
+</ol>
+
+<h2>2. E3 수정 식</h2>
+
+<h3>2.1 기호</h3>
+<table>
+<tr><th>기호</th><th>뜻</th><th>출처·상태</th></tr>
+<tr><td>L</td><td>층 수 56 (Nemotron-Nano-9B-v2, 패턴 <code>M-M-M-MM-M-M-M*-M-M-M*-M-M-M-M*-M-M-M-M*-M-MM-M-M-M-M-M-</code>, Mamba 27·attention 4·MLP 25, attention은 층 14·21·30·39(0부터 셈))</td><td><code>E/scripts/compo/make_variant.py:68</code>, <code>analytic_terms.nano9b_v2</code></td></tr>
+<tr><td>e_0=0 &lt; e_1 &lt; … &lt; e_K=L</td><td>층 계획의 칸 경계. 칸 k = 층 [e_k, e_{k+1}). K = chunk당 칸 수</td><td><code>LayerPlan.cells</code> (<code>E/src/multiplex/layerchunk.py</code>)</td></tr>
+<tr><td>X</td><td>prefill extend batch 하나. 요청 r마다 prefix 길이 o_r, 이번 chunk 토큰 수 c_r, Σc_r ≤ C = 8,192</td><td>stock PrefillAdder</td></tr>
+<tr><td>F(x) = b1 x + b2 x²</td><td>요청 하나의 전체 56층 prefill 시간. 덩어리 [o, o+c)는 F(o+c) − F(o)</td><td>측정 적합 (S/out_2026-12-14/coeffs_job2.json, Job 2)</td></tr>
+<tr><td>u_ℓ</td><td>층 ℓ의 "토큰에 비례하는 FLOP" 비율(Σu_ℓ = 1). Mamba = proj+conv+SSD, MLP = up+down, attention = qkv+o proj</td><td><code>analytic_terms.py</code> [유도]</td></tr>
+<tr><td>v_ℓ</td><td>층 ℓ의 "길이 제곱 항" 비율. attention이면 1/n_A, 아니면 0(Σv_ℓ = 1)</td><td><code>analytic_terms.flops_attn_core_prefill</code> [유도]</td></tr>
+<tr><td>η_ℓ</td><td>층 ℓ의 batch당 고정 비용(kernel 발행 등). F에는 상수항이 없다</td><td>측정 필요</td></tr>
+<tr><td>G(X; a, b)</td><td>batch X의 층 [a, b) GPU 시간</td><td>[유도] 식, 계수는 측정 필요</td></tr>
+<tr><td>ω</td><td>칸 내부 경계 하나당 추가 시간(스케줄러 반복 1회, <code>get_model_worker_batch</code> 재구성, 발행 공백)</td><td>측정 필요</td></tr>
+<tr><td>ρ(X)</td><td>다른 forward 뒤 재개 칸의 metadata 다시 세우기 시간(attention kv_indices를 prefix 길이만큼 만들고, Mamba metadata에서 <code>.item()</code> 동기화)</td><td>측정 필요</td></tr>
+<tr><td>Q</td><td>판단 시점에 GPU에 이미 발행됐지만 끝나지 않은 칸의 남은 시간(발행 앞섬 backlog). LEAD = k면 Q ≤ 앞선 k칸</td><td>측정 필요</td></tr>
+<tr><td>δ</td><td>지난 칸 이후 다른 forward가 돌았으면 1(불변식 I3의 dirty)</td><td>코드</td></tr>
+<tr><td>s = a0 + a1 b + a2 ctx</td><td>다음 decode step 시간(running 요청 수 b, 문맥 합 ctx)</td><td>측정 적합 (Job 2)</td></tr>
+<tr><td>s_int</td><td>칸 사이에 끼운 decode step 시간(s와 같은지 확인 필요)</td><td>측정 필요</td></tr>
+<tr><td>J, Jctx</td><td>이번 batch로 prefill이 끝나 decode에 합류하는 요청 수와 그 입력 길이 합</td><td>봉인 식과 같음</td></tr>
+<tr><td>m, TPOT</td><td>여유 배수 1.1, TPOT 69 ms</td><td>봉인 규칙 (COST_RULE_RULES_2026-12-17.html 2절)</td></tr>
+<tr><td>π</td><td>chunk 경계 정지 1회 비용</td><td>봉인 규칙의 엔진 제약 "정지 +1 ms"(측정값이라고 적혀 있다), layerchunk 경로에서 재확인 필요</td></tr>
+<tr><td>H(X) = 2·d·β·Σc_r</td><td>층 경계 정지 중 보유하는 hidden+residual 바이트(d = 4480, β = 2). c = 8,192이면 146,800,640 B</td><td>[유도], 로그 <code>held_bytes</code>로 확인 가능</td></tr>
+<tr><td>λ_L</td><td>칸 내부 경계에서 decode를 끼울 수 있으면 1(E3 켬, K ≥ 2)</td><td>설정</td></tr>
+<tr><td>can_pause</td><td>chunk 경계 정지 자리가 남아 있으면 1</td><td>봉인 <code>cost_block</code> 인자 그대로</td></tr>
+</table>
+
+<h3>2.2 칸 시간 G</h3>
+<span class="f">G(X; a, b) = Σ_{ℓ∈[a,b)} [ η_ℓ + Σ_r ( b1·u_ℓ·c_r + b2·v_ℓ·((o_r + c_r)² − o_r²) ) ]
+
+칸 k의 시간  T_k(X) = G(X; e_k, e_{k+1})
+chunk 전체   T(X)   = G(X; 0, L) + (K − 1)·ω</span>
+<p>η = 0이면 G(X; 0, L) = Σ_r [F(o_r + c_r) − F(o_r)]이다. 봉인 <code>cost_block</code>이 요청마다 더하는 값과 같다(u, v의 합이 1이므로 항등식). 측정으로 바꿀 때는 b1·u_ℓ를 층 종류별 계수 κ_type(ℓ)·(그 층의 토큰당 FLOP)로, b2·v_ℓ를 attention 층 계수 λ_A로 바꾼다. 그리고 "Σ 칸 = 56 한 칸"을 잔차로 점검한다.</p>
+<p><b>FLOP 비율로 만든 사전값</b> [유도, 시간이 FLOP에 비례한다는 가정, 인용 불가]. 계산 스크립트는 <code>analytic_terms.py</code>를 import한다(<code>/tmp/claude-1000/s/053619176954/scratchpad/lc_shares.py</code>, 저장소 밖).
+토큰 비례 항의 종류별 몫: Mamba 0.5229, MLP 0.4490, attention proj 0.0281. 길이 제곱 항은 전부 attention 4층에 있다.</p>
+<table>
+<tr><th>칸 (c = 8,192)</th><th>M/A/F 층 수</th><th>u 합</th><th>v 합</th><th>o = 0</th><th>o = 65,536</th><th>o = 118,784</th></tr>
+<tr><td>[0,56) = 계획 56</td><td>27/4/25</td><td>1</td><td>1</td><td>917.0 ms</td><td>1201.4 ms</td><td>1432.5 ms</td></tr>
+<tr><td>[0,14)</td><td>8/0/6</td><td>0.2627</td><td>0</td><td>236.2</td><td>236.2</td><td>236.2</td></tr>
+<tr><td>[14,28)</td><td>6/2/6</td><td>0.2380</td><td>0.5</td><td>222.9</td><td>365.1</td><td>480.7</td></tr>
+<tr><td>[28,42)</td><td>6/2/6</td><td>0.2380</td><td>0.5</td><td>222.9</td><td>365.1</td><td>480.7</td></tr>
+<tr><td>[42,56)</td><td>7/0/7</td><td>0.2613</td><td>0</td><td>235.0</td><td>235.0</td><td>235.0</td></tr>
+<tr><td>Mamba 층 1개</td><td>1/0/0</td><td>0.0194</td><td>0</td><td>17.41</td><td>17.41</td><td>17.41</td></tr>
+<tr><td>MLP 층 1개</td><td>0/0/1</td><td>0.0180</td><td>0</td><td>16.15</td><td>16.15</td><td>16.15</td></tr>
+<tr><td>attention 층 1개</td><td>0/1/0</td><td>0.0070</td><td>0.25</td><td>10.77</td><td>81.87</td><td>139.63</td></tr>
+</table>
+<p class="note">이 표에서 식의 구조로 읽을 수 있는 것(수치 자체는 사전값): 층 계획이 같아도 칸 시간은 prefix 길이에 따라 attention 칸에서만 커진다. 긴 문맥에서는 attention 층 하나가 끊을 수 없는 최소 단위가 되고, 그 사전값은 TPOT 69 ms보다 크다(o = 65,536에서 81.87 ms). 즉 계획 <code>every:1</code>로도 B를 줄일 수 없는 구간이 생기는데, 이것은 chunk 크기(c_r) 축으로만 줄어든다. 그래서 2차원 격자의 끊을 수 없는 단위는 칸 = (chunk 크기 × 층 구간)이고, 두 축이 다 B에 들어간다. 이 값들은 서빙 이득이나 정지 비용 크기의 근거가 아니다(F1·F2 금지).</p>
+
+<h3>2.3 B의 재정의</h3>
+<p>봉인 식의 B는 "한번 시작하면 끊을 수 없는 prefill 시간"이다. 2차원 격자에서는 이를 <b>지금부터 decode를 끼울 수 있는 첫 경계까지의 시간</b>으로 정의한다. 경계의 자격은 다음과 같다.</p>
+<table>
+<tr><th>경계 종류</th><th>decode를 끼울 수 있나</th><th>근거</th></tr>
+<tr><td>칸 내부 경계(chunk 안 층 경계)</td><td>λ_L = 1일 때</td><td>E3. layerchunk <code>between_cells</code> → <code>_interleave_wanted</code></td></tr>
+<tr><td>같은 chunked 요청의 chunk 사이</td><td>can_pause = 1일 때(Pb/Pd 정지)만. 아니면 stock 루프가 다음 chunk를 먼저 넣는다</td><td>D/managers/scheduler.py:2420–2422(<code>add_chunked_req</code> 먼저), 봉인 규칙 2절 "비혼합 엔진에서 진행 중 chunked prefill은 decode를 끝까지 막는다"</td></tr>
+<tr><td>batch 끝(그 batch에 이어지는 chunked 요청 없음)</td><td>예(보호 기준이 새 입장을 막을 수 있다)</td><td>봉인 <code>cost_block</code>의 <code>room</code> 소진 지점</td></tr>
+</table>
+<span class="f">(가) 칸 내부 경계 k에서 판단할 때 (새 판단 지점)
+    B_L(k) = Q + δ·ρ(X) + T_k(X) + ω
+
+(나) chunk 경계에서 판단할 때 (봉인 판단 지점, 입장 전)
+    λ_L = 1 이고 K ≥ 2:  B_C = G(X_next; 0, e_1)          ← 다음 batch의 첫 칸
+    그 밖:               B_C = cost_block(...)             ← 봉인 식 그대로
+    X_next는 cost_block과 같은 순서(진행 중 chunked 요청 → slack 순서 대기열, room = C)로 만든다.</span>
+<p>(나)에서 Q는 0이다. chunk 끝에서 <code>process_batch_result_prefill</code>이 <code>next_token_ids.tolist()</code>로 GPU와 동기화하기 때문이다(D/managers/scheduler_output_processor_mixin.py:147). 첫 칸에는 ρ가 없다. split_index 0에서 metadata를 원래 세우고(D/model_executor/model_runner.py:2715), 그 비용은 F 적합에 들어 있다.</p>
+<p><b>Q가 필요한 이유(코드 사실).</b> 비마지막 칸은 GPU 동기화 없이 반환된다. <code>forward_batch_split_prefill</code>은 split_index 0일 때만 ForwardBatch와 metadata를 만들고(D/managers/tp_worker.py:536–541), 비마지막 칸은 sample을 하지 않는다(같은 파일 549–552). 그래서 LEAD를 정하지 않으면 호스트가 chunk의 칸 전부를 GPU보다 먼저 발행할 수 있다. 그러면 "경계 k에서 판단"할 때 이미 발행된 칸은 멈출 수 없다. E3은 LEAD를 반드시 정해야 하고(0 또는 1), B에 Q를 넣어야 한다. 끼운 decode도 같은 stream에서 앞선 칸 뒤에 줄을 선다.</p>
+
+<h3>2.4 θ_g와 θ_p의 일반화</h3>
+<span class="f">θ_g^L(k) = m · ( B_L(k) + s + 1[k = K−1]·(a1·J + a2·Jctx) )
+    합류 항은 다음 칸이 마지막 칸일 때만 붙는다(그 칸 뒤에 J개 요청이 decode에 합류해 다음 step이 커진다).
+    판단: 기한을 아직 놓치지 않은 running 요청 중 0 ≤ slack < θ_g^L(k)인 것이 있으면 다음 칸 대신 decode 1회를 끼운다.
+    decode 뒤에 다시 판단한다(한 번 끼울 때마다 각 요청의 여유가 TPOT − s_int만큼 는다).
+    판단 함수는 preempt_pb의 순수 함수 decode_urgent(cfg, views, now, lost, theta_g=θ_g^L)를 import해서 쓴다(봉인 파일 수정 없음).
+
+θ_g^C = m · ( B_C + s + 1[B_C가 batch 끝까지 덮음]·(a1·joins + a2·jctx) )
+    K ≥ 2이고 λ_L = 1이면 B_C는 첫 칸뿐이라 합류가 일어나지 않으므로 합류 항은 0이다.
+
+θ_p (chunk 경계의 Pb 정지 — O2에서 다른 prefill이 들어오는 유일한 곳)
+    θ_p = m · ( B_i^2D + W^2D )
+    B_i^2D = T(X_i) + N_i·(s_int + ρ)                      ← i의 다음 chunk 실제 소요(끼울 decode 포함)
+    N_i    = max(0, T(X_i) − S_min) / (TPOT − s_int − ρ)    ← 보호 규칙이 그 chunk 동안 끼울 decode 수 [유도, 칸 단위 올림 무시]
+    W^2D   = s · max(0, B_j^unint + s − S_min) / (TPOT − s) ← B_j^unint는 (나)의 B_C를 j의 batch에 적용(i가 정지 자리 하나를 차지한 뒤)
+    S_min  = 기한을 놓치지 않은 running 요청의 최소 decode 여유(봉인과 같음)
+    X_i    = i의 다음 chunk 단독(봉인과 같은 구조: B_i = cc(o_i, min(C, left_i)))
+    j의 남은 prefill 예상(s_i &gt; P̂_j 조건에 쓰임)도 같은 이유로 늘어난다: P̂_j^2D = P̂_j + (chunk 수_j)·(K−1)·ω + N_j·(s_int + ρ) [유도]</span>
+
+<p><b>층 경계에서 멈출까, chunk 경계까지 갈까.</b> 두 정지의 대가는 다음과 같다.</p>
+<table>
+<tr><th></th><th>층 경계 정지(L)</th><th>chunk 경계 정지(C)</th></tr>
+<tr><td>decode가 기다리는 시간</td><td>B_L(k): Q + 다음 칸 1개(+재개면 ρ)</td><td>Q + 남은 칸 전부: Σ_{q≥k} T_q + (K−1−k)ω</td></tr>
+<tr><td>prefill이 더 내는 시간</td><td>끼울 때마다 s_int + ρ(재개 칸), 호스트 반복 1회</td><td>chunked 요청을 정지하면 π. batch 끝이면 0(stock과 같음)</td></tr>
+<tr><td>보유 상태</td><td>hidden+residual H(X), out_cache_loc 전체(앞 층만 기록됨), Mamba 칸(앞 층은 chunk 끝 상태, 뒤 층은 chunk 시작 상태), req 칸, radix lock</td><td>stock이 chunk 사이에 쥐는 것과 같음(KV·Mamba 칸 일관, radix에 저장됨)</td></tr>
+<tr><td>일관성 조건</td><td>I2(stash 금지), I4(retract·abort 보류), Mamba 칸에 다른 forward가 쓰지 않음, 이 batch 요청의 radix 삽입 금지</td><td>봉인 preempt_pb의 D1–D5(정지 자리, KV 예약 등)</td></tr>
+<tr><td>필요한 자격</td><td>λ_L = 1(정지 자리 불필요: 정지가 아니라 끼움)</td><td>can_pause(자리 1개, 봉인 MAX_PARKED ≤ 1)</td></tr>
+</table>
+<p>규칙 [유도]: 경계 k마다 θ_g^L(k)로 판단하면 "늦게 멈출 수 있으면 늦게"가 된다. chunk 끝까지 버틸 여유 S_min ≥ m(Q + Σ_{q≥k}T_q + (K−1−k)ω + s + 합류 항)가 있으면 칸 내부에서는 한 번도 멈추지 않고 chunk 경계에 이른다. 그래서 L/C 선택을 따로 판단할 필요가 없다. 한 번 끼우는 비용 ρ는 어디서 멈추든 같으므로 가장 늦은 안전 경계가 끼움 횟수를 최소로 한다. 단 이것은 ρ가 k에 따라 달라지지 않는다는 가정이고, ρ는 prefix 길이에만 의존한다(코드 읽기, 2.6절).</p>
+
+<h3>2.5 계획 "56"으로의 환원 점검</h3>
+<table>
+<tr><th>항</th><th>K = 1일 때</th><th>봉인 식과 같은가</th></tr>
+<tr><td>칸 내부 경계</td><td>없음 → (가) 판단 지점 자체가 없음, λ_L는 의미 없음</td><td>예 (봉인 엔진에는 chunk 내부 판단이 없다)</td></tr>
+<tr><td>(K−1)ω, N_i, N_j</td><td>(K−1) = 0. 칸 내부에 decode를 끼울 곳이 없으므로 N = 0</td><td>예</td></tr>
+<tr><td>ρ, δ</td><td>칸 내부 재개가 없으므로 0</td><td>예</td></tr>
+<tr><td>Q</td><td>chunk 경계 판단에서 0(<code>.tolist()</code> 동기화)</td><td>예</td></tr>
+<tr><td>B_C</td><td>K ≥ 2 조건이 거짓 → cost_block 그대로</td><td>예 (<code>cost_block</code>, preempt_pb.py:345–363)</td></tr>
+<tr><td>θ_g^C</td><td>m(cost_block + s + a1 joins + a2 jctx)</td><td>예 (<code>cost_theta_g</code>, preempt_pb.py:366–368)</td></tr>
+<tr><td>B_i^2D</td><td>T(X_i) = G(X_i; 0, L) = cc(o_i, min(C, left_i)), η = 0</td><td>예 (<code>cost_theta_p</code>의 B_i, preempt_pb.py:371–386)</td></tr>
+<tr><td>W^2D</td><td>B_j^unint = cost_block(i가 자리 하나 차지) → 봉인 W</td><td>예</td></tr>
+<tr><td>η</td><td>η ≠ 0이면 G(X;0,L) ≠ F. 그러나 F 적합(전체 요청 TTFT 사다리)에 이미 흡수됨 → 계획 56에서는 η를 따로 두지 않는다(η는 칸 분해의 잔차로만 정의)</td><td>예 (정의상)</td></tr>
+</table>
+<p>주의: 계획 56 대조 arm은 같은 split 경로를 지나므로 stock(piecewise graph 가능)과 상수 차이가 있을 수 있다. 이것은 G 적합의 기준을 "split 경로 56"으로 잡으면 식 밖의 문제가 된다(구현 보고 위험 ①).</p>
+
+<h3>2.6 측정값과 [유도]의 구분, 새로 잴 계수</h3>
+<table>
+<tr><th>값</th><th>상태</th><th>어디서</th></tr>
+<tr><td>b1, b2, c0</td><td>측정 적합(봉인)</td><td>Job 2 무부하 사다리, L 1,024–126,976, 최대 상대 잔차 1.0 %</td></tr>
+<tr><td>a0, a1, a2, TPOT</td><td>측정 적합(봉인)</td><td>Job 2, b 1–58</td></tr>
+<tr><td>π</td><td>봉인 규칙에 측정값으로 기재(1 ms)</td><td>layerchunk 경로에서는 재확인 필요</td></tr>
+<tr><td>u_ℓ, v_ℓ, 2.2절 표</td><td>[유도] FLOP 비율 사전값</td><td><code>analytic_terms.py</code></td></tr>
+<tr><td>H(X)</td><td>[유도] 닫힌 식(정확한 텐서 크기)</td><td>로그 <code>held_bytes</code>로 확인</td></tr>
+<tr><td>B 재정의, θ 일반화, N_i, P̂^2D, "늦게 멈추기" 규칙</td><td>[유도]</td><td>이 문서</td></tr>
+<tr><td>G의 요청 간 가산성</td><td>[유도] 봉인 cost_block도 같은 가정(요청별 F를 더함). ragged batch에서 확인된 적 없음</td><td>측정 필요</td></tr>
+</table>
+<p><b>새로 잴 계수</b>(모두 GPU 정확성 게이트 PASS 뒤, 같은 boot 계열, PREREG 등록 후):</p>
+<table>
+<tr><th>계수</th><th>무엇으로</th><th>코드상 성분(코드 읽기)</th></tr>
+<tr><td>κ_M, κ_F, κ_A, λ_A, η</td><td><code>PDMUX_LAYERCHUNK_LOG_GPU=1</code> 칸별 <code>cell_gpu</code> gpu_ms. 계획 {56, 14,28,42, every:1}, o ∈ {0, 32k, 64k, 118k}, c ∈ {2k, 8k}. 칸 시간을 층 구성(M/A/F 수)과 o에 회귀하고, Σ칸 대 56의 잔차를 본다</td><td>—</td></tr>
+<tr><td>ω</td><td>칸 wall(t1−t0, 다음 칸 t0까지) 대 GPU 구간, LEAD 없음 대 0 대 1</td><td>스케줄러 반복 1회 + <code>get_model_worker_batch(seq_lens_cpu_cache)</code> 매 칸 재구성(D/managers/tp_worker.py:542–543) + 발행</td></tr>
+<tr><td>ρ(X)</td><td>E2 FORCE(D = 1)로 재개 칸 gpu_ms와 호스트 시간에서 끼움 없는 같은 칸을 뺀다. prefix o별로 잰다. 변이 NO_REINIT로 검사 유효성 확인</td><td>triton extend: kv_indices를 Σo_r 길이로 만드는 kernel(D/layers/attention/triton_backend.py:380–397), 공유 버퍼 <code>self.kv_indptr</code>·<code>self.qo_indptr</code>(153–172)를 decode가 덮음. Mamba: <code>_forward_metadata</code>(D/layers/attention/hybrid_linear_attn_backend.py:153–231) + <code>prepare_mixed</code>의 <code>torch.any(...).item()</code>(D/layers/attention/mamba/mamba2_metadata.py:201) = <b>호스트-GPU 동기화</b>. 재개 때마다 stream이 비워진다. 그래서 ρ는 Q를 0으로 만드는 대가도 포함한다</td></tr>
+<tr><td>Q</td><td>판단 시각에 직전 칸 GPU 완료가 얼마나 남았는지. 지금 로그로는 절대 시각이 없어 직접 계산할 수 없다(로그 보강 필요, 6절)</td><td>layerchunk <code>run_cell</code> LEAD 대기</td></tr>
+<tr><td>s_int</td><td>칸 사이 decode 반복의 step 시간 대 stock decode step(같은 b, ctx)</td><td><code>update_running_batch</code> 그대로(layerchunk <code>between_cells</code>)</td></tr>
+<tr><td>π(layerchunk)</td><td>preempt_pb Pb와 함께 켠 arm에서 정지 1회 비용</td><td>stash(<code>cache_unfinished_req</code>, Mamba fork) + 다음 chunk 준비</td></tr>
+</table>
+
+<h2>3. E4 배치 분할 문제 (코드 사실)</h2>
+
+<h3>3.0 배치 구성과 "chunked 요청 1개"</h3>
+<ul>
+<li>진행 중 chunked 요청은 batch에 맨 먼저 들어간다: <code>self.chunked_req = adder.add_chunked_req(self.chunked_req)</code>(D/managers/scheduler.py:2420–2422). 잘리면 남은 chunk 예산이 0이 되어 다른 요청이 들어오지 못한다(D/managers/schedule_policy.py:599–624, <code>budget_state</code> 502–516).</li>
+<li>새 요청이 잘리면 그것이 마지막 요청이고 <code>new_chunked_req</code>가 된다(schedule_policy.py:816–839). <code>assert self.chunked_req is None</code>(scheduler.py:2510–2513)와 "There is only at most one request being currently chunked"(D/managers/scheduler_output_processor_mixin.py:253)가 이를 지킨다.</li>
+<li>그래서 prefill batch는 둘 중 하나다. (a) {진행 중 i, 잘림} 단독. (b) {i의 마지막 chunk(있으면), 통째로 들어간 요청들, 잘린 새 요청 k(있으면) 맨 뒤}. chunked 요청은 batch 안에 많아야 1개이고, 맨 앞(이어지는 i) 아니면 맨 뒤(새 k)에 있다.</li>
+<li>stock은 이미 chunk 경계에서 요청 단위로 나눈다. 다음 반복 시작에 chunked 요청을 stash하고(scheduler.py:2216–2220), last_batch에서 chunked 요청을 빼고(2244–2250), 나머지를 running_batch에 합친다(2254–2260). 층 축이 없는 경로의 "일부 옮기고 일부 계속"은 이 지점에서만 일어난다.</li>
+</ul>
+
+<h3>3.1 층 스택 중간에서 요청 단위로 나눌 수 있나 — 무엇을 다시 만들어야 하나</h3>
+<p>원리상 가능하다. hidden·residual은 요청 순서대로 행이 붙은 packed ragged 텐서다(input_ids 이어 붙임 D/managers/schedule_batch.py:1569–1570, 1590–1592; <code>forward_batch.hidden_states</code>·<code>residual</code> D/model_executor/forward_batch_info.py:341–342; 층 루프는 전체 텐서에 같은 층을 적용 D/models/nemotron_h.py:859–891). 요청 r의 행은 extend_start_loc[r]부터 c_r개다. 그러나 다음을 전부 부분집합으로 다시 만들어야 하고, 기존 도구는 이 일을 하지 않는다.</p>
+<table>
+<tr><th>층</th><th>다시 만들 것</th><th>기존 도구가 하는가</th></tr>
+<tr><td>ScheduleBatch</td><td>reqs, req_pool_indices, seq_lens(+cpu), orig_seq_lens, seq_lens_sum, <b>input_ids, prefix_lens, extend_lens, extend_num_tokens, out_cache_loc(토큰 행), extend_logprob_start_lens</b>, sampling_info, chunked_req 포인터, seq_lens_cpu_cache, split_index·split_forward_count·split_forward_batch, prefill_stats</td><td><code>filter_batch</code>(schedule_batch.py:2181–2260)는 굵은 글씨 필드를 걸러내지 않는다. <code>out_cache_loc = None</code>(2230), <code>mamba_track_* = None</code>으로 둔다. 다음에 <code>prepare_for_decode</code>가 다시 할당한다는 전제의 도구다. 그래서 SPLIT_PREFILL batch에 쓰면 행 수와 맞지 않는 extend 필드가 남는다</td></tr>
+<tr><td>ForwardBatch</td><td>batch_size, input_ids, positions, req_pool_indices, seq_lens(+cpu, sum), out_cache_loc, extend_seq_lens(+cpu), extend_prefix_lens(+cpu), <b>extend_start_loc(다시 계산)</b>, extend_num_tokens, num_token_non_padded, sampling_info, rids, <b>hidden_states·residual 행 부분집합</b>(복사, 연속 구간이면 narrow 가능), split_index = ℓ 유지</td><td>없음. <code>ForwardBatch.init_new</code>(forward_batch_info.py:436–570, compute_position 558–563)는 split_index 0에서 한 번만 불린다(tp_worker.py:537–541)</td></tr>
+<tr><td>attention metadata</td><td>triton: kv_indptr·kv_indices(부분집합 prefix), qo_indptr, max_extend_len(triton_backend.py:380–425)</td><td>reinit 경로(model_runner.py:2715)는 ForwardBatch를 받아 다시 세운다. 부분집합 ForwardBatch만 있으면 된다</td></tr>
+<tr><td>Mamba metadata</td><td>query_start_loc, mamba_cache_indices = get_mamba_indices(부분 req_pool_indices)(hybrid_linear_attn_backend.py:165), has_initial_states·prep_initial_states(<code>.item()</code>), seq_idx, chunk_indices/offsets(mamba2_metadata.py:194–222)</td><td>위와 같음</td></tr>
+<tr><td>sampling·logits</td><td>마지막 칸의 last_index = cumsum(extend_seq_lens) − 1(D/layers/logits_processor.py:428), sample은 model_worker_batch.sampling_info로(tp_worker.py:549–551)</td><td>부분집합마다 따로</td></tr>
+<tr><td>스케줄러 상태</td><td>진행 중 batch 2개(Active 2개), 각자 I2·I3·I5. 먼저 끝난 부분 batch는 <code>last_batch</code>가 되어 stock 본문(merge)을 타야 하는데, 다른 부분 batch는 여전히 stock 본문을 건너뛰어야 한다(I2)</td><td>layerchunk는 Active 1개, "active면 본문 전부 건너뜀" 구조(scheduler 패치 hunk 2)</td></tr>
+</table>
+<p>요약하면 나눌 때마다 텐서 복사(H의 부분), ForwardBatch 두 개 새로 만들기, metadata 재초기화 두 번(각각 <code>.item()</code> 동기화), 스케줄러에 진행 중 batch 2개가 생긴다.</p>
+
+<h3>3.2 서로 다른 층 위치의 두 batch를 합칠 수 있나 — 없다</h3>
+<ul>
+<li>forward 한 번은 <code>for i in range(start, end)</code>로 모든 행에 같은 층 구간을 적용한다(nemotron_h.py:878–883). <code>ForwardBatch.split_index</code>는 정수 하나다(forward_batch_info.py:345, model_runner.py:2716–2726). 층 ℓA의 행과 ℓB의 행은 같은 forward에 넣을 수 없다.</li>
+<li>attention·Mamba metadata도 forward마다 하나이고 backend에 하나만 저장된다(<code>self.forward_metadata</code>, hybrid_linear_attn_backend.py:233–234, 735–737).</li>
+<li>따라서 정렬 규칙은 <b>같은 층 경계에서만 병합</b>이다. ℓB &lt; ℓA면 B만 [ℓB, ℓA)를 먼저 돌려 따라잡은 뒤 행을 이어 붙이고 metadata를 다시 세워야 한다(O4). <code>merge_batch</code>(schedule_batch.py:2262–2314)는 "self는 prefill, other는 decode"(주석 2263–2267)를 전제로 extend 필드·hidden을 다루지 않는다. 병합 도구도 새로 만들어야 한다.</li>
+<li>stock이 병합을 하는 곳은 층 0(새 batch 구성)과 층 L 뒤(running 합류)뿐이다. 그래서 실무적인 규칙은 <b>chunk 경계에서만 병합</b>이다.</li>
+<li>두 batch에 chunked 요청이 하나씩 있으면 합친 batch에 chunked 요청이 2개가 된다. 3.0의 불변식이 깨진다.</li>
+</ul>
+
+<h3>3.3 batch 안에서 한 요청만 chunked이고 나머지는 이번 chunk에서 끝나는 경우</h3>
+<ul>
+<li>구성 (b)에서 k(맨 뒤, 잘림)는 계속되고 나머지는 이번 chunk로 prefill이 끝난다. stock은 마지막 칸 뒤 <code>process_batch_result_prefill</code>에서 나머지에 첫 토큰을 붙이고 <code>cache_unfinished_req</code>로 radix에 넣는다(scheduler_output_processor_mixin.py:180–194). k에는 <code>is_chunked −= 1</code>만 한다(250–253). 다음 반복에서 k만 stash되고 나머지는 running에 합류한다. 이 분리는 <b>chunk 경계에서 이미 공짜</b>다.</li>
+<li>"k만 멈추고 나머지는 계속"을 층 경계에서 하려면 3.1의 행 분할(O3)이 필요하다. 반대로 "나머지만 멈추고 k는 계속"도 같다.</li>
+<li>chunk 경계에서 k를 멈추는 것은 봉인 preempt_pb Pb의 정지(진행 중 chunked 요청 정지)와 같다. 그 시점의 k 상태는 "두 반복 사이의 chunked 요청" 그대로라 일관적이다.</li>
+<li>i(맨 앞, 이어지는 chunked 요청)의 마지막 chunk가 새 요청들과 함께 있는 경우도 같다. 층 경계에서 i만 빼려면 O3가 필요하다.</li>
+</ul>
+
+<h3>3.4 부분 batch를 멈춘 동안 KV·req_to_token·Mamba 칸의 소유</h3>
+<table>
+<tr><th>자원</th><th>멈춘 부분 batch(층 ℓ에서 정지)의 상태</th><th>근거</th></tr>
+<tr><td>req 칸(req_pool_idx)과 req_to_token 행</td><td>쥐고 있다. prefix + 이번 chunk의 out_cache_loc가 <code>prepare_for_extend</code>에서 이미 기록됐다</td><td>alloc_for_extend(D/mem_cache/common.py:328–389)</td></tr>
+<tr><td>KV 칸(out_cache_loc)</td><td>chunk 전체 토큰 몫이 할당됨(allocator에서 사용 중). attention 층 &lt; ℓ만 기록됐고, ≥ ℓ은 미기록</td><td>triton forward_extend의 set_kv_buffer(triton_backend.py:807–840)</td></tr>
+<tr><td>Mamba 칸</td><td>요청마다 1칸(req_pool_idx → mamba index 매핑). 층 &lt; ℓ은 chunk 끝 상태, ≥ ℓ은 chunk 시작 상태(층별 제자리 갱신)</td><td>HybridReqToTokenPool.alloc(D/mem_cache/memory_pool.py:530–568), get_mamba_indices(577–578), mamba.py:509–519·525–528·562</td></tr>
+<tr><td>radix lock</td><td>입장 때 건 lock_ref를 유지(접두 노드 축출 불가). 이번 chunk 토큰은 tree에 없음</td><td>schedule_policy.py add_one_req의 <code>_req_inc_lock_ref</code>, mamba_radix_cache.py:709–710</td></tr>
+<tr><td>hidden·residual</td><td>H(부분) 보유. KV pool 밖(torch 할당자)</td><td>forward_batch_info.py:341–342</td></tr>
+<tr><td>retract·abort</td><td>running_batch·waiting_queue에 없어 retract(D/managers/scheduler.py:2592, schedule_batch.py:1950)가 보지 못한다. KV가 모자라면 decode 쪽만 retract된다</td><td>layerchunk I4</td></tr>
+</table>
+<p>같은 KV를 쥔 채 다른 prefill j를 입장시키면, j와 이후 decode가 쓸 KV 예산에서 멈춘 batch의 다음 chunk 몫이 빠지지 않는다. 봉인 preempt_pb D4가 chunk 경계 정지에 대해 고친 문제와 같고, 층 경계에서는 더 커진다(이번 chunk 몫은 이미 할당돼 있고, 남은 chunk 몫은 예약되지 않는다).</p>
+
+<h3>3.5 radix cache와의 상호작용</h3>
+<ul>
+<li><b>삽입은 위험하다.</b> <code>cache_unfinished_req</code>(D/mem_cache/mamba_radix_cache.py:605–715)는 요청의 KV 인덱스 [:len(fill_ids)]를 tree에 넣고, 요청 Mamba 칸을 fork해 노드 값으로 저장한다(663). 층 스택 중간에서 이것이 불리면 층마다 시점이 다른 Mamba 상태와 미기록 KV가 tree에 들어간다. 규칙: split_index ∉ {0, L}인 요청에는 <code>cache_unfinished_req</code>·<code>cache_finished_req</code>·<code>release_kv_cache</code>를 부르지 않는다(I2·I4의 일반화). O3에서는 먼저 끝난 부분 batch의 요청만 이 경로를 탄다.</li>
+<li><b>읽기는 안전하다</b> [유도]. 새 요청 j의 <code>match_prefix</code>는 tree에 있는 노드만 찾는다. 멈춘 batch의 이번 chunk 토큰은 tree에 없다. Mamba는 노드 상태를 j 자신의 칸으로 복사한다(cow, mamba_radix_cache.py:1048–1066). 이 상태는 완성된 chunk의 것이다. 그래서 설계 rev0의 "E4에서 radix 공유 접두 금지"는 위 삽입 금지 규칙이 지켜지면 필요 조건이 아니다. 첫 측정에서는 안전 여유로 남겨 둘 수 있다.</li>
+<li>축출: j를 입장시키려고 tree를 축출할 때 멈춘 batch의 접두 노드는 lock 때문에 남는다. KV가 부족하면 j가 막히고, 봉인 preempt_pb D2와 같은 교착 가능성이 생긴다(멈춘 batch가 쥔 KV 때문에 j가 입장하지 못함).</li>
+</ul>
+
+<h2>4. 선택지 비교</h2>
+<table>
+<tr><th>선택지</th><th>무엇</th><th>필요한 엔진 작업</th><th>깨지는 불변식·새 위험</th><th>지금 잴 수 있는 것</th><th>복잡도 순위</th></tr>
+<tr><td><b>O2</b> chunk 경계에서만 분할</td><td>층 축에는 decode만 끼움(E3). 다른 prefill은 chunk 경계에서 봉인 preempt_pb Pb로만 들어옴. 요청 분할은 stock의 chunk 경계 분리 그대로</td><td>E3(판단식, LEAD 고정, 로그). preempt_pb와 동시 켜기 허용(E2 FORCE만 거부, 이미 구현). 수정 θ_p를 쓰려면 chunk 축 판단을 layerchunk가 계산해야 하는데 봉인 파일을 못 고침 → 6절 미결</td><td>없음(I1–I6 유지, chunked 1개 유지). j는 i의 남은 칸을 기다린다(B_i^2D)</td><td>모두(게이트 Job 범위 안)</td><td>1 (가장 낮음)</td></tr>
+<tr><td><b>O1</b> 배치 전체 정지</td><td>층 경계에서 진행 중 batch 전체를 보류하고 다른 prefill j(한 chunk 안에 끝나는 것만)를 먼저 돌린 뒤 재개</td><td>진행 중 batch와 그 chunked_req를 stock 본문에서 숨기기(<code>scheduler.chunked_req</code> 임시 해제·복원), 보류 중 입장 허용, j 길이 사전 검사(j가 잘리면 chunked 2개), 보류 batch 남은 몫 KV 예약(D4형), H 메모리 반영, 교착 해소(D2형), 재개 reinit(I3 그대로)</td><td>I2·I6(보류 중 입장) → "보류 batch 불가시 + 삽입 금지"로 교체. chunked 1개는 j 길이 제한으로만 유지. batch 안 짧은 요청까지 모두 늦어짐</td><td>없음(새 코드 필요)</td><td>2</td></tr>
+<tr><td><b>O3</b> 층 경계 요청 분할</td><td>층 ℓ에서 batch를 요청 부분집합 둘로 나눠 하나는 계속, 하나는 보류</td><td>3.1의 전 목록: 부분 ScheduleBatch·ForwardBatch 생성기(filter_batch 아님), hidden/residual 행 복사, metadata 두 번, Active 2개, 먼저 끝난 쪽만 stock 본문(merge) 타기, 결과 처리 부분집합별, chunked_req 포인터 이동 + O1의 전부</td><td>I2·I5·I6 전부 batch별로 재정의. "last_batch = batch 하나" 가정, process_batch_result 경로, abort(I4) 범위. 정확성 게이트 부담이 가장 큼</td><td>없음</td><td>3</td></tr>
+<tr><td><b>O4</b> 층 맞춤 병합</td><td>서로 다른 층 위치의 batch를 한쪽이 따라잡은 뒤 같은 층 경계에서 병합</td><td>O3 전부 + extend 필드·hidden 이어 붙이기 병합기 + 따라잡기 칸 계획</td><td>chunked 2개(둘 다 chunked면), metadata·sampling 결합, merge_batch 전제 위반</td><td>없음</td><td>4 (권하지 않음)</td></tr>
+</table>
+<p class="note">이득 비교가 아니라 엔진 복잡도와 깨지는 불변식의 비교다. 어느 선택지가 서빙에서 나은지는 측정 전에 말하지 않는다(F3·F4).</p>
+
+<h2>5. 권고와 GPU 게이트에 넣을 것</h2>
+<h3>5.1 권고</h3>
+<ol>
+<li><b>E4 = O2로 정의한다.</b> "다른 prefill 끼움"은 chunk 경계에서만 한다. 층 축에는 decode만 끼운다. 이렇게 하면 배치 분할·병합 문제가 생기지 않는다(stock이 chunk 경계에서 이미 나누고, chunked 요청 1개가 유지된다). E3 구현이 곧 O2의 엔진 작업 전부다.</li>
+<li>E3 구현 조건: LEAD를 0 또는 1로 고정한다(Q 상한). 칸 경계 판단은 <code>decode_urgent</code>를 θ_g^L로 import해서 쓴다. B는 2.3절 (가)를 따른다. 계수는 측정 전까지 config에서 받고, 식의 사전값(FLOP 비율)은 기본값으로 쓰지 않는다. 계획 56이면 판단 지점이 없음을 테스트로 고정한다(환원 점검의 CPU 판).</li>
+<li>O1은 O2 측정에서 "j가 i의 남은 칸을 기다리는 시간"(B_i^2D)이 실제로 기한 위반의 주원인으로 나올 때만 PREREG와 함께 검토한다. O3·O4는 지금 착수하지 않는다.</li>
+</ol>
+<h3>5.2 지금 GPU 정확성 게이트에 넣을 것 (새 엔진 코드 없음)</h3>
+<ol>
+<li><b>여러 요청 batch 구성.</b> 짧은 프롬프트 3–4개 + 긴 프롬프트 1개(잘려서 chunked가 되도록)를 한 번의 요청 목록으로 보낸다. 같은 recv에 들어와 같은 extend batch가 되게 하기 위해서다. 구성은 로그 <code>chunk_end.rids</code>로 확인한다. 계획 {56, 14,28,42, every:1} × 끼움 {없음, FORCE last 또는 ordinal:ℓ:1}로 돌리고, 같은 구성의 layerchunk 끔과 요청별 출력을 비교한다. 구성이 다르면 그 쌍은 판정에서 뺀다(게이트 2 규칙).</li>
+<li><b>칸 GPU 시간.</b> LOG_GPU=1로 2.6절 κ·λ·η 적합용 칸을 기록한다(o × c × 계획). 단일 요청과 여러 요청 batch를 둘 다 넣어 G의 요청 간 가산성을 확인한다.</li>
+<li><b>재개 비용 ρ.</b> FORCE(D = 1)를 prefix가 다른 마지막 chunk(8k·32k·64k·118k)에서 돌리고 NO_REINIT 변이를 함께 돌린다(변이가 불일치를 내야 검사가 유효하다).</li>
+<li><b>칸 오버헤드 ω.</b> LEAD 없음/0/1 × 계획 every:1(칸 수 최대).</li>
+<li><b>보유 메모리.</b> <code>held_bytes</code>가 2·d·β·Σc_r과 바이트 단위로 같은지(여러 요청 batch 포함).</li>
+</ol>
+<p class="note">2–5는 계수 적합용 기술 측정이다. 게이트(출력 일치·변이) PASS 전에는 해석하지 않는다. 결과는 result-analyst가 판정한다. 성능 비교 arm은 넣지 않는다.</p>
+
+<h2>6. 미결 사항</h2>
+<ol>
+<li><b>chunk 축 판단식의 소유.</b> 봉인 preempt_pb의 <code>PDMUX_PREEMPT_COST=1</code>은 K = 1 식을 쓴다. layerchunk에서 K ≥ 2면 B가 과대(보수적)해진다. 봉인 파일을 고치지 않으면서 수정 θ_g^C·θ_p를 chunk 경계에 쓰려면 둘 중 하나가 필요하다. (i) chunk 축은 상수 θ(봉인 arm)로 두고 수정 식은 층 축에만 쓴다. (ii) chunk 축 판단의 사본을 layerchunk에 새로 둔다(새 코드, 봉인과 별개 arm). PREREG 전 사용자 결정이 필요하다.</li>
+<li><b>게이트 판정량과 return_logprob.</b> layerchunk는 return_logprob batch를 거부한다(<code>_check_batch</code>). 그래서 "같은 구성 쌍의 logprob 비트 같음"을 직접 볼 수 없다. 출력 logprob만 마지막 칸에서 허용할지(엔진 작업), 게이트를 greedy 토큰 일치 + serial로 둘지 PREREG에서 정해야 한다.</li>
+<li><b>Q 로그.</b> 지금 로그(<code>cell</code>의 t0/t1, <code>cell_gpu</code>의 elapsed)로는 판단 시점의 GPU backlog를 직접 계산할 수 없다. E3 구현 때 이전 칸 종료 event를 판단 시각에 query하는 기록을 추가할지 정해야 한다(측정 전용, 기본 꺼짐).</li>
+<li><b>ρ 안의 동기화.</b> Mamba metadata의 <code>.item()</code>(mamba2_metadata.py:201)은 재개마다 stream을 비운다. 그러면 LEAD &gt; 0의 앞섬이 재개 직후마다 사라진다. ρ를 "kernel 시간"과 "동기화로 드러난 호스트 시간"으로 나눠 잴지 PREREG에서 정한다.</li>
+<li><b>N_i 근사.</b> θ_p의 끼움 횟수 N_i는 칸 단위 올림과 판단 지연을 무시한 연속 근사다. CPU 재생기(투자 관문)로 먼저 확인할지는 사용자 결정이다(재생기 결과는 서빙 이득으로 인용하지 않는다).</li>
+<li><b>attention 층 하나가 최소 단위가 되는 긴 문맥.</b> 사전값으로는 이 경우 층 축만으로 B를 TPOT 아래로 내릴 수 없다. chunk 크기 축(c_r)을 함께 움직이는 계획(긴 prefix에서 작은 chunk)이 E3 범위인지, 별도 단계인지 정해야 한다. dynamic chunking은 지금 거부 목록에 있다.</li>
+<li>O1을 검토하게 되면 j 길이 사전 검사(잘림 금지), 보류 batch KV 예약, 교착 해소를 봉인 preempt_pb와 별개 코드로 둬야 한다. 봉인 D1–D5와의 관계는 그때 감사 대상이다.</li>
+</ol>
+</body>
+</html>
