@@ -21,7 +21,7 @@
 - 12-14 엔진 착수(`results/preempt_sim/DECISION_2026-12-14_engine_start.md`) · 12-15/16 서빙 설계·Job 시간 제한 없음·P 면책(PREREG_SERVE rev1 0·0-1절) · 12-16 Job A·B 승인(완료).
 - 12-18~12-19(이 세션 대화): 감사 규칙 단일 점·구간(main 7e1baeff) · 결함 수리 재계산 · 비용 식 보호 엔진 착수 · GPU 관문 rev1 권고안 · arm 이름 변경 + 기준선 추가 · 섞인 반복 칸 추가·측정 뒤 재생 재등록·적응덩어리 엔진은 그 뒤 · 하네스 결정 4건 · S2 변형 방식 (다) · 분석기 U1–U6. 원문은 각 PREREG·AUDIT의 "사용자 결정" 문단.
 ## 다음 행동
-1. G6 비교 PREREG 초안 작성(12-20 결정: Sarathi@b 엔진 arm 직접 측정 · layer span 제외 · 주 지표 "둘 다" + 첫 토큰 별도 라벨 · 주 짝 FP1 − FN + FN − Sarathi@b · 동기화 없는 재개 꼬리 측정 포함 · Q10 PLAUSIBLE·C5 공시) → 설계 감사(최대 2회) → 하네스 → 봉인 → dry-run → 제출 승인. 2차원 격자: 평가 범위 = chunk 축 사례, 금지 F1–F5(`results/preempt_sim/VERDICT_2d_grid_scope_r1_2026-12-20.md`).
+1. G6 비교 PREREG 초안 rev0 `results/preempt_engine/PREREG_G6_SERVE_DRAFT_2026-12-20.html`(12-20 결정 반영: arm F0·N3 기술값 + FN·FP1·SEDF+Sarathi@b 판정, 주 지표 "둘 다"·첫 토큰 별도 라벨, 주 짝 FP1 − FN·FN − Sarathi@b Bonferroni, T 재개 꼬리 라벨, Job 4개 × 2라운드 ≈ 9.6 h[유도]) → 설계 감사(최대 2회) → 결정점 D-1–D-6 사용자 확인 → 봉인 전 CPU 계산(nr 중앙값·b·x) → 하네스 → 봉인 → dry-run → 제출 승인. 2차원 격자: 평가 범위 = chunk 축 사례, 금지 F1–F5.
 ## 사용자 결정 대기
 - 없음. 12-20 사용자 지시: 층 축·layer span 엔진 작업은 G6와 독립이라 **다른 세션에 할당**(인가는 그 세션에서) — 프롬프트 `results/preempt_sim/HANDOFF_PROMPT_engine_layer_axis_2026-12-20.md`(권고 위치 = layerspan 트랙). (12-20 G6 전 세 결정 채택 → `results/preempt_sim/DECISION_2026-12-20_G6_preconditions.md`). G6 뒤로 미룬 것: layer span arm 별도 Job(결정 2 상세 `OPTIONS_G6_decisions_2026-12-20.html` 4절), 적응덩어리 엔진 착수, 층 경계 정지 엔진 작업, K>1, 선점 논문 중심 유지 여부.
 ## 실행 중·미회수 Job
