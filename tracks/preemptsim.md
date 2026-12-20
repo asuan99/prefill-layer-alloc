@@ -25,7 +25,7 @@
 ## 사용자 결정 대기
 - 없음(G6 설계). U1 = Sarathi arm 제거로 해소(`results/preempt_sim/DECISION_2026-12-20_G6_preconditions.md` 추가 결정). 다음 사용자 확인 = G6 봉인·dry-run·제출 승인.
 - 층 축·layer span 엔진 작업은 다른 세션 할당(프롬프트 `results/preempt_sim/HANDOFF_PROMPT_engine_layer_axis_2026-12-20.md`). 12-20 G6 전 세 결정 원문 `results/preempt_sim/DECISION_2026-12-20_G6_preconditions.md`.
-- f 분해 측정 → 엔진 작업 세션으로 이관(12-20 결정, 프롬프트 갈래 3).
+- f 분해 측정 → **별도 세션**(12-20 지시, 프롬프트 `results/preempt_sim/HANDOFF_PROMPT_f_decomposition_2026-12-20.md`, 1단계 의미 정리 → 감사 → 인가 → 측정).
 ## 실행 중·미회수 Job
 - 없음. Q7 재설계 원자료 = `results/preempt_engine/q7r_runs/pdmux-preempt-engine-276ec34-20261220095000/raw.tar.gz`(+.sha256). G5 원자료 = `results/preempt_engine/cg_runs/pdmux-preempt-engine-180cd92-20261219160505/raw.tar.gz`(+.sha256, raw/는 git 밖).
 ## 금지 서술 (링크만)

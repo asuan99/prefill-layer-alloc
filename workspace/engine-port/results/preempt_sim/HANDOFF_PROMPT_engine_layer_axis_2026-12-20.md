@@ -22,7 +22,7 @@ layer span(공개 SGLang PD-mux) arm은 G6에서 빼고 별도 작업으로 미�
 - workspace/engine-port/results/preempt_sim/CHECK_2d_grid_layer_stop_2026-12-20.html ([유도] 성분표, 미측정 칸 (2)(3)(4))
 - layerspan 트랙: reports/layerspan_xfer_2026-12-16/REPORT_layerspan_2026-12-16.html, M-a RESULT(인용 불가)
 
-[작업 범위 — 세 갈래, 서로 독립. 각 갈래 착수 전 사용자 인가]
+[작업 범위 — 두 갈래, 서로 독립. 각 갈래 착수 전 사용자 인가]
 갈래 1. layer span 비교 준비(공개 PD-mux 루프, Nemotron-Nano-9B-v2)
   1a. Nano 위 PD-mux 출력 일치(정확성) 게이트 — 정본(PROJECT_STATUS, 2026-09)은 "Nano에서 PD-mux가 정확하다"고
       쓰지 않는다(부팅·서빙·용량만). main에서 그 뒤 게이트 기록이 있는지 먼저 확인.
@@ -39,13 +39,8 @@ layer span(공개 SGLang PD-mux) arm은 G6에서 빼고 별도 작업으로 미�
   범위 감사 r1 3: 층 경계 SM 전환 死 계열의 재명명은 아니지만 死因 기전(층마다 호스트 조율 비용)을 공유한다 —
   층 축 이득 주장은 엔진 측정 전 금지(F1–F4).
 
-갈래 3. 섞은 반복 고정비 f 분해(2026-12-20 사용자 결정으로 추가 — 근거 `workspace/engine-port/results/preempt_sim/LIT_mixed_iteration_cost_2026-12-20.html`)
-  G5 Q11 f(decoder 1·8·16·32·56에서 a0 12.79 ms의 2.2·4.1·6.1·11.0·20.0배, ITER_SYNC 닫힌 배치)는 Sarathi-Serve Fig 9
-  (같은 A100, dense, bs 무관 약 10 ms)와 크기·꼴이 어긋난다. 코드: MIXED는 is_cuda_graph 밖(forward_batch_info.py:167-173),
-  hybrid backend는 MIXED의 decode도 extend 경로(hybrid_linear_attn_backend.py:905-918). 가를 측정(한 Job·여러 arm):
-  3a. (n, c) 격자 n∈{1,8,16,32,56} × c∈{1,16,256,1024}, decode만 대 MIXED 같은 배치, T = a + b·n + g·c + h·n·1[mixed] + k·1[mixed]
-  3b. dense 대조: 같은 SGLang 빌드 Llama-3.1-8B(Base) 같은 격자 · 3c. nsys 커널 시간으로 h 분해 · 3d. sync 켬 대 CUDA event 비동기 계측.
-  판정 규칙은 실행 전 등록. 결과는 기존 기법(Sarathi·적응덩어리) 기준선을 공정하게 세울 수 있는지의 전제다. 금지 문장은 LIT 문서 4절.
+(f 분해 측정은 이 세션 범위가 아니다 — 2026-12-20 사용자 지시로 별도 세션: preempt_sim/HANDOFF_PROMPT_f_decomposition_2026-12-20.md.
+ 갈래 1의 Sarathi·기존 기법 관련 판단은 그 세션 결과를 기다린다.)
 
 [하지 않는 것]
 - preemptsim worktree의 파일 수정(읽기만). G6 하네스·봉인 파일, src/multiplex/preempt_pb.py를 바꾸는 패치는
@@ -61,6 +56,6 @@ layer span(공개 SGLang PD-mux) arm은 G6에서 빼고 별도 작업으로 미�
 - 트랙 파일만 갱신(handoff), 결정·감사가 나오면 즉시 `handoff 결정`.
 
 [첫 산출물]
-갈래 1·2·3 각각의 작업 계획 1장(HTML): 단계, 필요한 엔진 변경 파일 목록(코드 읽기로 확인), CPU로 먼저 할 수 있는 것,
+갈래 1·2 각각의 작업 계획 1장(HTML): 단계, 필요한 엔진 변경 파일 목록(코드 읽기로 확인), CPU로 먼저 할 수 있는 것,
 GPU Job 크기 추정, G6와 겹치는 파일(충돌 위험), 착수 순서 권고. 사용자 인가 전 엔진 코드를 고치지 않는다.
 ```
