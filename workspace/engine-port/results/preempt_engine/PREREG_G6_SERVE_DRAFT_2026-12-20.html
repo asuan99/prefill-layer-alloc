@@ -2,44 +2,46 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>PREREG 초안 — G6 1대 서빙 비교: 기한문·경계정지1·Sarathi (rev0, 2026-12-20)</title>
+<title>PREREG 초안 — G6 1대 서빙 비교: 기한문·경계정지1 (rev1 초안, 2026-12-20)</title>
 <style>
 body{font-family:system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem;line-height:1.55}
 table{border-collapse:collapse;margin:.6rem 0}td,th{border:1px solid #bbb;padding:.25rem .5rem;font-size:.92rem;vertical-align:top}th{background:#f2f2f2}
-.tag{background:#fde8e8;padding:.15rem .4rem;font-weight:600}.todo{background:#fff4cc;padding:.1rem .3rem}.dp{background:#e8f0fe;padding:.1rem .3rem;font-weight:600}
+.tag{background:#fde8e8;padding:.15rem .4rem;font-weight:600}.todo{background:#fff4cc;padding:.1rem .3rem}.dp{background:#e8f0fe;padding:.1rem .3rem;font-weight:600}.rep{background:#eef6ee;padding:.05rem .3rem;font-size:.85em}
 code{font-size:.9em}
 </style>
 </head>
 <body>
-<p class="tag">DRAFT rev0 · 미봉인 · 설계 감사 0회 · 서빙 실행 0회 · 인용 불가 · 투자 관문 단계의 서빙 비교 설계</p>
-<h1>사전등록 초안: G6 — 1대 서빙 비교, SEDF+기한문(FN)·SEDF+기한문+경계정지1(FP1)·SEDF+Sarathi@b</h1>
-<p>표기: <span class="todo">[미측정]</span> 아직 잰 적 없음 · [유도] CPU 재생·식·재집계 값(서빙 이득 아님, 게이트 1) · [측정] 기존 GPU Job 값 · <span class="dp">D-n</span> 봉인 전에 사용자·감사가 정할 결정점(10절). 이 초안은 수치를 새로 만들지 않는다. 숫자는 모두 출처를 붙였다.</p>
+<p class="tag">DRAFT rev1 · 미봉인 · 설계 감사 r1 NO-GO(<code>VERDICT_g6_prereg_r1_2026-12-20.md</code>) 수리 반영 · r2(마지막) 전 · 서빙 실행 0회 · 인용 불가 · 투자 관문 단계의 서빙 비교 설계</p>
+<h1>사전등록 초안: G6 — 1대 서빙 비교, SEDF+기한문(FN) 대 SEDF+기한문+경계정지1(FP1)</h1>
+<p>표기: <span class="todo">[미측정]</span> 아직 잰 적 없음 · [유도] CPU 재생·식·재집계 값(서빙 이득 아님, 게이트 1) · [측정] 기존 GPU Job 값 · <span class="rep">[r1 #n]</span> 설계 감사 r1 n번 수리 위치(14절 표). 이 초안은 수치를 새로 만들지 않는다. 숫자는 모두 출처를 붙였다.</p>
 
 <h2>0. 결정 근거</h2>
 <ul>
-<li>사용자 결정 2026-12-20 (<code>results/preempt_sim/DECISION_2026-12-20_G6_preconditions.md</code>, 정리 <code>OPTIONS_G6_decisions_2026-12-20.html</code>): (1) 기존 기법 기준선은 Sarathi@b를 엔진 arm으로 직접 잰다(적응덩어리는 엔진 패치가 필요해 제외, G6 뒤) (2) layer span(공개 SGLang PD-mux) arm은 제외, 별도 작업(<code>results/preempt_sim/HANDOFF_PROMPT_engine_layer_axis_2026-12-20.md</code>) (3) 주 지표 "둘 다" + 첫 토큰 기한 별도 라벨, 주 짝 FP1 − FN과 FN − Sarathi@b, 동기화 없는 재개 꼬리 측정 포함.</li>
-<li>G5 GPU 관문(<code>cg_runs/pdmux-preempt-engine-180cd92-20261219160505</code>, 결과 감사 r1 <code>VERDICT_costgate_result_r1_2026-12-20.md</code>): Q10 FP1_ABOVE +4.82 [4.09, 6.78] %p [유도] → §8-1 주 짝 후보 FP1 − FN · Q11 F_IMPRECISE (섞인 반복 고정비 f = a0의 2.19–20.02배, decoder 수에 따라) · Q12 UNRESOLVED (섞인 반복 출력 일치 미확정) · Q6·Q8·Q9 PASS.</li>
+<li>사용자 결정 2026-12-20 (<code>results/preempt_sim/DECISION_2026-12-20_G6_preconditions.md</code>): (1) 기존 기법 기준선은 Sarathi@b를 엔진 arm으로 직접 잰다 (2) layer span(공개 SGLang PD-mux) arm 제외, 별도 작업(<code>results/preempt_sim/HANDOFF_PROMPT_engine_layer_axis_2026-12-20.md</code>) (3) 주 지표 "둘 다" + 첫 토큰 기한 별도 라벨, 주 짝 FP1 − FN과 FN − Sarathi@b.</li>
+<li><b>추가 결정 2026-12-20(감사 r1 뒤, "권고대로 진행")</b>: Sarathi@b는 봉인 전 CPU 용량 예보로 판정 짝 지위를 정한다(접는 기준 실행 전 고정) · 동기화 없는 재개 꼬리는 <b>미측정 위험으로 명시</b>(라벨 T 없음) · 배치 <b>8 Job × 1 라운드</b>.</li>
+<li><b>Sarathi@b 예보 결과</b>(<code>RESULT_g6_sarathi_forecast_2026-12-20.html</code>, <code>analysis_g6_sarathi_forecast.json</code>, 커밋 8939eb5f, [유도]): <b>FOLD</b> — Q11 f 구간 양 끝 모두에서 32 간격 b 중 TPOT/1.1 = 62.75 ms를 맞추는 b가 0개(N3 서빙 nr 중앙 7에서 섞인 반복 고정 부분만 약 65 ms), 대체값 b = 256에서 용량 약 0.43 req/s &lt; 1.1 × 0.4394. → <b>짝 B를 판정 짝에서 내린다</b>(3절). <span class="rep">[r1 #1]</span></li>
+<li>G5 GPU 관문(<code>cg_runs/pdmux-preempt-engine-180cd92-20261219160505</code>, 결과 감사 r1 <code>VERDICT_costgate_result_r1_2026-12-20.md</code>): Q10 FP1_ABOVE +4.82 [4.09, 6.78] %p [유도] → §8-1 주 짝 후보 FP1 − FN · Q11 F_IMPRECISE · Q12 UNRESOLVED · Q6·Q8·Q9 PASS.</li>
 <li>Q7 재설계(<code>q7r_runs/pdmux-preempt-engine-276ec34-20261220095000</code>, 결과 감사 r1 <code>VERDICT_q7redesign_result_r1_2026-12-20.md</code>): Q7 PASS → G5 §8-4 G6 제출 차단 해제.</li>
-<li>2차원 격자 범위 감사 r1 (<code>results/preempt_sim/VERDICT_2d_grid_scope_r1_2026-12-20.md</code>): 평가 시스템 = 격자 (나)의 chunk 축 사례. 금지 F1–F5 유지(F5 "layer span보다 낫다"는 그 arm 측정 전 금지).</li>
-<li>선행 서빙 비교(P 대 N6, <code>RESULT_SERVE_pb_vs_n6_2026-12-17.html</code>, 감사 <code>VERDICT_serve_result_r1_2026-12-17.md</code>): UNRESOLVED +4.78 [−0.65, +10.20], 라운드 간 표준편차 3.4 %p [측정], 4라운드. 이 초안의 라운드 수 근거(6절).</li>
+<li>2차원 격자 범위 감사 r1 (<code>results/preempt_sim/VERDICT_2d_grid_scope_r1_2026-12-20.md</code>): 평가 시스템 = 격자 (나)의 chunk 축 사례. 금지 F1–F5 유지.</li>
+<li>선행 서빙 비교(P 대 N6, <code>RESULT_SERVE_pb_vs_n6_2026-12-17.html</code>, 감사 <code>VERDICT_serve_result_r1_2026-12-17.md</code>, 사후 집계 <code>SV_POSTHOC_2026-12-17.json</code>): 크기 산정 근거(6절).</li>
 </ul>
 
 <h2>1. 질문과 범위</h2>
 <p>A100 80GB 1장 · Nemotron-Nano-9B-v2 · SGLang v0.5.10(cudagraph-ON, radix ON, chunked prefill 8192, <code>--disable-overlap-schedule</code>) · 선점 엔진(표준 스케줄러 + <code>src/multiplex/preempt_pb.py</code>, G5 봉인 바이트 그대로)에서, 대화 trace 0.6 λsat 부하 아래:</p>
 <ol>
-<li><b>주 질문 A</b>: SEDF+기한문 위에 덩어리 경계 정지(자리 1)를 더하면(FP1 − FN) "둘 다" 달성률이 오르는가.</li>
-<li><b>주 질문 B</b>: SEDF+기한문(FN)이 같은 정렬의 항상 decode 우선 기존 기법(SEDF+Sarathi@b)보다 "둘 다" 달성률이 높은가.</li>
-<li><b>필수 부 질문 T</b>: 동기화 없는(ITER_SYNC 0) 서빙에서 FP1의 재개 덩어리 시간 꼬리가 식 대비 ×1.10을 넘는 비율이 문턱 아래인가. A의 해석 조건이다(Q10 FP1_ABOVE는 꼬리 ≲ 1.1×일 때만 뜻이 있다 — G5 결과 감사 r1).</li>
+<li><b>주 질문 A (유일한 판정 짝)</b>: SEDF+기한문(FN) 위에서 <b>세 처치를 함께</b> 바꾸면 — (i) 덩어리 경계 정지 허용(자리 1), (ii) 기한문 θ_g 식의 B 분기(정지 가능하면 남은 prefill 전체가 아니라 덩어리 하나), (iii) θ_p 정지 식 — (FP1 − FN) "둘 다" 달성률이 오르는가. <span class="rep">[r1 #9]</span></li>
+<li><b>기술값 B</b>: SEDF+Sarathi@b의 서빙 값(판정 없음). 예보상 등록 규칙으로 맞는 b가 없고 과부하다[유도]. 기존 기법 기준선의 유일한 서빙 자료이고, 예보의 전이 점검이다.</li>
 </ol>
+<p><b>재개 꼬리(미측정 위험)</b>: 동기화 없는(ITER_SYNC 0) 서빙의 재개 덩어리 시간 꼬리는 <b>재지 않는다</b>. 봉인 엔진 바이트에서 반복 단위 기록(<code>iter_sync</code>·<code>iter_comp</code>)은 ITER_SYNC를 켤 때만 남고(<code>preempt_pb.py:790-803, 902-912</code>), ITER_SYNC 0의 반복 시각은 비정숙 상태의 <code>cost</code> 기록뿐이라 "그 반복의 prefill이 재개 요청 하나" 조건을 계산할 수 없다(감사 r1 #2). 따라서 A의 어떤 결과도 "재개 꼬리 ≲1.1×일 때만" 조건부다(9절 A-1). <span class="rep">[r1 #2]</span></p>
 <p><b>범위</b>: 평가 시스템은 격자 (나)의 chunk 축 사례(정지 위치 = chunk 경계, 층 위치 = 56 고정)다. 층 축 정지와 layer span은 재지 않는다. 결과 문장은 "이 기판·이 부하·이 창들에서"로 한정한다. 다른 부하·긴 문맥·2대·K&gt;1은 범위 밖이다.</p>
 
 <h2>2. 선행 조건 (미충족이면 제출하지 않는다)</h2>
 <ul>
 <li>[충족] G5 §8-4: Q6·Q7·Q8·Q9 PASS (Q7은 재설계 Job).</li>
-<li>[충족, 범위 한정] Nano에서 <code>--enable-mixed-chunk</code> boot가 뜬다: G5 M1 boot가 같은 플래그로 46요청 장면을 끝냈다 [측정]. 출력 일치는 Q12 UNRESOLVED라 공시로 넘긴다(caveat B-1).</li>
-<li><span class="todo">[미확인: 하네스 작성 때]</span> 엔진 <code>validate()</code>가 mixed chunk를 정렬 전용 모드(N3형: PB 1, MAX_PARKED 0, GATE·COST 끔)에서만 허용한다는 G5 B-1 수리 사실을 SEDF+Sarathi@b 구성에서 boot 사실로 확인(서버 자신의 boot 이벤트로 모드 검증, PREREG_SERVE 규약).</li>
-<li><span class="todo">[미확인: 하네스 작성 때]</span> T 측정 경로(4절)가 ITER_SYNC 0에서 반복 시각을 남기는지 — 코드 읽기와 CPU 시험으로 확인.</li>
-<li>사용자 승인: 이 문서 rev1 봉인 + launch.sh dry-run.</li>
+<li>[충족, 범위 한정] Nano에서 <code>--enable-mixed-chunk</code> boot가 뜬다: G5 M1 boot [측정]. 출력 일치는 Q12 UNRESOLVED(기술값 B의 공시).</li>
+<li><span class="todo">[미확인: 하네스 작성 때]</span> 엔진 <code>validate()</code>가 mixed chunk를 정렬 전용 모드(N3형)에서 허용한다는 G5 B-1 수리 사실을 SEDF+Sarathi@b 구성에서 boot 사실로 확인(서버 자신의 boot 이벤트로 모드 검증).</li>
+<li>[충족, CPU] Sarathi@b 용량 예보 커밋(8939eb5f).</li>
+<li>사용자 승인: 이 문서 봉인 + launch.sh dry-run.</li>
 </ul>
 
 <h2>3. Arm</h2>
@@ -48,108 +50,110 @@ code{font-size:.9em}
 <tr><th>arm (옛 이름)</th><th>env / 인자</th><th>역할</th><th>재생 값 "둘 다" / 첫 토큰 % [유도]<br>(BASELINE 평가 창 16개, 오차 없음)</th></tr>
 <tr><td>FCFS (F0)</td><td>PB·GATE 미설정</td><td>기술값: 기판 점검(창 0·16 Job 3 대조)·퇴화 점검</td><td>43.3 / 76.9</td></tr>
 <tr><td>SEDF (N3)</td><td>PB 1, MAX_PARKED 0</td><td>기술값: 분해(FN − N3)</td><td>43.1 / 84.7</td></tr>
-<tr><td><b>SEDF+기한문 (FN)</b></td><td>GATE 1, COST 1</td><td><b>판정</b>: A의 b, B의 a</td><td>67.8 / 72.0</td></tr>
-<tr><td><b>SEDF+기한문+경계정지1 (FP1)</b></td><td>PB 1, GATE 1, COST 1, MAX_PARKED 1</td><td><b>판정</b>: A의 a. T 측정 arm</td><td>72.9 / 74.4</td></tr>
-<tr><td><b>SEDF+Sarathi@b</b></td><td>PB 1, MAX_PARKED 0 + <code>--enable-mixed-chunk</code> + <code>--chunked-prefill-size b</code> (b는 3-1절)</td><td><b>판정</b>: B의 b</td><td>61.1 / 61.1 (b = 256, 재생 pick)</td></tr>
+<tr><td><b>SEDF+기한문 (FN)</b></td><td>GATE 1, COST 1</td><td><b>판정</b>: A의 b</td><td>67.8 / 72.0</td></tr>
+<tr><td><b>SEDF+기한문+경계정지1 (FP1)</b></td><td>PB 1, GATE 1, COST 1, MAX_PARKED 1</td><td><b>판정</b>: A의 a</td><td>72.9 / 74.4</td></tr>
+<tr><td>SEDF+Sarathi@b</td><td>PB 1, MAX_PARKED 0 + <code>--enable-mixed-chunk</code> + <code>--chunked-prefill-size 256</code></td><td><b>기술값</b>(판정 없음, 예보 FOLD)</td><td>61.1 / 61.1 (b = 256, 재생 pick — 섞인 반복 고정비 a0 가정이라 인용 불가)</td></tr>
 </table>
 <ul>
-<li>재생 값은 비교의 기대 부호가 아니다. 특히 Sarathi 행은 섞인 반복 고정비를 a0(12.8 ms)로 둔 모형의 값이고, G5가 잰 f는 a0의 2.2–20배였다(Q11) — 재생 라벨 BLOCKER(<code>RESULT_BASELINE_2026-12-19.html</code> 1절). 인용하지 않는다.</li>
-<li>SEDF+Sarathi@b를 쓰는 이유: 주 질문 B가 정렬(SEDF)을 맞춘 "입장 문 대 항상 decode 우선" 비교이기 때문이다. 원 논문 재현(FCFS 순서 Sarathi@b)은 넣지 않는다 <span class="dp">D-3</span>.</li>
-<li>N6·P(선행 서빙 비교의 두 arm)는 넣지 않는다: 그 짝은 이미 쟀고(UNRESOLVED) 이번 질문에 들지 않는다 <span class="dp">D-3</span>. 따라서 "고정보호 대 기한문" 비교는 이 Job이 답하지 않는다.</li>
+<li><b>Sarathi@b를 지우지 않고 기술값으로 두는 이유</b>: 라운드당 1칸(약 13.5 min, 8 Job 합 약 1.8 h)이다. 기존 기법 기준선에 대해 이 트랙이 가질 수 있는 유일한 서빙 자료이고, 예보(용량 0.43 req/s·한도 맞는 b 0개 [유도])의 전이 점검이 된다. 판정에 쓰지 않으므로 다중성·caveat 상한에 들지 않는다. <span class="rep">[r1 #1]</span></li>
+<li><b>b = 256 고정</b>: 등록 규칙(Sarathi-Serve: 반복 ≤ TPOT/1.1인 최대 b)으로는 b가 없다(예보). rev0의 대체값 256을 그대로 쓴다. 다른 b를 서빙에서 고르지 않는다.</li>
+<li><b>튜닝 비대칭(정직한 서술)</b>: FN·FP1은 23-arm 재생 계열에서 튜닝 창으로 골라진 arm이고(θ_g·θ_p는 재생 튜닝값 <code>TUNED_main.json</code>, 여유 배수 1.1은 등록값 — 설정 파일 <code>_source</code>), 서빙 튜닝은 어느 쪽도 없다. 반면 Sarathi@b는 규칙값 하나 + 대체값이다. 두 쪽이 같은 튜닝 예산을 받았다고 쓰지 않는다(rev0 B-2 문장은 거짓이었다). 이 비대칭이 Sarathi를 기술값으로 내린 이유 중 하나다. <span class="rep">[r1 #8]</span></li>
+<li>N6·P·FCFS 순서 Sarathi는 넣지 않는다(이미 잰 짝이거나 이번 질문 밖).</li>
 <li>매개변수는 봉인 후 바꾸지 않는다. 서빙 결과로 재튜닝·재스코어 금지(게이트 8).</li>
 </ul>
 
-<h3>3-1. Sarathi의 b를 정하는 규칙 (실행 전 고정, 제안) <span class="dp">D-1</span></h3>
-<p><b>튜닝 예산 맞추기</b>: FN·FP1은 서빙에서 튜닝한 값이 없다(여유 배수 1.1·θ_p 식은 등록값, 비용 계수는 Job 2 측정). 같은 예산이 되려면 Sarathi도 서빙 튜닝 없이 측정값과 규칙으로 b를 정해야 한다. 그래서 <b>Sarathi-Serve 규칙</b>을 제안한다:</p>
-<ul>
-<li>b = 32 간격 후보 중, G5 M1 칸에서 잰 섞인 반복 시간(Q11 원자료, ITER_SYNC 직렬화 닫힌 배치 [측정])으로 예측한 반복 시간 ≤ TPOT/1.1(= 69.03/1.1 ≈ 62.8 ms)을 만족하는 최대 b.</li>
-<li>예측에 쓰는 실행 중 요청 수 nr: 선행 서빙 Job(<code>sv_runs/</code>) N3 arm의 decode 반복 #running-req 중앙값 <span class="todo">[미계산: 봉인 전 CPU로 계산해 이 칸에 적는다]</span>.</li>
-<li>만족하는 b가 없으면(f·a0가 nr 16에서 약 78 ms로 이미 TPOT을 넘는다 [측정, Q11 기술값]) b = 256(재생 pick, 후보 최소)로 두고 "규칙상 불가능 영역" 공시.</li>
-<li>대안(채택하지 않음): 튜닝 창(홀수 k)에서 32 간격 격자를 서빙으로 돌리는 방법. 서빙 boot가 후보 수만큼 늘고, FN·FP1보다 기준선이 튜닝 예산을 더 받는다(기준선 유리, B의 "FN이 위" 쪽 결론에는 보수적이나 "FN이 아래"에는 불공정). 비용과 예산 불일치 때문에 제안하지 않는다.</li>
-</ul>
-<p>규칙의 계산(CPU)과 결과 b는 봉인 전에 커밋하고, 평가 창 결과를 본 뒤 b를 바꾸지 않는다.</p>
-
-<h2>4. 부하·SLO·trace·T 측정</h2>
+<h2>4. 부하·SLO·trace</h2>
 <ul>
 <li>도착률 0.4394 req/s(= 0.6 λsat), Mooncake conversation trace, <code>pf_trace.select_window</code> 600 s 창. TTFT SLO T_i = max(0.5 s, 5·floor(L_i)), TPOT 69.03 ms(= 5 × idle decode step) — 선행 서빙 비교와 같다.</li>
-<li><b>창</b>: 평가 창(짝수 k)에서 8개, k ∈ {0, 4, 8, 12, 16, 20, 24, 28}/32 <span class="dp">D-2</span>. 선행 서빙 Job의 창 0·8·16·24를 포함한다(다른 arm, 공시). 창마다 trace hash를 기록하고 다섯 arm이 같은 hash를 써야 유효.</li>
-<li><b>게이트 2와의 관계</b>: 게이트 2는 PD-mux 분할 정책 비교에서 정상 상태 ShareGPT r8을 폐기하고 rate 변화 trace를 요구한다. 이 트랙의 선행 서빙 PREREG(rev1)는 대화 trace의 고정 창을 썼고 감사 2회를 통과했다. 이 초안은 그 선례를 따른다: arm이 SM 분할이 아니라 대기열·정지 정책이고, 비교 단위가 창 안 짝이기 때문이다. rate 변화 trace를 쓰지 않는 것이 게이트 2 위반인지는 설계 감사가 판정한다 <span class="dp">D-6</span>.</li>
+<li><b>창</b>: 평가 창(짝수 k) 8개, k ∈ {0, 4, 8, 12, 16, 20, 24, 28}/32. Job r(1–8)이 창 하나를 맡는다(표 6절). 선행 서빙 Job의 창 0·8·16·24를 포함한다(다른 arm, 공시). 창마다 trace hash를 기록하고 다섯 arm이 같은 hash를 써야 유효.</li>
+<li><b>게이트 2</b>(설계 감사 r1이 정함): "게이트 2의 변화 trace 요구를 선행 서빙 PREREG 선례(고정 창, 창 안 짝)로 대체했다 — 부하 변화에 대한 주장 없음". A는 대기열·정지 정책이지 SM 분할 제어기가 아니고, 잡음은 창 안 짝이 다룬다.</li>
 <li>ignore_eos, max_new_tokens = trace 출력 길이. 정책 결정에 출력 길이는 들어가지 않는다(주차 KV 예약 계산만 읽음, 선행 공시).</li>
-<li><b>T 측정(동기화 없는 재개 꼬리)</b>: FP1 arm의 모든 라운드에서, 재개 덩어리 반복(kind = parked, 그 반복의 prefill이 재개 요청 하나)의 반복 시간을 ITER_SYNC 없이 잰다. 반복 시간 = 연속 반복 기록의 host 시각 차(overlap 스케줄 끔이라 host가 반복마다 결과를 기다린다 — <span class="todo">[미확인: 기록 필드·정확도, 하네스 작성 때 코드로 확인]</span>). r_sim = 측정 반복 시간 ÷ 봉인 식의 재개 덩어리 시간(G5 Q10과 같은 정의, c0 안 뺌). 단위 = 요청. 노드: 이 측정은 Job(노드)마다 따로 내고 노드 수 ≥ 4가 필요하다(G5 결과 감사 r1) → 6절의 Job 4개.</li>
 </ul>
 
 <h2>5. 지표</h2>
 <ul>
 <li><b>주 지표 "둘 다"</b>: 첫 토큰 ≤ T_i AND 모든 출력 토큰 i ≤ 첫 토큰 시각 + i·TPOT(채점 TPOT 69.03 ms 고정). 창 단위 합산, 분모 = 창에서 보낸 모든 요청. 첫 토큰 없음·미완료 = 실패. "둘 다"는 한 번 주 지표에서 내렸다가 식 arm이 움직이는 것을 본 뒤 다시 주 지표로 올린 이력이 있다(<code>RESULT_COST_RULE_2026-12-17.html</code>) — 결과 첫 줄에 공시.</li>
-<li><b>첫 토큰 기한 (별도 라벨)</b>: TTFT ≤ T_i 달성률. 가드레일로 전체·S(&lt;4k)·XL(≥32k) 등급을 본다. 등급은 짝의 두 arm 모두 8라운드 합산 n ≥ 100일 때만 판정(선행 규약). XL은 4라운드에서 63건이었다 [측정] — 8라운드에서 100을 넘을지는 <span class="todo">[미측정]</span>.</li>
-<li><b>기술값</b>: 허용 지각 곡선(0 토큰·5 %·+1 s 지각 허용 때의 "둘 다"), 누적 출력 기한 단독, goodput(게이트 4: TTFT ≤ T_i AND 요청 내부 token-ITL p95 ≤ TPOT — 판정에 쓰지 않음, 결과 첫 표에 나란히), TTFT p50/p95/p99, 등급별 값과 건수.</li>
+<li><b>지표 절벽(게이트 6) 공시</b>: 재채점[유도]에서 FP1 − FN = 채점 TPOT 5.0× +7.01, 4.9× +5.74, 4.75× −2.24 %p — 5 % 조임에서 부호가 뒤집힌다(식 arm이 decode를 기한 바로 앞에 맞춰 보내기 때문). 그래서 아래 세 기술값을 등록한다: (i) <b>조임 곡선</b>: 채점 TPOT 0.98×·0.95×로 다시 채점한 "둘 다"와 FP1 − FN(판정 아님) (ii) <b>칸별 스로틀 비율</b>: nvidia-smi 1 s 표본 중 SW power cap 0x4 비율 (iii) <b>측정/식 decode step 비</b>: 칸별 decode 반복 시간 중앙 ÷ 식(a0 + a1·nr + a2·ctx). <span class="rep">[r1 #3]</span></li>
+<li><b>첫 토큰 기한 (별도 라벨)</b>: TTFT ≤ T_i 달성률. 가드레일로 전체·S(&lt;4k)·XL(≥32k) 등급. 등급은 짝의 두 arm 모두 8라운드 합산 n ≥ 100일 때만 판정(선행 규약). XL이 8라운드에서 100을 넘을지는 <span class="todo">[미측정]</span>(선행 4라운드 63건 [측정]).</li>
+<li><b>기술값</b>: 허용 지각 곡선(0 토큰·5 %·+1 s), 누적 출력 기한 단독, goodput(게이트 4, 결과 첫 표에 나란히, 판정 아님), TTFT p50/p95/p99, 등급별 값과 건수, Sarathi@b의 모든 지표.</li>
 <li><b>게이트 5 기술값</b>: 정지·재개(기한 강제·일반·양보·묶여 재개) 횟수, 정지 거부 횟수, 정지 체류 분포, gate 켜짐 반복 수, 입장 보류 반복 수, 섞인 반복 수(Sarathi), 요청 안 최대 멈춤 p95·10 s 초과 요청 수, 엔진 host 시간, retract 수.</li>
 </ul>
 
 <h2>6. 설계·n</h2>
 <ul>
-<li><b>Job 4개</b>(각 A100×1, 서로 다른 VESSL Job — 노드를 고를 수 없어 노드는 공변량으로 기록), Job마다 라운드 2개(창 2개). 라운드 = 창 하나, 짝은 라운드 안(같은 Job·같은 GPU)에서만. 네 Job이 모두 끝나기 전에는 arm 비교값을 계산하지 않고, 앞 Job 결과로 뒤 Job을 바꾸지 않는다(무효 사유 점검만).</li>
-<li>라운드 안에서 다섯 arm을 각각 새 서버 기동으로 1회씩, arm 순서는 라운드마다 회전(5×5 라틴 방진의 행을 8라운드에 순환 배정). 칸 사이 서버 종료.</li>
-<li><b>n = 8 라운드의 근거</b> (게이트 3: 기준 분산 먼저): 같은 기판·부하·창 규약의 선행 서빙 Job에서 라운드 간 표준편차가 3.4 %p였다 [측정, 짝 P − N6, 첫 토큰 지표]. 이 값을 쓰면 95 % t 구간 반폭은 n = 4에서 약 5.4, n = 8에서 약 2.8, n = 12에서 약 2.2 %p다 [유도]. "둘 다" 지표와 새 짝의 라운드 간 분산은 <span class="todo">[미측정]</span>이다(재생 튜닝 창 표준편차 2.7 %p [유도]). 재생 예보 FP1 − FN +5.1 [4.1, 6.1](비용 식 재생)·+4.82(Q10)가 서빙에서도 비슷하다면 n = 8에서 하한 &gt; 0을 기대할 수 있으나, 서빙 전이는 미확인이다. n은 <span class="dp">D-2</span>(8 또는 12).</li>
+<li><b>8 Job × 1 라운드</b>(각 A100×1, 서로 다른 VESSL Job). 라운드 = Job = 창 하나. <b>판정 단위 = 라운드</b>(Job 하나에 라운드 하나라 Job 평균은 따로 없다). 노드 = <b>GPU UUID 고유 값</b>으로 센다(VESSL <code>host</code>는 pod 이름이라 쓰지 않는다) — 노드는 공변량으로 기록·공시하고 판정에 넣지 않는다. 여덟 Job이 모두 끝나기 전에는 arm 비교값을 계산하지 않고, 앞 Job 결과로 뒤 Job을 바꾸지 않는다. <span class="rep">[r1 #5·#6]</span></li>
+<li>라운드 안에서 다섯 arm을 각각 새 서버 기동으로 1회씩, 칸 사이 서버 종료. <b>arm 순서(등록, FN/FP1 순서 4/4 상쇄)</b> <span class="rep">[r1 #10]</span>:
+<table><tr><th>Job(창 k)</th><th>순서</th><th>FN·FP1</th></tr>
+<tr><td>1 (0)</td><td>FN, FP1, N3, F0, SAR</td><td>FN 먼저</td></tr>
+<tr><td>2 (4)</td><td>FP1, FN, F0, SAR, N3</td><td>FP1 먼저</td></tr>
+<tr><td>3 (8)</td><td>N3, FN, SAR, FP1, F0</td><td>FN 먼저</td></tr>
+<tr><td>4 (12)</td><td>SAR, FP1, N3, FN, F0</td><td>FP1 먼저</td></tr>
+<tr><td>5 (16)</td><td>F0, SAR, FN, N3, FP1</td><td>FN 먼저</td></tr>
+<tr><td>6 (20)</td><td>F0, N3, FP1, SAR, FN</td><td>FP1 먼저</td></tr>
+<tr><td>7 (24)</td><td>SAR, F0, FN, FP1, N3</td><td>FN 먼저</td></tr>
+<tr><td>8 (28)</td><td>N3, SAR, FP1, F0, FN</td><td>FP1 먼저</td></tr></table>
+(SAR = SEDF+Sarathi@b)</li>
+<li><b>n = 8의 근거와 도달표</b>(게이트 3: 기준 분산 먼저) <span class="rep">[r1 #4]</span>: 판정 구간은 97.5 % t(df 7, t = 2.841)로 둔다 — 짝 B가 기술값으로 내려가 판정 가족이 1개가 됐지만, 설계 감사가 수용한 값을 결과를 보기 전에 느슨하게 바꾸지 않는다(보수 쪽). 반폭 h = 2.841·SD/√8. 라운드 간 SD 근거: "둘 다"의 옛 짝 서빙 SD 1.07–1.39 %p(<code>SV_POSTHOC_2026-12-17.json</code> joint_strict P−N6·P−N3·P−F0 [측정, 식 arm 아님]), 재생 창 SD FP1 − FN 1.75 %p(설계 감사 r1 #4 [유도]), 첫 토큰 짝 P − N6 3.41 %p(같은 파일 [측정]).
+<table>
+<tr><th>라운드 간 SD (%p)</th><th>반폭 h</th><th>Δ = 0</th><th>Δ = 3</th><th>Δ = 5</th><th>Δ = 7</th></tr>
+<tr><td>1.4</td><td>1.41</td><td>UNRESOLVED</td><td>A_ABOVE (경계: 헤드라인 문턱 3)</td><td>A_ABOVE</td><td>A_ABOVE</td></tr>
+<tr><td>2.5</td><td>2.51</td><td>UNRESOLVED</td><td>A_ABOVE (경계)</td><td>A_ABOVE</td><td>A_ABOVE</td></tr>
+<tr><td>3.4</td><td>3.42</td><td>UNRESOLVED</td><td>UNRESOLVED</td><td>A_ABOVE</td><td>A_ABOVE</td></tr>
+<tr><td>5</td><td>5.02</td><td>UNRESOLVED</td><td>UNRESOLVED</td><td>UNRESOLVED(경계)</td><td>A_ABOVE</td></tr>
+</table>
+(관측 Δ가 참 Δ와 같다고 둘 때의 라벨 [유도]. 경계 칸은 실제로 반반에 가깝다. Δ &lt; 3이면 A_ABOVE여도 헤드라인이 아니다 — 3 %p 규칙.) 재생 예보 FP1 − FN +5.1(비용 식 재생)·+4.82(Q10)가 서빙에서도 비슷하고 SD가 3.4 이하이면 A_ABOVE를 기대할 수 있다. 서빙 전이는 미확인이고, 절벽(5절) 때문에 스로틀이 Δ를 몇 %p 움직일 수 있다.</li>
 <li>기판 기록: GPU UUID, 드라이버, 이미지 digest, nvidia-smi 1 s 클럭·전력·throttle 이유(SW power cap 0x4는 선행 Job들에서 측정 창의 약 절반 [측정] — 공시 대상).</li>
 </ul>
 
 <h2>7. 판정 규칙 (실행 전 고정)</h2>
-<p>짝 단위 = 라운드. Δ = 라운드별 (a − b) 달성률 차의 평균. 구간 = 라운드 짝 차이의 t 구간(df = n − 1). 요청 단위 층화 bootstrap은 기술값(seed 20261220, 10,000회).</p>
-<p><b>다중성</b>: 주 판정은 두 짝(A, B) × 주 지표("둘 다") = 2개다. 각 짝의 판정 구간을 97.5 % t 구간으로 둔다(Bonferroni, 가족 α 0.05). 첫 토큰 라벨·가드레일·T는 판정 가족 밖의 별도 라벨이며 95 % 구간을 쓴다.</p>
-<h3>7-1. 라벨 (단일 구간 3분 — 이 트랙 2026-12-18 감사 규칙과 같은 형식)</h3>
+<p>Δ = 라운드별 (FP1 − FN) "둘 다" 달성률 차의 평균. 구간 = 라운드 짝 차이의 97.5 % t 구간(df = 7). 요청 단위 층화 bootstrap은 기술값(seed 20261220, 10,000회). 첫 토큰 라벨·가드레일은 판정 가족 밖의 별도 라벨이며 95 % 구간을 쓴다.</p>
+<h3>7-1. 라벨 (우선순위 순서로 하나만 붙는다)</h3>
 <table>
-<tr><th>라벨</th><th>조건</th></tr>
-<tr><td>A_ABOVE</td><td>97.5 % 구간 하한 &gt; 0</td></tr>
-<tr><td>A_BELOW</td><td>97.5 % 구간 상한 &lt; 0</td></tr>
-<tr><td>UNRESOLVED</td><td>그 밖. 주장을 세우지도 닫지도 않는다. "같다"로 쓰지 않는다</td></tr>
-<tr><td>FAIL_ENGINE_FAULT</td><td>창 시작 뒤 FN 또는 FP1에서만 서버 예외·leak·KV 과할당·서버 종료·멈춤·미완료 &gt; 1 %가 1회 이상(같은 라운드 다른 판정 arm에 오류 없음). 면책은 측정 창 안 이 GPU의 하드웨어 Xid(선행 규약 8개 번호)뿐</td></tr>
-<tr><td>BASELINE_FAULT</td><td>SEDF+Sarathi@b에서만 같은 종류 오류 → B는 NO_COMPARISON(우리 엔진 결함으로 세지 않음, 공시). mixed chunk의 Nano 동작 문제일 수 있다</td></tr>
-<tr><td>NO_COMPARISON</td><td>유효 라운드 &lt; n의 3/4, 또는 Job이 밖에서 끊김(끝난 판정 arm의 온전한 오류 기록은 FAIL_ENGINE_FAULT로 센다 — 선행 규약)</td></tr>
+<tr><th>순위</th><th>라벨</th><th>조건</th></tr>
+<tr><td>1</td><td>FAIL_ENGINE_FAULT</td><td>창 시작 뒤 FN 또는 FP1에서만 서버 예외·leak·KV 과할당·서버 종료·멈춤·미완료 &gt; 1 %가 1회 이상(같은 라운드 다른 판정 arm에 오류 없음). 면책은 측정 창 안 이 GPU의 하드웨어 Xid(선행 규약 8개 번호)뿐</td></tr>
+<tr><td>2</td><td>NO_COMPARISON</td><td>유효 라운드 &lt; 6(= 8의 3/4), 또는 퇴화(유효 F0 라운드 합산 첫 토큰 &lt; 10 % 또는 &gt; 95 %)</td></tr>
+<tr><td>3</td><td>A_ABOVE</td><td>구간 하한 &gt; 0. Δ ≥ 3이면 A_ABOVE·헤드라인, Δ &lt; 3이면 A_ABOVE·헤드라인 아님</td></tr>
+<tr><td>3</td><td>A_BELOW</td><td>구간 상한 &lt; 0</td></tr>
+<tr><td>3</td><td>UNRESOLVED</td><td>그 밖. 주장을 세우지도 닫지도 않는다. "같다"로 쓰지 않는다</td></tr>
 </table>
 <ul>
-<li>크기: Δ &lt; 3 %p면 라벨이 A_ABOVE여도 헤드라인이 아니다(게이트 3). 라벨 옆에 Δ와 구간을 그대로 적는다.</li>
-<li>라운드 무효: 짝의 어느 판정 arm 오류(위 FAULT 라벨 제외), trace hash 불일치, 모드 불일치, flush 실패. F0·N3만의 오류는 그 arm 기술값만 뺀다. 퇴화: 유효 F0 라운드 합산 첫 토큰 달성률 &lt; 10 % 또는 &gt; 95 %면 판정 안 함.</li>
-<li><b>가드레일 (첫 토큰, 짝마다)</b>: 전체·S·XL(n ≥ 100일 때) 첫 토큰 손실 (b − a)의 95 % 구간 하한 &gt; 3 %p → GUARDRAIL_LOSS; 구간이 3을 걸치면 GUARDRAIL_UNRESOLVED; 상한 &lt; 3 → GUARDRAIL_OK. GUARDRAIL_LOSS면 주 라벨 옆에 붙이고 결과 첫 줄에 적는다(주 라벨을 지우지 않는다). 재생에서 FN의 첫 토큰은 SEDF보다 낮았다(72.0 대 84.7 [유도]) — 짝 B에서 Sarathi가 첫 토큰이 낮을지 높을지는 <span class="todo">[미측정]</span>.</li>
-<li><b>T 라벨</b>: 노드(Job)마다 r_sim &gt; 1.10인 재개의 비율 p_j와 Wilson 95 % 구간. 모든 노드에서 상한 ≤ x → TAIL_OK; 어느 노드에서든 하한 &gt; x → TAIL_HEAVY; 그 밖 → TAIL_UNRESOLVED. 노드 &lt; 4 → TAIL_INSUFFICIENT_NODES. 문턱 x는 봉인 전 CPU로 정한다: Q10 재생(G5 <code>Q10.json</code> 경로)에 "재개의 비율 p를 ×1.2로" 넣어 FP1 − FN 하한이 0에 닿는 p*를 찾고 x = p*로 둔다 <span class="todo">[미계산]</span> <span class="dp">D-4</span>. (G5 공시: 측정 분포의 ≥1.2 비율은 1/585, ×1.2 일괄이면 Q10이 −7.0 %p로 뒤집힘 [유도].)</li>
+<li>라운드 무효: 짝의 어느 판정 arm 오류(FAULT 라벨 제외), trace hash 불일치, 모드 불일치, flush 실패. F0·N3·SAR만의 오류는 그 arm 기술값만 뺀다. SAR 오류는 <code>BASELINE_FAULT</code> 기술 표시(우리 엔진 결함으로 세지 않음, 판정 불변).</li>
+<li><b>가드레일 (첫 토큰, FP1 대 FN)</b>: 전체·S·XL(n ≥ 100일 때) 첫 토큰 손실 (FN − FP1)의 95 % 구간 하한 &gt; 3 %p → GUARDRAIL_LOSS; 구간이 3을 걸치면 GUARDRAIL_UNRESOLVED; 상한 &lt; 3 → GUARDRAIL_OK. 주 라벨을 지우지 않고 옆에 붙인다.</li>
 </ul>
-<h3>7-2. A의 해석은 T에 묶인다</h3>
-<table>
-<tr><th>A 라벨</th><th>T 라벨</th><th>쓸 수 있는 문장</th></tr>
-<tr><td>A_ABOVE</td><td>TAIL_OK</td><td>"이 셀에서 경계정지1을 더한 쪽(FP1)이 FN보다 '둘 다'가 높았다, 동기화 없는 재개 꼬리는 문턱 안." 기전 귀속은 하지 않는다(C5)</td></tr>
-<tr><td>A_ABOVE</td><td>TAIL_HEAVY / UNRESOLVED / INSUFFICIENT</td><td>A_ABOVE를 적되 "재생 예보(Q10)와의 일치는 확인되지 않음"을 결과 첫 줄에. Q10 경로 재생 수치를 근거로 들지 않는다</td></tr>
-<tr><td>A_BELOW</td><td>무엇이든</td><td>"이 셀에서 FP1이 FN보다 낮았다." TAIL_HEAVY면 꼬리를 후보 원인으로 기술(귀속 아님)</td></tr>
-<tr><td>UNRESOLVED</td><td>무엇이든</td><td>주장 없음. T는 기술 라벨로만</td></tr>
-</table>
 
-<h2>8. 결과 분기표 (실행 전 등록)</h2>
+<h2>8. 결과 분기표 (실행 전 등록, 행은 서로 배타 — 7-1 라벨 하나에 행 하나) <span class="rep">[r1 #7]</span></h2>
 <table>
-<tr><th>결과</th><th>다음 행동</th></tr>
-<tr><td>A_ABOVE (Δ ≥ 3) ∧ B_ABOVE (Δ ≥ 3), FAULT 없음</td><td>2대 설계로 진행 후보(사용자 결정). layer span 비교(별도 세션)의 상대 arm = FP1</td></tr>
-<tr><td>A_ABOVE ∧ B UNRESOLVED/BELOW</td><td>"기존 기법을 넘는다" 주장 불가. 적응덩어리 엔진 작업 착수 여부를 사용자 결정으로(12-19 순서). 정지의 몫만 주장 후보</td></tr>
-<tr><td>A UNRESOLVED/BELOW ∧ B_ABOVE</td><td>정지(FP1) 접기 후보, 기한문 단독(FN)을 주 시스템으로. "선점" 중심 논문 정의 재검토를 사용자 결정으로</td></tr>
-<tr><td>A, B 모두 UNRESOLVED</td><td>주장을 닫지 않는다. 같은 자료로 재튜닝·재판정 금지. 라운드 추가는 새 사전등록과 사용자 결정으로만</td></tr>
-<tr><td>B_BELOW</td><td>Sarathi를 G6 이후 주 비교 상대로. FN의 기존 기법 대비 주장 접기</td></tr>
-<tr><td>FAIL_ENGINE_FAULT</td><td>엔진 구현으로 되돌림. G6 판정 없음. 교체 재실행 금지(선행 규약)</td></tr>
-<tr><td>GUARDRAIL_LOSS (어느 짝이든)</td><td>그 짝의 주 라벨에 "첫 토큰 손해" 병기. A_ABOVE여도 "해치지 않고"는 쓰지 않는다</td></tr>
+<tr><th>주 라벨</th><th>다음 행동</th><th>GUARDRAIL_LOSS가 붙으면</th></tr>
+<tr><td>FAIL_ENGINE_FAULT</td><td>엔진 구현으로 되돌림. G6 판정 없음. 교체 재실행 금지(선행 규약)</td><td>해당 없음</td></tr>
+<tr><td>NO_COMPARISON</td><td>판정 없음. 같은 자료로 재판정 금지. 다시 재려면 새 사전등록 + 사용자 결정</td><td>해당 없음</td></tr>
+<tr><td>A_ABOVE, Δ ≥ 3</td><td>헤드라인 후보: "이 셀에서 FN 위에 세 처치(정지 허용·θ_g B 분기·θ_p 식)를 함께 더한 FP1이 '둘 다'가 높았다" + 재개 꼬리 조건부. 다음(2대 설계·layer span 비교의 상대 arm = FP1)은 사용자 결정</td><td>"해치지 않고"를 쓰지 않는다. 첫 토큰 손해를 같은 문장에</td></tr>
+<tr><td>A_ABOVE, Δ &lt; 3</td><td>라벨과 Δ·구간을 그대로 적되 헤드라인이 아니다. FP1을 주 시스템으로 올리지 않는다. 다음은 사용자 결정</td><td>같음</td></tr>
+<tr><td>UNRESOLVED</td><td>주장 없음. <b>UNRESOLVED를 FP1 접기 근거로 쓰지 않는다</b>. 라운드 추가는 새 사전등록과 사용자 결정으로만</td><td>기술값으로만 적는다</td></tr>
+<tr><td>A_BELOW</td><td>"이 셀에서 FP1이 FN보다 낮았다." FP1 접기 후보(사용자 결정), FN을 주 시스템 후보로. 정지 중심 논문 정의 재검토를 사용자 결정으로</td><td>같음</td></tr>
 </table>
-<p>재생 전이 점검(기술값): 다섯 arm의 8창 합산 "둘 다"·첫 토큰을 같은 창의 재생 값과 비교, ±5 %p 밖이면 "전이 깨짐"으로 기록하고 그 뒤 재생 수치로 엔진 작업을 정당화하지 않는다(선행 규약). F0 창 0·16은 Job 3 실측과 대조.</p>
+<ul>
+<li>Sarathi@b(기술값)는 어떤 값이 나와도 위 행을 바꾸지 않는다. 기존 기법 대비 문장은 이 Job으로 만들지 않는다. 적응덩어리 엔진 착수 여부는 G6 결과 뒤 사용자 결정(12-19 순서).</li>
+<li>재생 전이 점검(기술값): 다섯 arm의 8창 합산 "둘 다"·첫 토큰을 같은 창의 재생 값과 비교, ±5 %p 밖이면 "전이 깨짐"으로 기록하고 그 뒤 재생 수치로 엔진 작업을 정당화하지 않는다. Sarathi@b는 예보(용량·b)와도 대조. F0 창 0·16은 Job 3 실측과 대조.</li>
+</ul>
 
-<h2>9. Caveat (결과별 ≤ 5, 그대로 승계)</h2>
-<table>
-<tr><th>결과</th><th>caveat</th></tr>
-<tr><td>A (FP1 − FN)</td><td>A-1 "Q10 FP1_ABOVE의 뜻은 동기화 없는 재개 꼬리가 ≲ 1.1×일 때만 성립하는 조건부(PLAUSIBLE)다(G5 결과 감사 r1)." · A-2 "FP1 − FN은 정지 가능·θ_g의 B 분기·θ_p 식 셋을 함께 바꾼다(설계 감사 C5). 차이를 정지 하나의 효과로 쓰지 않는다." · A-3 기판(SW power cap 0x4, 노드 4개 이하, 클럭 고정 불가) · A-4 "고정 창 8개·한 부하·한 trace의 값이다."</td></tr>
-<tr><td>B (FN − Sarathi@b)</td><td>B-1 "Nano에서 섞인 반복의 출력 일치는 미확정이다(G5 Q12 UNRESOLVED)." · B-2 "b는 닫힌 배치·ITER_SYNC 직렬화 측정(Q11)과 서빙 Job의 nr 중앙값으로 정한 규칙값이다. 서빙 튜닝을 하지 않았다." · B-3 "정렬을 맞춘 SEDF 순서 판이며 원 논문의 FCFS 순서 재현이 아니다." · B-4 기판 · B-5 "적응덩어리 기준선은 없다(엔진 패치 필요)."</td></tr>
-<tr><td>T</td><td>T-1 "host 시각 차로 잰 반복 시간이며 GPU 구간 측정이 아니다." · T-2 "노드는 고를 수 없어 같은 노드가 반복될 수 있다." · T-3 기판</td></tr>
-</table>
+<h2>9. Caveat (A 결과, 5개 = 상한, 그대로 승계)</h2>
+<ol>
+<li>A-1 "동기화 없는 재개 꼬리는 재지 않았다(미측정 위험). FP1 − FN 결과는 재개 꼬리 ≲1.1×일 때만 Q10 예보와 뜻이 맞는다(Q10 FP1_ABOVE는 PLAUSIBLE, G5 결과 감사 r1)."</li>
+<li>A-2 "FP1 − FN은 정지 가능·θ_g의 B 분기·θ_p 식 셋을 함께 바꾼다(설계 감사 C5). 차이를 정지 하나의 효과로 쓰지 않는다."</li>
+<li>A-3 기판: "단일 VESSL 노드들(GPU UUID로 센 노드 수를 적는다), 클럭 고정 불가, SW power cap 0x4가 측정 창의 상당 부분."</li>
+<li>A-4 "고정 창 8개·한 부하·한 trace의 값이다. 게이트 2의 변화 trace 요구를 선행 서빙 PREREG 선례(고정 창, 창 안 짝)로 대체했다 — 부하 변화에 대한 주장 없음."</li>
+<li>A-5 "FN·FP1의 '둘 다'는 채점 TPOT에서만 정의되며, 5 % 조임 재채점에서 FP1−FN 부호가 뒤집힌다[유도]." <span class="rep">[r1 #3]</span></li>
+</ol>
+<p>Sarathi@b 기술값에 붙는 공시(caveat 상한 밖, 판정 아님): Q12 UNRESOLVED(섞인 반복 출력 일치 미확정) · b = 256은 등록 규칙상 불가능 영역의 대체값 · 예보 과부하 · SEDF 순서 판(원 논문 FCFS 재현 아님) · 튜닝 비대칭 · 적응덩어리 없음.</p>
+<p><b>결과 양식 고정 문장</b> <span class="rep">[r1 #11]</span>: A 결과 첫 단락에 "Q10 FP1_ABOVE는 PLAUSIBLE(조건부). 예보 불일치: 측정 분포에 꼬리가 없었다(1.2 이상 1/585)." 그리고 "둘 다" 재지정 이력(5절)을 적는다.</p>
 
 <h2>10. 금지 문장 (결과와 무관하게)</h2>
 <ol>
 <li>"FP1(경계정지)이 서빙 일반에서 FN보다 낫다" / 다른 부하·긴 문맥·2대로의 확장.</li>
-<li>"FN이 Sarathi-Serve보다 낫다" — 원 논문 시스템이 아니라 SGLang mixed chunk 위 SEDF 순서 판이다.</li>
-<li>"기존 기법(적응덩어리·Niyama·SLOWEAVE 등)을 넘는다" — 적응덩어리는 재지 않았다.</li>
+<li>"FN·FP1이 Sarathi(-Serve)보다 낫다/못하다" — Sarathi@b는 기술값이고, SGLang mixed chunk 위 SEDF 순서·대체값 b 판이다.</li>
+<li>"기존 기법(적응덩어리·Niyama·SLOWEAVE 등)을 넘는다".</li>
 <li>"layer span(MuxWise·Bullet형)보다 낫다"(F5), "chunk × 층 격자에서 선점한다"(F3), 층 축 정지 비용·대기 수치(F1·F2).</li>
-<li>"정지가 이득의 원인이다"(C5), "재생 예보가 서빙으로 검증됐다".</li>
+<li>"정지가 이득의 원인이다"(C5), "재생 예보가 서빙으로 검증됐다", "재개 꼬리는 문제없다".</li>
 <li>UNRESOLVED에 "같다·차이 없다"를 붙이는 문장.</li>
 <li>"goodput이 오른다/내린다"를 판정처럼 쓰는 문장(기술값).</li>
 <li>"전력 상한·노드는 영향이 없다".</li>
@@ -158,27 +162,44 @@ code{font-size:.9em}
 <h2>11. Job 크기·시간·사용률 (A100 1장씩)</h2>
 <table>
 <tr><th>항목</th><th>값</th><th>근거</th></tr>
-<tr><td>arm·라운드 1칸</td><td>약 13.5 min (기동 2–2.5 min + 예열·idle + 600 s 창 + 종료)</td><td>선행 서빙 Job: 8칸 107.8 min, 8칸 104.8 min [측정]</td></tr>
-<tr><td>Job 1개</td><td>5 arm × 2 라운드 = 10칸 ≈ 135 min + setup·digest·preflight 8–10 min ≈ 2.4 h</td><td>[유도]</td></tr>
-<tr><td>전체</td><td>Job 4개 ≈ 9.6 h (n = 12면 Job 6개 ≈ 14.4 h)</td><td>[유도]</td></tr>
+<tr><td>arm 1칸</td><td>약 13.5 min (기동 2–2.5 min + 예열·idle + 600 s 창 + 종료)</td><td>선행 서빙 Job: 8칸 107.8 min, 8칸 104.8 min [측정]</td></tr>
+<tr><td>Job 1개</td><td>5 arm × 1 라운드 = 5칸 ≈ 67.5 min + setup·digest·preflight 8–10 min ≈ 1.3 h</td><td>[유도]</td></tr>
+<tr><td>전체</td><td>Job 8개 ≈ 10.3 h (그중 Sarathi 기술값 몫 ≈ 1.8 h; 판정에 필요한 F0·N3·FN·FP1만이면 ≈ 8.5 h)</td><td>[유도]</td></tr>
 <tr><td>동시 GPU·서버</td><td>Job당 GPU 1·서버 1, 칸 사이 종료</td><td>right-size: 1장 스펙</td></tr>
 <tr><td>GPU 사용률</td><td>칸 시간 중 창 600 s ≈ 74 %가 부하 구간, 기동·예열 구간은 GPU 거의 유휴</td><td>[유도]</td></tr>
-<tr><td>저장량</td><td>선행 서빙 Job raw 수준 + T용 반복 기록 <span class="todo">[미측정]</span></td><td>—</td></tr>
+<tr><td>저장량</td><td>선행 서빙 Job raw의 칸당 크기 수준(ITER_SYNC 0이라 반복 기록 없음)</td><td>[유도]</td></tr>
 </table>
-<p>Job 시간 강제 한도는 두지 않는다(2026-12-16 결정). 제출: launch.sh dry-run → 사용자 승인 → --submit → fetch.sh(DONE + sha256). Job 4개를 동시에 낼지 순차로 낼지는 제출 때 결정(결과는 네 Job이 끝난 뒤 한 번만 본다).</p>
+<p>Job 시간 강제 한도는 두지 않는다(2026-12-16 결정). 제출: launch.sh dry-run → 사용자 승인 → --submit → fetch.sh(DONE + sha256). 8 Job을 동시에 낼지 순차로 낼지는 제출 때 결정(결과는 여덟 Job이 끝난 뒤 한 번만 본다). 끊긴 Job은 새 이름으로 같은 창을 다시 내되 노드가 달라질 수 있음을 공시(자동 재시도 없음).</p>
 
-<h2>12. 봉인 전에 정할 결정점</h2>
+<h2>12. 결정점 처리</h2>
 <table>
-<tr><th>번호</th><th>무엇</th><th>제안</th></tr>
-<tr><td>D-1</td><td>Sarathi b 규칙</td><td>Sarathi-Serve 규칙(측정 f + 서빙 nr 중앙값, TPOT/1.1, 32 간격, 불가능이면 256). 대안 = 서빙 튜닝 격자(예산 불일치)</td></tr>
-<tr><td>D-2</td><td>라운드 수·창</td><td>n = 8, 짝수 창 k ∈ {0, 4, …, 28}. 대안 n = 12(Job 6개)</td></tr>
-<tr><td>D-3</td><td>arm 목록</td><td>F0·N3 기술값 포함, N6·P·FCFS 순서 Sarathi 제외</td></tr>
-<tr><td>D-4</td><td>T 문턱 x</td><td>봉인 전 Q10 재생으로 FP1 − FN 하한이 0에 닿는 비율 p*를 계산해 x = p*</td></tr>
-<tr><td>D-5</td><td>다중성</td><td>두 주 짝 Bonferroni(97.5 % t 구간). 대안 = 짝마다 95 %(가족 오류 공시)</td></tr>
-<tr><td>D-6</td><td>게이트 2(변화 trace)</td><td>선행 서빙 PREREG 선례대로 고정 창. 설계 감사 판정 대상</td></tr>
+<tr><th>번호</th><th>무엇</th><th>처리</th></tr>
+<tr><td>D-1</td><td>Sarathi b 규칙</td><td>등록 규칙으로 b 없음(예보 FOLD) → 판정 짝에서 내림, 기술값 arm b = 256(사용자 결정 2026-12-20 추가분의 접는 기준)</td></tr>
+<tr><td>D-2</td><td>라운드 수·배치</td><td>n = 8, 8 Job × 1 라운드(사용자 결정)</td></tr>
+<tr><td>D-3</td><td>arm 목록</td><td>F0·N3·SAR 기술값, FN·FP1 판정(N6·P·FCFS 순서 Sarathi 제외)</td></tr>
+<tr><td>D-4</td><td>꼬리 문턱</td><td>없음 — 라벨 T 제거, 미측정 위험(사용자 결정)</td></tr>
+<tr><td>D-5</td><td>다중성</td><td>판정 짝 1개지만 97.5 % 구간 유지(감사 수용값, 보수 쪽)</td></tr>
+<tr><td>D-6</td><td>게이트 2</td><td>고정 창(설계 감사 r1이 정함, A-4 문장)</td></tr>
 </table>
+<p>남은 사용자 결정: 이 rev1 초안에 대한 설계 감사 r2(마지막) 결과 수용 → 하네스 착수.</p>
 
 <h2>13. 하네스·감사·봉인 순서</h2>
-<p>이 초안 → 설계 감사(최대 2회) → 결정점 D-1–D-6 사용자 확인 → 봉인 전 CPU 계산(nr 중앙값·b·x)을 커밋 → 하네스 작성(선행 <code>sv_*</code>·<code>cg_*</code> 재사용, 봉인 파일 바이트 불변·새 파일) → 하네스 감사(최대 2회) → 봉인(rev1 + 해시 목록) → dry-run → 제출 승인.</p>
+<p>이 초안 → 설계 감사 r2(마지막, 수리 diff만) → 하네스 작성(선행 <code>sv_*</code>·<code>cg_*</code> 재사용, 봉인 파일 바이트 불변·새 파일) → 하네스 감사(최대 2회) → 봉인(rev 봉인본 + 해시 목록) → dry-run → 제출 승인.</p>
+
+<h2>14. 설계 감사 r1 수리 대응표</h2>
+<table>
+<tr><th>#</th><th>지적</th><th>수리·위치</th></tr>
+<tr><td>1 BLOCKER</td><td>Sarathi@b 실행 불가·과부하</td><td>봉인 전 CPU 예보(8939eb5f) FOLD → 판정 짝에서 내림, 기술값 arm(0·1·3절)</td></tr>
+<tr><td>2 BLOCKER</td><td>T가 ITER_SYNC 0에서 측정 불가</td><td>라벨 T 제거, 미측정 위험 명시·조건부 문장(1·9절), 사용자 결정 (b)</td></tr>
+<tr><td>3 MAJOR</td><td>"둘 다" 지표 절벽 미공시</td><td>조임 곡선 0.98×·0.95×, 스로틀 비율, 측정/식 decode step 비 기술값, caveat A-5 원문(5·9절)</td></tr>
+<tr><td>4 MAJOR</td><td>크기 산정 불일치</td><td>97.5 % t(2.841) 도달표, SV_POSTHOC SD·재생 SD 출처(6절)</td></tr>
+<tr><td>5 MAJOR</td><td>단위·노드 모형</td><td>8 Job × 1 라운드, 단위 = 라운드(6절)</td></tr>
+<tr><td>6 MAJOR</td><td>노드 계수·꼬리 문턱 자유 표면</td><td>노드 = GPU UUID(6절); 문턱은 T 제거로 소멸</td></tr>
+<tr><td>7 MAJOR</td><td>분기표 겹침·공백</td><td>우선순위 라벨 + 배타 행 표(7-1·8절)</td></tr>
+<tr><td>8 MAJOR</td><td>튜닝 동등성 거짓</td><td>비대칭 정직 서술, B-2 문장 삭제(3절)</td></tr>
+<tr><td>9 MINOR</td><td>처치 하나처럼 읽힘</td><td>세 처치 명시(1·8절)</td></tr>
+<tr><td>10 MINOR</td><td>라틴 순환 불균형</td><td>8 순서 등록, FN/FP1 4/4(6절)</td></tr>
+<tr><td>11 MINOR</td><td>Q10 PLAUSIBLE 양식</td><td>결과 양식 고정 문장(9절)</td></tr>
+</table>
 </body>
 </html>
