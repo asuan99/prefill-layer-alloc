@@ -514,10 +514,24 @@ def is_infra_loss(J: dict) -> bool:
     return rd is None or rd.get("status") == "TERMINATED"
 
 
+RERUN_BUDGET = G.RERUN_BUDGET
+INFRA_LOSS_IGNORED = ("raw: SHA256SUMS missing", "raw: file not in SHA256SUMS: ")   # a preempted copy dies before g6_job.sh writes raw/SHA256SUMS (harness audit r2 R1)
+
+
+def unopened_reason(J: dict):
+    """Why a dropped copy cannot be opened for fault carrying (harness audit r2 R1): any problem other than the ones a preempted copy necessarily has; None = it can be opened."""
+    other = [x for x in J.get("problems", []) if not any(x == t or (t.endswith(": ") and x.startswith(t)) for t in INFRA_LOSS_IGNORED)]
+    if other:
+        return "; ".join(other)[:500]
+    if "arms" not in J:
+        return "no arms loaded (no registered PLAN.json)"
+    return None
+
+
 def carried_faults(J: dict) -> list:
     """Judged-arm window faults in a DROPPED (infrastructure-loss) copy (harness audit r1 #1): a judged arm whose window ran to a recorded result and shows a window fault without platform evidence.
-    The boot interrupted by the loss has no result.json -> only boot findings -> nothing carried."""
-    if J.get("problems") or "arms" not in J:
+    The boot interrupted by the loss has no result.json -> only boot findings -> nothing carried.  A copy that cannot be opened (unopened_reason) carries nothing here and is listed as unopened."""
+    if unopened_reason(J) is not None:
         return []
     out = []
     for a in G.JUDGED:
@@ -532,14 +546,18 @@ def carried_faults(J: dict) -> list:
 
 def select_jobs(jobs: list) -> tuple:
     """One finished copy per job index.  Extra copies are allowed only when they are infrastructure-loss copies (is_infra_loss) next to EXACTLY ONE finished copy; anything else refuses.
-    Returns (chosen {j: J}, copies [status of every copy], refuse [reasons], carried {j: [faults of dropped copies]}, lost [indices whose only copies are infrastructure losses])."""
+    Returns (chosen {j: J}, copies [status of every copy], refuse [reasons], carried {j: [faults of dropped copies]}, lost [indices whose only copies are infrastructure losses]).
+    budget_exhausted(lost index) = it has >= 1 + RERUN_BUDGET infrastructure-loss copies (PREREG sec 7-1, harness audit r2 R1)."""
     by = {}
     for J in jobs:
         by.setdefault(J.get("job_index"), []).append(J)
     chosen, copies, refuse, carried, lost = {}, [], [], {}, []
     for j, lst in by.items():
         for x in lst:
-            copies.append({"raw": x["raw"], "job_index": j, "run_done_status": (x.get("run_done") or {}).get("status"), "infra_loss": is_infra_loss(x)})
+            c = {"raw": x["raw"], "job_index": j, "run_done_status": (x.get("run_done") or {}).get("status"), "infra_loss": is_infra_loss(x)}
+            if is_infra_loss(x) and unopened_reason(x) is not None:
+                c["unopened"] = "unopened: " + unopened_reason(x)
+            copies.append(c)
         if j not in G.JOB_ORDER:
             refuse.append(f"raw {[x['raw'] for x in lst]}: job index {j!r} not registered")
             continue
@@ -558,6 +576,12 @@ def select_jobs(jobs: list) -> tuple:
     for c in copies:
         c["chosen"] = any(c["raw"] == J["raw"] for J in chosen.values())
     return chosen, copies, refuse, carried, sorted(lost)
+
+
+def budget_exhausted(copies: list, j) -> bool:
+    """A lost index used its re-run budget: all its copies are infrastructure losses and there are at least 1 + RERUN_BUDGET of them (original + RERUN_BUDGET re-runs)."""
+    cs = [c for c in copies if c["job_index"] == j]
+    return bool(cs) and all(c["infra_loss"] for c in cs) and len(cs) >= 1 + RERUN_BUDGET
 
 
 def decide(rounds: list, n_fault_rounds: int, boot_reps: int = G.BOOT_REPS) -> dict:
@@ -650,9 +674,16 @@ def describe(rounds: list, all_rounds: list, jobs: dict, boot_reps: int) -> dict
     return out
 
 
-def compare(raws: list, out_dir=None, boot_reps: int = G.BOOT_REPS, allow_partial: bool = False, final: bool = False, committed=None) -> dict:
-    jobs_all = [load_job(r) for r in raws]
-    committed = committed_seal_sha() if committed is None else committed
+_AUTO = object()
+
+
+def compare(raws: list, out_dir=None, boot_reps: int = G.BOOT_REPS, allow_partial: bool = False, final: bool = False, committed=_AUTO) -> dict:
+    """committed: _AUTO = read the committed G6_HARNESS_SHA256 next to this analyzer; a sha string = that seal (tests); None = explicitly no committed seal."""
+    return compare_jobs([load_job(r) for r in raws], out_dir, boot_reps, allow_partial, final, committed)
+
+
+def compare_jobs(jobs_all: list, out_dir=None, boot_reps: int = G.BOOT_REPS, allow_partial: bool = False, final: bool = False, committed=_AUTO) -> dict:
+    committed = committed_seal_sha() if committed is _AUTO else committed
     chosen, copies, refuse, carried, lost = select_jobs(jobs_all)
     seals = sorted({(J.get("provenance") or {}).get("harness_seal_sha256") for J in jobs_all if J.get("provenance") is not None and committed is not None})
     if len(seals) > 1:
@@ -664,12 +695,23 @@ def compare(raws: list, out_dir=None, boot_reps: int = G.BOOT_REPS, allow_partia
            "prereg_sha256": hashlib.sha256(pre.read_bytes()).hexdigest() if pre.is_file() else None, "prereg_sealed": G.prereg_path() != G.PREREG_DRAFT,
            "first_lines": list(G.RESULT_FIRST_LINES), "resume_tail": G.RESUME_TAIL, "caveats": list(G.CAVEATS), "copies": copies, "carried_faults": carried, "lost_jobs": lost,
            "final": final, "provenance_checked": committed is not None, "committed_seal_sha256": committed, "refused": refuse}
+    if committed is None and (res["prereg_sealed"] or any((J.get("provenance") or {}).get("harness_seal_sha256") for J in jobs_all)):
+        refuse.append("provenance: no committed G6_HARNESS_SHA256 but the PREREG is sealed or a raw records a harness seal - a sealed run is not judged without its byte checks (harness audit r2 R2)")
+    if final and allow_partial:
+        refuse.append("--final and --allow-partial are mutually exclusive (PREREG sec 7-1)")
+    missing = [j for j in G.JOBS if j not in chosen]
+    res["missing_jobs"] = missing
+    if final:
+        no_copy = [j for j in missing if not any(c["job_index"] == j for c in copies)]
+        not_spent = [j for j in missing if j not in no_copy and not budget_exhausted(copies, j)]
+        if no_copy:
+            refuse.append(f"--final: job indices {no_copy} have no copy at all (never submitted / not fetched): not voidable (PREREG sec 7-1)")
+        if not_spent:
+            refuse.append(f"--final: lost job indices {not_spent} have not used their re-run budget ({RERUN_BUDGET} re-run): re-run first (PREREG sec 7-1)")
     if refuse:
         res.update(label="REFUSED", why=refuse)
         return _write(res, out_dir)
-    missing = [j for j in G.JOBS if j not in chosen]
-    res["missing_jobs"] = missing
-    void_missing = final and bool(missing)                               # --final: permanently lost indices are void rounds (registered rule, PREREG sec 7-1)
+    void_missing = final and bool(missing)                               # --final: lost indices whose budget is spent are void rounds (registered rule, PREREG sec 7-1)
     if missing and not allow_partial and not final:
         res.update(label="REFUSED", why=f"jobs {missing} not fetched / lost: the comparison is computed only after all eight Jobs (PREREG sec 6), or with --final (lost index = void round)")
         return _write(res, out_dir)
@@ -681,7 +723,7 @@ def compare(raws: list, out_dir=None, boot_reps: int = G.BOOT_REPS, allow_partia
             n_fault += 1
             continue
         if j not in chosen:
-            rounds_all.append({"job_index": j, "k": G.job_window(j), "status": "void" if void_missing else "missing", "void_reasons": ["lost: no finished copy (--final)"] if void_missing else [], "dropped": []})
+            rounds_all.append({"job_index": j, "k": G.job_window(j), "status": "void" if void_missing else "missing", "void_reasons": ["lost: re-run budget spent, no finished copy (--final)"] if void_missing else [], "dropped": []})
             continue
         J = chosen[j]
         cr = classify_round(J)
@@ -696,7 +738,7 @@ def compare(raws: list, out_dir=None, boot_reps: int = G.BOOT_REPS, allow_partia
     res["rounds"] = [{k: v for k, v in R.items() if k != "met"} for R in rounds_all]
     dec = decide(valid, n_fault, boot_reps)
     if missing and not final:                                            # --allow-partial: descriptive only, never a judged label
-        dec = {"label": "PARTIAL_NOT_JUDGED", "headline": None, "missing_jobs": missing, "would_be": dec.get("label")}
+        dec = {"label": "PARTIAL_NOT_JUDGED", "headline": None, "missing_jobs": missing}   # no would-be label (harness audit r2 R1)
     res["verdict"] = dec
     row = branch_row(dec["label"], dec.get("headline"))
     res["branch"] = {"row": row, "next": BRANCH.get(row, ("", ""))[0], "if_guardrail_loss": BRANCH.get(row, ("", ""))[1],
@@ -728,7 +770,7 @@ def main(argv=None) -> int:
     m.add_argument("--raw", action="append", required=True)
     m.add_argument("--out", required=True)
     m.add_argument("--allow-partial", action="store_true")
-    m.add_argument("--final", action="store_true", help="registered rule (PREREG sec 7-1): a permanently lost job index counts as a void round")
+    m.add_argument("--final", action="store_true", help="registered rule (PREREG sec 7-1): a lost job index whose re-run budget is spent counts as a void round")
     a = ap.parse_args(argv)
     if a.cmd == "check":
         print(json.dumps(check_job(a.raw), indent=1, ensure_ascii=False, default=str))

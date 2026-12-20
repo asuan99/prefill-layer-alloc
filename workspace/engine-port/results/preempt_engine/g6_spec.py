@@ -108,6 +108,7 @@ TPOT_S = S.TPOT_S                             # scoring TPOT 69.03 ms (config sl
 TIGHTEN = (0.98, 0.95)                        # descriptive re-scoring (sec 5 (i))
 N_ROUNDS = 8
 MIN_VALID_ROUNDS = 6                          # < 6 (= 3/4 of 8) -> NO_COMPARISON
+RERUN_BUDGET = 1                              # re-runs per infrastructure-lost job index (PREREG sec 7-1, user decision 2026-12-20, harness audit r2 R1); --final only after it is spent
 T_JUDGE = {5: 3.163381449748624, 6: 2.9686866841534654, 7: 2.8412442485882106}    # t(0.9875, df): the ONLY judged interval level (97.5 % two-sided)
 T_95 = {5: 2.570581835636314, 6: 2.4469118511449692, 7: 2.3646242515927844}       # t(0.975, df): first-token label / overall guardrail (separate family)
 HEADLINE_PP = 3.0

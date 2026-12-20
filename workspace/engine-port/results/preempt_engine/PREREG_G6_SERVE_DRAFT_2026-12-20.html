@@ -45,7 +45,7 @@ code{font-size:.9em}
 <h2>3. Arm</h2>
 <p>모든 arm은 같은 패치 엔진 바이트(G5·Q7 재설계와 같은 ENGINE_DIGEST, preempt_pb 90d06dad)와 같은 설정 파일 <code>preempt_config_nano_costgate_2026-12-18.json</code>을 쓰고 env·boot 인자만 다르다. 모든 arm ITER_SYNC 0(서빙 조건).</p>
 <table>
-<tr><th>arm (옛 이름)</th><th>env / 인자</th><th>역할</th><th>재생 값 "둘 다" / 첫 토큰 % [유도]<br>(BASELINE 평가 창 16개, 오차 없음; 같은 8창 값은 10절 재생 전이 점검 참조)</th></tr>
+<tr><th>arm (옛 이름)</th><th>env / 인자</th><th>역할</th><th>재생 값 "둘 다" / 첫 토큰 % [유도]<br>(BASELINE 평가 창 16개, 오차 없음; 같은 8창 값은 8절 재생 전이 점검 참조)</th></tr>
 <tr><td>FCFS (F0)</td><td>PB·GATE 미설정</td><td>기술값: 기판 점검(창 0·16 Job 3 대조)·퇴화 점검</td><td>43.3 / 76.9</td></tr>
 <tr><td>SEDF (N3)</td><td>PB 1, MAX_PARKED 0</td><td>기술값: 분해(FN − N3)</td><td>43.1 / 84.7</td></tr>
 <tr><td><b>SEDF+기한문 (FN)</b></td><td>GATE 1, COST 1</td><td><b>판정</b>: A의 b</td><td>67.8 / 72.0</td></tr>
@@ -116,6 +116,9 @@ code{font-size:.9em}
 <li>라운드 무효: 짝의 어느 판정 arm 오류(FAULT 라벨 제외), trace hash 불일치, 모드 불일치, flush 실패. F0·N3만의 오류는 그 arm 기술값만 뺀다.</li>
 <li><b>재실행 규칙</b> <span class="rep">[r2 N3]</span>: Job을 새 이름으로 같은 창에 다시 내는 것은 <b>인프라 손실</b>(DONE 마커 없음, VESSL Job 실패·선점·노드 장애)일 때만이다. 판정 arm 오류·trace hash 불일치·FAULT로 무효가 된 라운드는 다시 내지 않는다(선택적 중단 방지) — 무효로 남기고 유효 라운드 수 규칙(NO_COMPARISON)을 따른다.</li>
 <li><b>사본 규칙</b> <span class="rep">[하네스 감사 r1 #1, 등록 추가 — 자료 전]</span>: 같은 job 번호의 사본 중 <b>인프라 손실 사본</b> = RUN_DONE.json 없음 또는 RUN_DONE status TERMINATED(선점·SIGTERM). 끝난 사본(그 밖의 status)은 번호당 정확히 1개여야 하고, 2개 이상이면 비교를 거부한다. 버린 인프라 손실 사본도 열어서, 판정 arm(FN·FP1)이 창을 끝까지 기록했고(그 boot의 result.json 있음, status TERMINATED 아님) 창 결함이 있고 기판 증거(Xid)가 없으면 그 번호를 <b>결함 라운드</b>로 센다(재실행 결과와 무관; FAIL_ENGINE_FAULT 우선순위). 모든 사본의 status를 결과에 적는다. 끝난 사본이 끝내 없는 번호(영구 손실)는 분석기 <code>--final</code>로 <b>무효 라운드</b>로 센다 — 이 선택은 "더 이상 재실행하지 않는다"는 결정이며 결과를 보기 전에 한다; <code>--final</code> 없이는 여덟 번호가 모두 끝난 사본을 가져야 판정한다.</li>
+<li><b>재실행 예산·영구 손실</b> <span class="rep">[하네스 감사 r2 R1, 등록 추가 — 자료 전, 사용자 결정 2026-12-20]</span>: 인프라 손실된 job 번호는 <b>번호당 최대 1회</b> 다시 낸다. 분석기는 "그 번호의 사본이 모두 인프라 손실이고 그 수가 2개 이상(원 제출 + 재실행 1회)"일 때만 예산 소진으로 본다. <code>--final</code>은 (i) 끝난 사본이 없는 번호가 <b>전부</b> 예산 소진일 때만 허용되고 그 번호만 무효 라운드로 센다, (ii) 사본이 하나도 없는 번호가 있으면 거부한다(내지 않았거나 회수하지 않은 Job을 무효로 돌리지 않는다), (iii) <code>--allow-partial</code>과 함께 쓸 수 없다. <code>--allow-partial</code> 출력은 판정 라벨을 쓰지 않고 "나왔을 라벨"도 보여 주지 않는다(라벨을 보고 재실행 대 <code>--final</code>을 고르는 길을 막는다). 버린 사본 안의 결함 승계에서, 인프라 손실 사본의 SHA256SUMS 없음·목록 밖 파일만 무시하고 그 밖의 사본 결함은 "열지 못함: 이유"로 결과에 적는다.</li>
+<li><b>강제 종료 사본(사실)</b> <span class="rep">[하네스 감사 r2]</span>: DONE 마커 없이 끊긴 Job은 회수 스크립트(<code>fetch.sh</code>)가 받지 않으므로, 그 안의 판정 arm 창 결함은 검사할 수 없다. 이런 번호는 위 예산에 따라 다시 내며, 결함 승계 규칙은 회수된 사본(RUN_DONE status TERMINATED)에만 적용된다.</li>
+<li><b>봉인 상태와 출처 검사</b> <span class="rep">[하네스 감사 r2 R2]</span>: 분석 때 커밋된 G6_HARNESS_SHA256이 없는데 PREREG가 봉인본이거나 어느 raw에 harness_seal_sha256.txt가 있으면 비교를 거부한다(봉인된 실행이 출처 검사를 건너뛰지 않는다).</li>
 <li><b>출처 검사</b> <span class="rep">[하네스 감사 r1 #2]</span>: 각 raw의 봉인 하네스 digest(<code>harness_seal_sha256.txt</code>) = 커밋된 G6_HARNESS_SHA256의 sha256, 엔진 digest 줄 <code>match=True</code>, 설치된 preempt_pb.py sha256 = cg_spec.EXPECT_PB_SHA256, PLAN.json = 등록 make_plan(j)(plan_sha 포함, server_argv 포함). 하나라도 어긋나면 그 라운드 무효. 봉인 digest가 Job 사이에 다르면 비교 거부.</li>
 <li><span class="rep">[하네스 감사 r1 #4·#6, 구현 줄]</span> 판정 arm의 재생이 시작된 뒤(<code>replay_entered</code>) 예외로 끝나 시각 기준(wall_ref)이 없으면 창 결함(runner_error)으로 센다. 창 시작 뒤 클라이언트 쪽 runner_error도 결함으로 센다 — 위 서버 쪽 결함 목록보다 엄격하다(공시). 기술 arm(F0·N3): trace hash·모드 불일치는 라운드 무효, 그 밖의 결함(flush 실패 포함)은 그 arm의 기술값만 뺀다(선행 서빙 분석기 <code>sv_analyze</code> 선례).</li>
 <li><b>가드레일 (첫 토큰, FP1 대 FN)</b>: 전체·S·XL(n ≥ 100일 때) 첫 토큰 손실 (FN − FP1)의 95 % 구간 하한 &gt; 3 %p → GUARDRAIL_LOSS; 구간이 3을 걸치면 GUARDRAIL_UNRESOLVED; 상한 &lt; 3 → GUARDRAIL_OK. 주 라벨을 지우지 않고 옆에 붙인다.</li>
@@ -213,7 +216,10 @@ code{font-size:.9em}
 <tr><td>하네스 r1 #2 MAJOR</td><td>raw별 출처 미검사</td><td>출처 검사(봉인 digest·엔진 digest·pb sha·plan)(7-1절)</td></tr>
 <tr><td>하네스 r1 #3 MAJOR</td><td>"[하네스 구현]" 줄은 등록 추가</td><td>표시 변경, 분위·seed 정의, 추정량 차이 명시(7-1절)</td></tr>
 <tr><td>하네스 r1 #4·#6 MINOR</td><td>재생 예외 분류·기술 arm 무효/제외</td><td>구현 줄(7-1절)</td></tr>
-<tr><td>하네스 r1 #5 MINOR</td><td>재생 전이 기준 창</td><td>같은 8창 재생 값 등록(10절, <code>analysis_g6_replay_ref.json</code>)</td></tr>
+<tr><td>하네스 r1 #5 MINOR</td><td>재생 전이 기준 창</td><td>같은 8창 재생 값 등록(8절, <code>analysis_g6_replay_ref.json</code>)</td></tr>
+<tr><td>하네스 r2 R1 MAJOR</td><td><code>--final</code> 자유 표면·버린 사본 결함 누락</td><td>재실행 예산 번호당 1회, 예산 소진 뒤 lost만 무효, 사본 0개 거부, partial과 배타·would_be 제거, 열지 못한 사본 기록(7-1절)</td></tr>
+<tr><td>하네스 r2 R2 MAJOR</td><td>봉인 raw가 출처 검사 건너뜀</td><td>커밋 봉인 없음 ∧ 봉인 신호 → 거부(7-1절)</td></tr>
+<tr><td>하네스 r2 R3·R4</td><td>봉인 뒤 시험 실패·절 번호</td><td>시험을 봉인 무관하게, "10절" → "8절"</td></tr>
 <tr><td>하네스 r1 #7·#8 MINOR</td><td>clk 시간대·chunk = 토큰 확인</td><td>nvidia-smi TZ=UTC, 한 chunk에 2토큰 이상 온 요청 수 기술값</td></tr>
 </table>
 </body>

@@ -229,9 +229,16 @@ class TestDescriptive(unittest.TestCase):
 
 @unittest.skipUnless(TH.HAVE_TRACE, "trace")
 class TestRounds(TGH.G6RunnerBase):
-    def job(self, j=2, tag=""):
+    FAKE_SEAL = "f" * 64                                                                     # the seal these synthetic raws claim; compare() gets it explicitly, so the tests do not depend on whether this tree is sealed (harness audit r2 R3)
+
+    def job(self, j=2, tag="", sums=True):
         rc, out, w = self.run_one(j, (self.tmp / f"raw{j}{tag}") if tag else None)
         self.assertEqual(rc, 0)
+        (out / "harness_seal_sha256.txt").write_text(self.FAKE_SEAL + "\n")                # what g6_job.sh records on a sealed run
+        (out / "engine_digest_patched.txt").write_text("sealed=x actual=x scheme=pathless-v1 match=True\n")
+        (out / "preempt_pb_sha256.txt").write_text(f"{G.S.EXPECT_PB_SHA256}  /opt/x/preempt_pb.py\n")
+        if not sums:
+            return out
         rows = []
         for p in sorted(out.rglob("*")):                                                     # what g6_job.sh writes last: raw SHA256SUMS
             if p.is_file() and p.name != "SHA256SUMS":
@@ -284,10 +291,12 @@ class TestRounds(TGH.G6RunnerBase):
         r = mut(lambda X: (dead(X, "FP1"), X["arms"]["FN"].__setitem__("reqs", X["arms"]["FN"]["reqs"][:-1])))
         self.assertEqual(r["status"], "void")                                                 # FP1 window fault while FN has its own finding: not a FP1-only fault
 
-        res = A.compare([out], None, boot_reps=0)
+        res = A.compare([out], None, boot_reps=0, committed=self.FAKE_SEAL)
         self.assertEqual(res["label"], "REFUSED")
-        res = A.compare([out], None, boot_reps=0, allow_partial=True)
+        res = A.compare([out], None, boot_reps=0, allow_partial=True, committed=self.FAKE_SEAL)
         self.assertEqual(res["verdict"]["label"], "PARTIAL_NOT_JUDGED")
+        self.assertNotIn("would_be", res["verdict"])                                          # harness audit r2 R1: no would-be label in partial output
+        self.assertTrue(res["provenance_checked"])
         self.assertEqual([R["status"] for R in res["rounds"] if R["job_index"] == 2], ["valid"])
         self.assertEqual(res["caveats"], list(G.CAVEATS))
         self.assertEqual(res["descriptive"]["n_nodes_gpu_uuid"], 1)
@@ -351,14 +360,72 @@ class TestRounds(TGH.G6RunnerBase):
         self.assertEqual(res["label"], "REFUSED")
         self.assertTrue(any("seal sha differs between Jobs" in x for x in res["refused"]))
 
+    def lost_copy(self, j, tag):
+        """A fetched copy of job j lost to the infrastructure: preempted (RUN_DONE TERMINATED) before g6_job.sh wrote raw/SHA256SUMS."""
+        return {"raw": f"lost{j}{tag}", "job_index": j, "run_done": {"status": "TERMINATED"}, "problems": ["raw: SHA256SUMS missing"]}
+
     def test_final_counts_lost_indices_as_void(self):
-        out = self.job(2)
-        res = A.compare([out], None, boot_reps=0, final=True)
-        self.assertNotEqual(res.get("label"), "REFUSED")
+        """harness audit r2 R1: --final voids only lost indices whose re-run budget is spent; zero-copy indices, unspent budgets and --allow-partial refuse."""
+        good = A.load_job(self.job(2))
+        others = [j for j in G.JOBS if j != 2]
+        spent = [self.lost_copy(j, t) for j in others for t in "ab"]                           # original + 1 re-run, both lost
+        res = A.compare_jobs([good] + spent, None, boot_reps=0, final=True, committed=self.FAKE_SEAL)
+        self.assertNotEqual(res.get("label"), "REFUSED", res.get("why"))
         st = {R["job_index"]: R["status"] for R in res["rounds"]}
         self.assertEqual(st[2], "valid")
-        self.assertEqual({st[j] for j in G.JOBS if j != 2}, {"void"})
+        self.assertEqual({st[j] for j in others}, {"void"})
         self.assertEqual(res["verdict"]["label"], "NO_COMPARISON")                            # 1 valid round < 6
+        self.assertFalse(any("SHA256SUMS" in (c.get("unopened") or "") for c in res["copies"]))  # SHA256SUMS-missing alone never blocks opening (these synthetic copies have no arms: "no arms loaded")
+        res = A.compare_jobs([good] + spent[:-1], None, boot_reps=0, final=True, committed=self.FAKE_SEAL)
+        self.assertEqual(res["label"], "REFUSED")                                              # one index lost once only: budget not spent
+        self.assertTrue(any("re-run budget" in x for x in res["why"]))
+        res = A.compare_jobs([good] + spent[2:], None, boot_reps=0, final=True, committed=self.FAKE_SEAL)
+        self.assertEqual(res["label"], "REFUSED")                                              # an index with no copy at all
+        self.assertTrue(any("no copy at all" in x for x in res["why"]))
+        res = A.compare_jobs([good] + spent, None, boot_reps=0, final=True, allow_partial=True, committed=self.FAKE_SEAL)
+        self.assertEqual(res["label"], "REFUSED")
+        self.assertTrue(any("mutually exclusive" in x for x in res["why"]))
+        self.assertFalse(A.budget_exhausted([{"job_index": 3, "infra_loss": True}], 3))
+        self.assertTrue(A.budget_exhausted([{"job_index": 3, "infra_loss": True}] * 2, 3))
+        self.assertFalse(A.budget_exhausted([{"job_index": 3, "infra_loss": True}, {"job_index": 3, "infra_loss": False}], 3))
+
+    def test_dropped_copy_fault_carried_from_disk(self):
+        """harness audit r2 R1: an on-disk preempted copy (no raw SHA256SUMS, RUN_DONE TERMINATED) whose FN window shows a fault is carried; another problem -> listed as unopened."""
+        out = self.job(2, "t", sums=False)
+        (out / "RUN_DONE.json").write_text(json.dumps({"status": "TERMINATED"}))
+        J0 = A.load_job(out)
+        rf = Path(J0["arms"]["FN"]["dir"]) / "result.json"
+        r = json.loads(rf.read_text())
+        r["alive_at_end"] = False
+        rf.write_text(json.dumps(r))
+        Jt = A.load_job(out)
+        self.assertIn("raw: SHA256SUMS missing", Jt["problems"])
+        ok = A.load_job(self.job(2, "ok"))
+        ch, cp, ref, car, lost = A.select_jobs([Jt, ok])
+        self.assertIs(ch[2], ok)
+        self.assertEqual([f["arm"] for f in car[2][0]["faults"]], ["FN"])
+        res = A.compare_jobs([Jt, ok], None, boot_reps=0, allow_partial=True, committed=self.FAKE_SEAL)
+        self.assertEqual([R["status"] for R in res["rounds"] if R["job_index"] == 2], ["fault"])
+        Jt["problems"].append("plan: k 9 != registered 4")                                     # any other problem: not opened, but listed
+        ch, cp, ref, car, lost = A.select_jobs([Jt, ok])
+        self.assertEqual(car, {})
+        self.assertTrue(any((c.get("unopened") or "").startswith("unopened: plan:") for c in cp))
+
+    def test_sealed_run_without_committed_seal_refuses(self):
+        """harness audit r2 R2: no committed seal + a raw that records a harness seal -> REFUSED (never judged with provenance_checked false)."""
+        out = self.job(2)
+        res = A.compare([out], None, boot_reps=0, allow_partial=True, committed=None)
+        self.assertEqual(res["label"], "REFUSED")
+        self.assertTrue(any("harness audit r2 R2" in x for x in res["why"]))
+        (out / "harness_seal_sha256.txt").unlink()
+        J = A.load_job(out)
+        J["problems"] = [x for x in J["problems"] if "harness_seal_sha256.txt" not in x]
+        res = A.compare_jobs([J], None, boot_reps=0, allow_partial=True, committed=None)
+        if res["prereg_sealed"]:
+            self.assertEqual(res["label"], "REFUSED")                                          # sealed PREREG alone is enough
+        else:
+            self.assertEqual(res["verdict"]["label"], "PARTIAL_NOT_JUDGED")
+            self.assertFalse(res["provenance_checked"])
 
     def test_tampered_raw_is_void(self):
         out = self.job(2)
