@@ -18,11 +18,13 @@
   - 감사 기록: `AUDIT_costgate_gate_prereg_r1/r2`, `AUDIT_cg_harness_r1/r2`, `AUDIT_cg_analyze_r1/r2`. 결과 문서 승계 인용 금지 = C_closed 4·R_Q10 5(상한)·M 3·L 1. 23 boot·46 칸·약 6 h(예측).
 - **Q7 재설계 Job(2026-12-20, `pdmux-preempt-engine-276ec34-20261220095000`, PREREG rev1 봉인 `d86b4814`, 하네스 감사 r1 GO-with-repairs → r2 GO)**: c1c_fl(FP1) PASS · c2a_fl(FN) PASS · Q7 전체 PASS · Q9 PASS → **§8-4 G6 차단 해제**. 18/18 trial 실현·모순 0, 실현 반복 V0/V1/V2 FP1 2/4/6 · FN 18–19/58/112([유도] 예보 범위 안). **결과 감사 r1 전부 CONFIRMED**(`results/preempt_engine/VERDICT_q7redesign_result_r1_2026-12-20.md`; 공허한 PASS 아님 원자료 전수 확인; 쓸 문구·금지 문장 8개; SW power cap 0x4 trial 구간 약 53% 기판 공시; 다음 감사가 마지막).
 ### 결정 (사용자)
+- **12-21**: G6 뒤 (가) G6 그대로 기록 → 주 지표 선택지(`results/preempt_sim/OPTIONS_main_metric_2026-12-21.html` rev1, 비판 검토 r1 반영) → **C′(i) 채택**: "FN·FP1은 정본 goodput·첫 토큰에서 N3를 넘지 못함(기술값, 서빙 7/7·재생 23 arm)"을 1대 결과로 기록(RESULT_G6 8절). (ii) 새 arm 재생 관문 불채택, 2대 단계 보류. 비교 arm은 전부 기존 기법 재현·단순화(MAP 1-2절). 원문 `results/preempt_sim/DECISION_2026-12-21_post_G6.md`.
 - **12-19 prefill 실행 단위 = (나) 2차원 격자(chunk × 층)** + G5 봉인·실행 진행(봉인 대기 해소). 확인(범위 감사 1회 포함)은 G5 실행 뒤. G5 등록 불변(chunk 축만 잼, 층 축 정지 비용은 미측정 칸). 원문 `results/preempt_sim/DECISION_2026-12-19_prefill_unit.md`.
 - 12-14 엔진 착수(`results/preempt_sim/DECISION_2026-12-14_engine_start.md`) · 12-15/16 서빙 설계·Job 시간 제한 없음·P 면책(PREREG_SERVE rev1 0·0-1절) · 12-16 Job A·B 승인(완료).
 - 12-18~12-19(이 세션 대화): 감사 규칙 단일 점·구간(main 7e1baeff) · 결함 수리 재계산 · 비용 식 보호 엔진 착수 · GPU 관문 rev1 권고안 · arm 이름 변경 + 기준선 추가 · 섞인 반복 칸 추가·측정 뒤 재생 재등록·적응덩어리 엔진은 그 뒤 · 하네스 결정 4건 · S2 변형 방식 (다) · 분석기 U1–U6. 원문은 각 PREREG·AUDIT의 "사용자 결정" 문단.
 ## 다음 행동
-1. 방향 재설정 사용자 결정(아래) → 결정 원문 기록 → promote 요청(main: G6 결과·감사·12-21 결정 2건).
+1. **사용자 계획(12-21): 다음 세션에서 프로젝트 전체 평가를 정리·재고**(이 트랙 단독이 아님 — main 세션 또는 별도 세션 권장). 이 트랙의 입력 = RESULT_G6 8절·OPTIONS_main_metric rev1·MAP 1-2절·아래 결정 대기.
+2. 방향 재설정 사용자 결정(아래) → 결정 원문 기록 → promote 요청(main: G6 결과·감사·12-21 결정 2건). 이 트랙에서 새 Job·새 설계 착수 없음.
 ## 사용자 결정 대기
 - **무엇**: 선점 트랙 방향 재설정(12-21 결정 C′(i) 실행 뒤, `results/preempt_sim/DECISION_2026-12-21_post_G6.md`). **왜 지금**: FN·FP1이 정본 goodput·첫 토큰에서 N3를 못 넘음(기술값, 서빙·재생) + arm 전부 기존 기법 재현 → 12-13 외부 결정("선점을 논문 중심으로")의 전제가 약해짐.
   **선택지**: (a) 측정·특성화로 재편(섞인 반복 고정비 f·정지/재개 비용·지표 상충) — f 분해 세션 1단계 결과를 기다려 정함 [권고] · (b) SEDF 계열로 2대 단계 진행 · (c) 선점 트랙 종료, main 복귀.
