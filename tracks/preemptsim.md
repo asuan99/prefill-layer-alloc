@@ -23,7 +23,7 @@
 ## 다음 행동
 1. G6 PREREG rev1.1(`results/preempt_engine/PREREG_G6_SERVE_DRAFT_2026-12-20.html`; 설계 감사 r1 NO-GO → r2 GO-with-repairs; arm F0·N3 기술값 + FN·FP1 판정, 8 Job × 1 라운드 × 4칸, Job당 약 62.8분·합계 약 8.4 h) → G6 하네스(`g6_spec/runner/job/analyze/mkseal`, 12-20 사용자 "G6 하네스 작성 진행") → 하네스 감사 r1 GO-with-repairs(`AUDIT_g6_harness_r1_2026-12-20.md`, MAJOR 3·MINOR 5) **수리 완료**(사본 규칙·TERMINATED·버린 사본 결함 승계·`--final`, raw별 출처 검사, 등록 추가 표시·분위·seed, replay_entered, 같은 8창 재생 기준 `g6_replay_ref.py`, TZ=UTC, chunk 토큰 계수) → 하네스 감사 r2(마지막, 수리 diff만) → 사용자 봉인 확인 → `PREREG_G6_SERVE_rev1_*.html` + `g6_mkseal.sh` → dry-run → 제출 승인.
 ## 사용자 결정 대기
-- **G6 하네스 감사 r2(최종) GO-with-repairs**(`results/preempt_engine/AUDIT_g6_harness_r2_2026-12-20.md`): 무엇 = 손실 Job index 재실행 예산(권고 1회) + 강제 종료 사본 검사 불가를 PREREG에 사실로 적기 / 왜 = 없으면 `--final`이 재량 중단 규칙 / 그 뒤 R1–R3 수리·봉인 모의 0 FAIL → 봉인 확인.
+- 없음(G6: 12-20 재실행 예산 1회·강제 종료 사실 기재 결정 → R1–R4 수리 `5a1ffdc1` → 봉인; 제출 승인은 dry-run 뒤).
 - 없음(G6 설계). U1 = Sarathi arm 제거로 해소(`results/preempt_sim/DECISION_2026-12-20_G6_preconditions.md` 추가 결정). 다음 사용자 확인 = G6 봉인·dry-run·제출 승인.
 - 층 축·layer span 엔진 작업은 다른 세션 할당(프롬프트 `results/preempt_sim/HANDOFF_PROMPT_engine_layer_axis_2026-12-20.md`). 12-20 G6 전 세 결정 원문 `results/preempt_sim/DECISION_2026-12-20_G6_preconditions.md`.
 - f 분해 측정 → **별도 세션**(12-20 지시, 프롬프트 `results/preempt_sim/HANDOFF_PROMPT_f_decomposition_2026-12-20.md`, 1단계 의미 정리 → 감사 → 인가 → 측정).
