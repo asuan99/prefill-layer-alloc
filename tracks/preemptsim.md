@@ -23,7 +23,7 @@
 ## 다음 행동
 1. G6 비교 PREREG 초안 작성(12-20 결정: Sarathi@b 엔진 arm 직접 측정 · layer span 제외 · 주 지표 "둘 다" + 첫 토큰 별도 라벨 · 주 짝 FP1 − FN + FN − Sarathi@b · 동기화 없는 재개 꼬리 측정 포함 · Q10 PLAUSIBLE·C5 공시) → 설계 감사(최대 2회) → 하네스 → 봉인 → dry-run → 제출 승인. 2차원 격자: 평가 범위 = chunk 축 사례, 금지 F1–F5(`results/preempt_sim/VERDICT_2d_grid_scope_r1_2026-12-20.md`).
 ## 사용자 결정 대기
-- 없음(12-20 G6 전 세 결정 채택 → `results/preempt_sim/DECISION_2026-12-20_G6_preconditions.md`). G6 뒤로 미룬 것: layer span arm 별도 Job(결정 2 상세 `OPTIONS_G6_decisions_2026-12-20.html` 4절), 적응덩어리 엔진 착수, 층 경계 정지 엔진 작업, K>1, 선점 논문 중심 유지 여부.
+- 없음. 12-20 사용자 지시: 층 축·layer span 엔진 작업은 G6와 독립이라 **다른 세션에 할당**(인가는 그 세션에서) — 프롬프트 `results/preempt_sim/HANDOFF_PROMPT_engine_layer_axis_2026-12-20.md`(권고 위치 = layerspan 트랙). (12-20 G6 전 세 결정 채택 → `results/preempt_sim/DECISION_2026-12-20_G6_preconditions.md`). G6 뒤로 미룬 것: layer span arm 별도 Job(결정 2 상세 `OPTIONS_G6_decisions_2026-12-20.html` 4절), 적응덩어리 엔진 착수, 층 경계 정지 엔진 작업, K>1, 선점 논문 중심 유지 여부.
 ## 실행 중·미회수 Job
 - 없음. Q7 재설계 원자료 = `results/preempt_engine/q7r_runs/pdmux-preempt-engine-276ec34-20261220095000/raw.tar.gz`(+.sha256). G5 원자료 = `results/preempt_engine/cg_runs/pdmux-preempt-engine-180cd92-20261219160505/raw.tar.gz`(+.sha256, raw/는 git 밖).
 ## 금지 서술 (링크만)
