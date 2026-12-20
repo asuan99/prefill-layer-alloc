@@ -1,0 +1,134 @@
+<!doctype html><html lang=ko><head><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>사전등록 초안: layerchunk 정확성 GPU 게이트 (rev0, 2026-12-20)</title><style>body{font-family:system-ui,sans-serif;max-width:1080px;margin:24px auto;padding:0 16px;line-height:1.6;color:#1b1b1b;background:#fff}
+h1{font-size:1.4rem}h2{font-size:1.15rem;margin-top:1.8em;border-bottom:1px solid #ccc;padding-bottom:4px}h3{font-size:1rem}.w{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.86rem;margin:8px 0}th,td{border:1px solid #bbb;padding:5px 8px;text-align:left;vertical-align:top}th{background:#eee}
+code{background:#f1f1f1;padding:1px 4px;border-radius:3px}.note{background:#fff6d8;border:1px solid #d9c36a;padding:8px 12px}pre{background:#f4f4f4;padding:8px;overflow-x:auto;font-size:.82rem}
+@media(prefers-color-scheme:dark){body{background:#161616;color:#e6e6e6}th{background:#2a2a2a}td,th{border-color:#555}code,pre{background:#2a2a2a}.note{background:#3a3210}}</style></head><body>
+<h1>사전등록 초안: layerchunk 정확성 GPU 게이트 (rev0 DRAFT, 2026-12-20)</h1>
+<p class=note>rev0 초안, 미감사, 봉인 전, 제출·서빙 실행 0회. 이 Job은 <b>정확성만</b> 본다: 층 경계에서 나누어 돌리거나 decode를 끼워도 출력이 바뀌지 않는가, 일부러 망가뜨린 엔진은 잡히는가. 시간·이득 주장은 0이다(범위 감사 r1 F1–F5 그대로). 근거: 사용자 결정 2026-12-20 "설계·구현 리뷰 진행하고 GPU 게이트 PREREG 작성", 설계 <code>reports/layerchunk/DESIGN_layerchunk_engine_2026-12-20.html</code> §6, 구현 리뷰 r1 <code>reports/layerchunk/REVIEW_impl_r1_2026-12-20.html</code> §4, E3·E4 설계 <code>reports/layerchunk/DESIGN_E3_formula_E4_batch_split_2026-12-20.html</code> §5. "(구현 뒤 확인)" 표시는 리뷰 수리 커밋이 끝난 뒤 값을 채워 rev1에서 고친다.</p>
+
+<h2>0. 한눈에 (통제 요인 · 변인 요인 · 볼 결과 · 진행 가부)</h2>
+<div class=w><table><tr><th>항목</th><th>내용</th></tr>
+<tr><td>통제 요인</td><td>A100 80GB 1장(VESSL), Nemotron-Nano-9B-v2 bf16, tp 1, flashinfer, <code>--disable-piecewise-cuda-graph</code>, <code>--disable-overlap-schedule</code>, decode CUDA graph 켬, chunked prefill 크기 8192(SGLang 기본값을 쓰면 그 값을 boot echo로 기록, 구현 뒤 확인), radix 켬(따로 표시한 칸 제외), greedy(temperature 0), 서버 seed 1, 같은 prompt 입력(고정 seed로 만든 token id), 모든 arm 같은 Job·같은 노드</td></tr>
+<tr><td>변인 요인</td><td>엔진 트리(비패치 U / 패치 A) · 런타임 켬 여부 · 층 계획(56 / 14,28,42 / every:1) · 강제 끼움(없음 / 있음, 멈추는 층 14·28·42) · 변이(없음 / reinit 끔 / stash 건너뛰기 끔) · 장면(혼자 순차 / 다중 요청 배치 / 같은 prompt 재요청 / chunk 중간 abort / KV 압박 retract)</td></tr>
+<tr><td>볼 결과</td><td>요청별 출력 token id와 출력 token logprob의 비트 일치(§4). 변이 boot에서는 불일치나 서버 오류가 나야 한다</td></tr>
+<tr><td>진행 가부</td><td>G1–G9 전부 PASS이고 변이 V1·V2가 DETECTED이면 → 측정 PREREG(층 시간·다시 세우기 비용·발행 앞섬, §9)로 간다. 하나라도 FAIL이면 → 엔진 수리 후 이 게이트 재등록. INCONCLUSIVE·UNRESOLVED는 §8 표대로</td></tr>
+</table></div>
+
+<h2>1. 질문</h2>
+<div class=w><table><tr><th>번호</th><th>질문</th><th>닫는 위험</th></tr>
+<tr><td>G0</td><td>기준이 자기 자신과 같은가: 비패치 트리 U를 같은 Job에서 두 번 돌리면 비트 일치하는가</td><td>기준 불안정(BASELINE_UNSTABLE이면 나머지는 판정 불가)</td></tr>
+<tr><td>G1</td><td>패치 트리 A에서 런타임 off는 U와 같은가</td><td>I1(플래그 off 동일성)을 GPU에서</td></tr>
+<tr><td>G2</td><td>계획 56(분할 경로, 칸 1개)은 U와 같은가</td><td>분할 경로 = 기존 EXTEND 경로</td></tr>
+<tr><td>G3</td><td>계획 14,28,42와 every:1은 U와 같은가 (혼자 순차, 짧은·8k·32k·64k prompt)</td><td>칸 사이 hidden·residual·KV·Mamba 상태 보존</td></tr>
+<tr><td>G4</td><td>다중 요청 배치(짧은 요청 여럿 + chunk가 걸리는 긴 요청 하나)에서 세 계획이 U와 같은가 (배치 구성이 같은 짝만)</td><td>배치 안 요청별 행·metadata, chunk 걸린 요청 처리</td></tr>
+<tr><td>G5</td><td>강제 끼움: 긴 요청 B를 층 ℓ에서 멈추고 decode를 끼운 뒤 이어 돌려도, B와 decode 요청 A가 각자 혼자 순차로 돈 결과와 같은가</td><td>I3(재개 때 metadata 다시 세우기)·decode가 덮어쓰는 flashinfer 공유 버퍼</td></tr>
+<tr><td>G6</td><td>radix 재요청: 2 chunk 이상 prompt를 끝낸 뒤 같은 prompt를 다시 보내면, 둘째 요청이 chunk 경계 길이만큼 cache를 쓰면서 U와 같은 출력을 내는가</td><td>Mamba radix fork 경로(양성 대조)</td></tr>
+<tr><td>G7</td><td>chunk 중간 abort(칸 실행 중 · 끼움 중) 뒤 서버가 살아 있고, idle이 되었을 때 KV·Mamba 풀 누수 검사를 통과하며, 이어지는 요청 출력이 U와 같은가</td><td>I4(요청 보호·slot 반환)</td></tr>
+<tr><td>G8</td><td>끼움 중 KV 압박으로 decode retract가 실제로 일어나도, 진행 중 chunk 요청은 retract되지 않고 출력이 혼자 돈 결과와 같은가</td><td>CPU 시험의 retract가 가짜였던 점(리뷰 m6)</td></tr>
+<tr><td>G9</td><td>거부가 요청 단위로 동작하는가: 지원 안 되는 요청(입력 logprob 등, 구현 뒤 확인)이 서버를 죽이지 않고 오류 응답을 받는가</td><td>리뷰 M1·m2</td></tr>
+<tr><td>V1</td><td>변이 reinit 끔: G5 장면에서 불일치나 서버 오류가 나는가</td><td>G5가 공허하지 않음(리뷰 M3)</td></tr>
+<tr><td>V2</td><td>변이 stash 건너뛰기 끔: G6 장면에서 둘째 요청 출력이 U와 달라지거나 오류가 나는가</td><td>G6가 공허하지 않음(리뷰 M2)</td></tr>
+</table></div>
+
+<h2>2. 엔진 트리와 봉인 확인</h2>
+<ul>
+<li>트리 U: <code>sync_engine_tree.sh</code>를 <code>PDMUX_LAYERCHUNK_ENGINE</code> 없이 → ENGINE_DIGEST <code>8d8f6720…</code>이어야 한다(다르면 rc 20, Job 중단).</li>
+<li>트리 A: <code>PDMUX_LAYERCHUNK_ENGINE=1</code>(preempt 빌드 없이) → ENGINE_DIGEST = 수리 커밋의 등록값(구현 뒤 확인; 수리 전 값 <code>5811ad11…</code>은 쓰지 않는다). 사이드카 <code>.layerchunk_engine</code>의 두 패치·<code>layerchunk.py</code>·<code>tp_worker.py</code> 해시가 등록값과 같아야 한다. 사이드카가 없으면 런타임 켬이 조용히 stock이 되므로(구현 보고 위험 ④) rc 20.</li>
+<li>두 트리는 같은 Job 안에서 서로 다른 디렉터리에 만든다. 각 boot의 echo에 트리 이름·digest·boot 인자 전체를 기록한다.</li>
+<li><code>preempt_pb.py</code>·<code>preempt_pb_scheduler.patch</code>는 이 Job에서 쓰지 않는다(A는 preempt 빌드 없음, 런타임 preempt 변수가 있으면 boot 거부 — 리뷰 m5 수리).</li>
+</ul>
+
+<h2>3. boot와 장면</h2>
+<p>각 boot는 새 서버. 요청은 <code>/generate</code>에 input_ids로 보낸다. prompt 입력은 seed 20261220으로 만든 token id 열(어휘 안 일반 token, 특수 token 제외; 구현 뒤 확인). 출력 길이 64 token(장면 G5의 decode 요청 A는 §3-2).</p>
+<h3>3-1. 혼자 순차 묶음 S (boot마다 같은 순서)</h3>
+<p>prompt 길이 512 · 8192 · 32768 · 65536을 길이마다 3개, 모두 12개. 한 요청이 끝난 뒤 다음을 보낸다. 같은 prefix가 없게 만든다(radix 켬이지만 match 0 — boot echo의 cached_tokens = 0 확인). 이어서 G6 쌍: 길이 20480 prompt P 하나를 보내고 끝난 뒤 같은 P를 다시 보낸다.</p>
+<h3>3-2. 강제 끼움 장면 I (G5·V1)</h3>
+<ul>
+<li>decode 요청 A: 길이 512, 출력 n_A token. B: 길이 32768(4 chunk), 출력 64 token.</li>
+<li>순서: A를 보내고 A의 첫 token을 받은 뒤 B를 보낸다. FORCE = (B의 chunk 순번 k, 층 ℓ, decode D회). 등록값: k ∈ {0, 2}, ℓ ∈ {14, 28, 42}, D = 16, n_A = 8 → A는 끼움 창 안에서 끝나므로, A의 decode는 기존 엔진과 같게 언제나 배치 크기 1로 돈다(리뷰 M4). A가 창 안에서 일찍 끝나 끼움이 비면 <code>interleave_skipped_empty</code>로 센다.</li>
+<li>A가 B의 prefill보다 먼저 끝나 버리면 끼움이 실현되지 않는다. 실현 조건 = 그 장면 boot 기록에서 <code>interleaves ≥ 1</code>이고 <code>reinits ≥ 1</code>. A의 송신 뒤 B 송신 지연과 n_A는 이 조건이 서도록 값 후보를 등록 순서대로 돈다: (n_A, 지연) = (8, A 첫 token 직후) → (24, 같음) → (48, 같음). 처음 실현된 후보에서 판정하고, 선택은 실현 여부로만(출력 비교 결과를 보지 않음). n_A &gt; D인 후보는 A가 끼움 창 밖에서 B와 섞여 돌 수 있어, 그 후보에서는 B만 판정하고 A는 기술값이다(공시).</li>
+<li>층 종류 대조: 서버 boot echo에서 모델 config의 <code>hybrid_override_pattern</code>을 기록하고, 멈춘 층 ℓ 다음 층의 종류를 낸다. 등록 요구: 멈춘 뒤 첫 층이 attention인 경우와 Mamba인 경우가 각각 1건 이상 실현(없으면 G5는 그 종류에 대해 INCONCLUSIVE(NOT_COVERED)). 설계 E3 문서의 계산으로는 14 다음이 attention이다 [유도]; 28·42 다음 종류는 echo로 확인.</li>
+<li>기준: 같은 Job의 U boot에서 A·B를 각각 혼자 순차로 돈 출력.</li>
+</ul>
+<h3>3-3. 다중 요청 배치 장면 M (G4)</h3>
+<p>서버가 idle일 때 한 번에(같은 HTTP 묶음으로) 길이 512 요청 3개와 길이 20480 요청 1개를 보낸다. 배치 구성은 서버 기록(<code>chunk_end.rids</code> 및 server.log Prefill 줄의 #new-seq)으로 확인한다. U와 A 계획 arm의 <b>배치 구성 서명</b>(반복별 rid 집합과 각 rid의 extend 길이)이 같은 짝만 비교한다. 3회 반복. 서명이 맞는 짝이 0이면 G4는 INCONCLUSIVE(NOT_REALIZED).</p>
+<h3>3-4. abort 장면 A (G7)</h3>
+<p>(a) 길이 65536 요청을 계획 every:1로 보내고 둘째 chunk 실행 중(서버 기록의 칸 순번으로 확인) client abort. (b) 장면 I 구성에서 끼움 중 B를 abort. 각각 뒤에 서버가 idle이 될 때까지 기다린 다음 SGLang의 idle 누수 검사(<code>self_check_during_idle</code> 경로, 구현 뒤 확인)가 오류 없이 지나가는지, 그리고 이어서 보낸 S의 길이 8192 요청 하나가 U와 같은지 본다.</p>
+<h3>3-5. retract 장면 R (G8)</h3>
+<p>KV 풀을 줄인 boot(<code>--max-total-tokens</code> 값은 구현 뒤 확인, 등록 전 CPU 계산 [유도]로 정하고 봉인)에서 decode 요청 여러 개가 돌고 있는 중에 길이 32768 B를 FORCE로 멈추고 끼운다. 실현 = server.log에 retract 1건 이상이 끼움 창 안에서. B는 retract되면 안 되고(B rid의 retract 기록 0) 출력이 U 혼자 순차와 같아야 한다. retract된 decode 요청의 출력은 기술값(재계산으로 같아야 하지만 기존 엔진에서도 보장 범위 밖, 공시). 강제 retract 스위치(<code>SGLANG_TEST_RETRACT</code>)를 쓸지 KV 압박만 쓸지는 구현 뒤 확인(layerchunk가 그 스위치를 거부하는지 확인 필요).</p>
+<h3>3-6. boot 목록</h3>
+<div class=w><table><tr><th>boot</th><th>트리</th><th>런타임</th><th>장면</th><th>질문</th></tr>
+<tr><td>U1, U2</td><td>U</td><td>—</td><td>S · I(A·B 혼자) · M · G6 쌍</td><td>G0 기준(U1 = 기준, U2 = 재현)</td></tr>
+<tr><td>A0</td><td>A</td><td>off</td><td>S · M · G6 쌍</td><td>G1</td></tr>
+<tr><td>A56</td><td>A</td><td>계획 56</td><td>S · M · G6 쌍</td><td>G2 · G4</td></tr>
+<tr><td>A3</td><td>A</td><td>계획 14,28,42</td><td>S · M · G6 쌍 · I · 거부 시험</td><td>G3 · G4 · G5 · G6 · G9</td></tr>
+<tr><td>A1</td><td>A</td><td>계획 every:1</td><td>S · M · G6 쌍 · I · abort</td><td>G3 · G4 · G5 · G6 · G7</td></tr>
+<tr><td>AR</td><td>A</td><td>계획 14,28,42, KV 축소</td><td>R</td><td>G8</td></tr>
+<tr><td>VR</td><td>A</td><td>계획 14,28,42 + reinit 끔 변이(+ 안전 설정)</td><td>I</td><td>V1</td></tr>
+<tr><td>VS</td><td>A</td><td>계획 14,28,42 + stash 건너뛰기 끔 변이(+ 안전 설정)</td><td>G6 쌍</td><td>V2</td></tr>
+</table></div>
+<p>U에서 장면 I의 A·B 혼자 순차 기준은 S와 같은 boot에서 따로 보낸다. 변이 boot는 서버가 죽어도 다른 boot에 영향이 없도록 마지막에 둔다. 실행 순서는 U1 → A0 → A56 → A3 → A1 → U2 → AR → VR → VS(U2를 가운데 뒤에 두어 노드 상태 변화도 G0에 걸리게 한다).</p>
+
+<h2>4. 같음의 정의</h2>
+<ul>
+<li>주 기준: 요청별 출력 token id 열이 같고, 출력 token logprob(요청 <code>return_logprob=true</code>, <code>logprob_start_len=-1</code>, top-k 0) 실수값이 비트 단위로 같다. 리뷰 M1 수리로 분할 경로가 출력 logprob을 돌려주게 되는 것이 전제다(구현 뒤 확인).</li>
+<li>대체 기준(수리가 출력 logprob을 지원하지 못할 때만, 봉인 전에 하나로 정한다): token id만. 이때 검출력이 약하다는 문장을 결과 첫 줄에 그대로 쓴다: "이 게이트는 token id만 비교했다. greedy argmax를 바꾸지 않는 수치 차이는 잡지 못한다."</li>
+<li>판정은 짝 단위로 한다. 짝 = (같은 장면, 같은 요청 순번, 같은 prompt). G4는 배치 구성 서명까지 같아야 짝이다.</li>
+<li>요청 오류(HTTP 오류·timeout)가 난 요청은 그 질문에서 FAIL 증거로 센다(빼지 않는다). 단 G7의 abort된 요청 자신과 V1·V2는 예외(§5).</li>
+</ul>
+
+<h2>5. 판정 규칙</h2>
+<div class=w><table><tr><th>질문</th><th>PASS</th><th>FAIL</th><th>그 밖</th></tr>
+<tr><td>G0</td><td>U1 대 U2 전 짝 같음</td><td>—</td><td>하나라도 다르면 BASELINE_UNSTABLE: G1–G9는 판정하지 않고 다른 짝 수만 기술</td></tr>
+<tr><td>G1·G2·G3</td><td>해당 arm 대 U1 전 짝 같음</td><td>한 짝이라도 다름 또는 요청 오류</td><td>—</td></tr>
+<tr><td>G4</td><td>서명이 같은 짝 전부 같음, 짝 ≥ 1</td><td>서명이 같은 짝 중 하나라도 다름</td><td>서명 맞는 짝 0 → INCONCLUSIVE(NOT_REALIZED)</td></tr>
+<tr><td>G5</td><td>실현된 (k, ℓ) 전부에서 B(와 n_A ≤ D 후보면 A)가 U 혼자 순차와 같음, attention 다음·Mamba 다음 각 1건 이상</td><td>실현된 칸 중 하나라도 다름 또는 오류</td><td>실현 0 → INCONCLUSIVE(NOT_REALIZED) · 종류 하나 미실현 → 그 종류 INCONCLUSIVE(NOT_COVERED)</td></tr>
+<tr><td>G6</td><td>둘째 요청 cached_tokens = 16384(chunk 경계 길이, 8192 기준; 구현 뒤 확인)이고 출력이 U1의 둘째 요청과 같음 — A3·A1 둘 다</td><td>출력 다름 또는 오류</td><td>cached_tokens가 경계 길이가 아니면 INCONCLUSIVE(NOT_REALIZED, cache 축출 등)</td></tr>
+<tr><td>G7</td><td>(a)(b) 모두 서버 생존, 누수 검사 오류 0, 이어진 요청이 U1과 같음</td><td>서버 사망, 누수 오류, 이어진 요청 다름</td><td>abort가 등록 시점(칸 실행 중 / 끼움 중)에 닿지 않으면 그 칸 INCONCLUSIVE(NOT_REALIZED)</td></tr>
+<tr><td>G8</td><td>retract 실현, B retract 0, B 출력 같음</td><td>B retract ≥ 1 또는 B 출력 다름 또는 서버 사망</td><td>retract 미실현 → INCONCLUSIVE(NOT_REALIZED)</td></tr>
+<tr><td>G9</td><td>지원 안 되는 요청이 오류 응답을 받고 서버가 계속 다음 요청을 처리</td><td>서버 사망</td><td>—</td></tr>
+<tr><td>V1</td><td>DETECTED = <code>mut_reinit_skipped ≥ 1</code>이고 (불일치 또는 서버 오류)</td><td>MISSED = mut_reinit_skipped ≥ 1인데 출력 전부 같음</td><td>mut_reinit_skipped = 0(끼움이 비었음) → UNRESOLVED</td></tr>
+<tr><td>V2</td><td>DETECTED = <code>mut_stash ≥ 1</code>, 둘째 요청 cached_tokens = 경계 길이, (둘째 출력 다름 또는 오류)</td><td>MISSED = 조건이 섰는데 둘째 출력 같음</td><td>조건 미실현 → UNRESOLVED</td></tr>
+</table></div>
+<p>V1 DETECTED가 서버 오류로만 나온 경우는 "스위치가 배선되어 있다"는 뜻이지 "reinit이 완전하다"는 뜻이 아니다(리뷰 M3) — 결과 문서에 그대로 쓴다. 완전성 쪽 증거는 G5다.</p>
+
+<h2>6. 게이트 종합</h2>
+<ul>
+<li>GATE PASS = G0 PASS, G1–G9 전부 PASS, V1·V2 DETECTED.</li>
+<li>GATE FAIL = G1–G9 중 FAIL 하나 이상, 또는 V1·V2 중 MISSED 하나 이상.</li>
+<li>그 밖(BASELINE_UNSTABLE, INCONCLUSIVE, UNRESOLVED가 남고 FAIL·MISSED 없음) = GATE INCOMPLETE: 남은 칸만 새 사전등록으로 재측정. FAIL은 재실행으로 지우지 않는다.</li>
+</ul>
+
+<h2>7. 예상 결과와 어긋날 때의 뜻</h2>
+<div class=w><table><tr><th>질문</th><th>예상</th><th>어긋나면</th></tr>
+<tr><td>G0</td><td>PASS(같은 boot 인자·greedy·같은 노드)</td><td>이 기판에서 비트 일치 기준이 서지 않음 → 기준을 token id로 낮추는 재등록</td></tr>
+<tr><td>G1</td><td>PASS</td><td>패치가 off에서도 동작을 바꿈 → I1 위반, 엔진 버그</td></tr>
+<tr><td>G2</td><td>PASS. 단 분할 경로는 칸마다 forward_batch를 다시 만들 뿐 같은 커널을 쓰므로 같아야 한다 [유도]</td><td>분할 경로 자체가 기존 EXTEND와 수치가 다름 → 이후 모든 비교의 기준을 A56으로 바꾸는 재등록(설계 공시)</td></tr>
+<tr><td>G3·G4</td><td>PASS</td><td>칸 사이 상태 손실</td></tr>
+<tr><td>G5</td><td>PASS, 실현은 첫 후보에서 [유도]</td><td>reinit 불완전 또는 decode가 다른 공유 상태를 덮음</td></tr>
+<tr><td>V1</td><td>DETECTED(서버 오류: mamba split 크기, DecodeMetadata에 prefill_wrappers 없음 — 리뷰 M3 [유도])</td><td>MISSED면 metadata가 실제로는 덮이지 않음 → G5의 근거 약화, 설계 재검토</td></tr>
+<tr><td>V2</td><td>DETECTED(층마다 시점이 다른 Mamba 상태를 둘째 요청이 읽음 [유도])</td><td>MISSED면 radix fork 위험 가설이 틀렸거나 둘째 요청이 그 노드를 읽지 않음</td></tr>
+</table></div>
+
+<h2>8. Job 크기 [유도]</h2>
+<p>A100 1장, Job 1개. boot 9개. boot마다 서버 기동·decode CUDA graph 캡처 약 3–5 분, 요청은 S(64k prefill 포함 12개 + 쌍) · M · I 후보 · abort를 합쳐 boot당 약 5–10 분(every:1은 칸당 host 비용이 더해져 더 길다). 트리 두 개 구성 약 10 분. 합계 약 1.5–2.5 시간 예보(강제 한도 없음, 예보일 뿐). GPU 사용률: 단일 GPU 순차 boot라 GPU 1장 전부를 쓴다.</p>
+
+<h2>9. 이 Job에 넣지 않는 것 (다음 PREREG)</h2>
+<ul>
+<li>층 시간·칸 시간 적합(G 식의 κ·λ·η), 경계당 추가 비용 ω(발행 앞섬 상한 unset/0/1), prefix 길이별 다시 세우기 비용 ρ(8k/32k/64k/118k), 배치에서 요청 시간 합산 여부, held_bytes = 2·d·β·Σc 확인 — E3·E4 설계 §5 권고. 이 게이트 PASS 뒤 별도 측정 PREREG(판정 규칙을 실행 전에 등록). 같은 Job에 기술값으로 붙일지는 사용자 결정 대기(§11).</li>
+<li>E3 정책 arm, 서빙 trace, 다른 prefill 끼움(E4 = 권고 O2, 새 엔진 장치 없음).</li>
+</ul>
+
+<h2>10. 하네스(예정)와 절차</h2>
+<p>파일(가칭, <code>workspace/engine-port/results/layerchunk_gate/</code>): <code>lcg_spec.py</code>(등록값 한 곳) · <code>lcg_runner.py</code>(boot·장면·raw 저장) · <code>lcg_job.sh</code>(트리 두 개 구성·digest 확인·봉인 확인, rc 규약은 cg_job.sh와 같은 번호) · <code>lcg_analyze.py</code>(봉인 뒤 작성) · <code>LCG_HARNESS_SHA256</code>. 기존 <code>scripts/vessl/engine_gate_checks.py:306 outputs_identical</code>를 token 비교에 재사용하고 logprob 비교를 더한다.</p>
+<p>절차: 이 초안 → 설계 감사(claims-auditor, 최대 2회) → 리뷰 수리 커밋 값 반영(rev1) → 하네스 → 하네스 감사 → 봉인 → <code>launch.sh</code> dry-run → 사용자 승인 → <code>--submit</code> → <code>fetch.sh</code>(DONE + sha256).</p>
+
+<h2>11. 봉인 전 결정·확인 대기</h2>
+<ol>
+<li>(사용자) 계수 측정(§9)을 이 Job에 기술값 boot로 붙일지, PASS 뒤 별도 Job으로 할지. 권고: 별도 — 측정 설계는 E3 식 위치 결정(chunk 축 식: 고정 임계값 유지 / layerchunk 안에 따로)에 달려 있고, 정확성 판정과 섞이지 않게.</li>
+<li>(구현 뒤 확인) 출력 logprob 지원 여부 → §4 주 기준/대체 기준 확정.</li>
+<li>(구현 뒤 확인) chunked prefill 크기 실제 값, idle 누수 검사 경로, retract 유도 방법, KV 축소 값, 거부 시험 요청 종류, 수리 커밋 ENGINE_DIGEST.</li>
+<li>(감사) 장면 I의 후보 순서와 실현 조건이 출력을 보지 않고 정해지는지, G4 서명 규칙이 사후 선택 여지를 남기지 않는지.</li>
+</ol>
+
+</body></html>

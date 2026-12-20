@@ -1,0 +1,35 @@
+<!doctype html><html lang=ko><head><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>layerchunk E0–E2 구현 독립 리뷰 r1 기록 (2026-12-20)</title><style>body{font-family:system-ui,sans-serif;max-width:1080px;margin:24px auto;padding:0 16px;line-height:1.6;color:#1b1b1b;background:#fff}
+h1{font-size:1.4rem}h2{font-size:1.15rem;margin-top:1.8em;border-bottom:1px solid #ccc;padding-bottom:4px}h3{font-size:1rem}.w{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.86rem;margin:8px 0}th,td{border:1px solid #bbb;padding:5px 8px;text-align:left;vertical-align:top}th{background:#eee}
+code{background:#f1f1f1;padding:1px 4px;border-radius:3px}.note{background:#fff6d8;border:1px solid #d9c36a;padding:8px 12px}pre{background:#f4f4f4;padding:8px;overflow-x:auto;font-size:.82rem}
+@media(prefers-color-scheme:dark){body{background:#161616;color:#e6e6e6}th{background:#2a2a2a}td,th{border-color:#555}code,pre{background:#2a2a2a}.note{background:#3a3210}}</style></head><body>
+<h1>layerchunk E0–E2 구현 독립 리뷰 r1 기록 (2026-12-20)</h1>
+<p class=note>리뷰 대상: 커밋 <code>53ca061e</code>. 리뷰는 구현자와 다른 engine-porter가 읽기 전용으로 했다. 이 문서는 그 결과의 기록이고 감사 판정이 아니다. GPU 정확성 주장 0. 수리는 별도 커밋(engine-porter, 진행 중)이다.</p>
+<h2>1. 결론</h2>
+<p>BLOCKER 0, MAJOR 4, MINOR 6, NOTE 5. 추적한 모든 경로에서 엔진 배선은 엔진 코드와 맞았다. 큰 위험은 GPU 게이트 설계 쪽에 있다. MAJOR 넷 중 셋은 "검사가 아무것도 증명하지 않고 통과할 수 있는" 경우다.</p>
+<h2>2. 질문별 답 (코드 읽기 [유도])</h2>
+<div class=w><table><tr><th>질문</th><th>답</th><th>근거 (D = dev tree srt/)</th></tr>
+<tr><td>칸 사이 상태 보존</td><td>OK. hidden·residual은 chunk마다 한 번 만든 ForwardBatch에 실림. NemotronH attention은 RoPE 없음. Mamba 상태는 slot별 제자리 갱신이고 decode가 건드리지 않음. decode가 덮어쓰는 것은 attention backend 상태뿐(두 하위 backend의 forward_metadata, flashinfer 공유 kv_indptr·qo_indptr·kv_last_page_len)</td><td>models/nemotron_h.py:859-891 · managers/tp_worker.py:537-541 · layers/attention/hybrid_linear_attn_backend.py:496-512 · flashinfer_backend.py:222-241, 608, 1202-1204, 1266</td></tr>
+<tr><td>reinit로 충분한가</td><td>flashinfer + Mamba2에서 E2 범위는 예. 두 하위 backend를 모두 다시 세움. Mamba2 metadata는 칸 사이에 안 바뀌는 필드에서만 다시 만듦. triton·fa3는 보지 않음</td><td>hybrid_linear_attn_backend.py:735-737, 153-234, 641-647 · flashinfer_backend.py:474-517 · mamba2_metadata.py:175-245 · model_runner.py:2715</td></tr>
+<tr><td>마지막 칸 sampling</td><td>OK. norm_f·logits는 end == L에서만, sample 입력은 stock과 같음, EXTEND 복원 뒤 결과 처리</td><td>model_runner.py:2929-2943 · scheduler.py:3457-3460</td></tr>
+<tr><td>칸 사이 막기 (I2/I6)</td><td>막힘. 일부는 우연(N1–N3)</td><td>—</td></tr>
+<tr><td>패치</td><td>두 패치 fuzz 0 적용. 6개 guard 모두 삽입 전용. 런타임 off면 __init__의 import·env 검사만 돈다</td><td>scratch 사본에서 확인</td></tr>
+</table></div>
+<h2>3. 지적</h2>
+<div class=w><table><tr><th>등급</th><th>내용</th><th>수리 방향</th></tr>
+<tr><td>MAJOR M1</td><td>logprob 요청을 거부해서 프로젝트 판정 기준(logprob 비트 일치)을 쓸 수 없다. 거부가 이벤트 루프 안 예외라 요청 하나가 서버를 죽인다. 분할 경로는 logprob을 돌려줄 수 있어 보인다(schedule_batch.py:2336-2358, scheduler.py:2797-2806)</td><td>출력 토큰 logprob 허용, 그 밖은 요청 단위 거부 응답</td></tr>
+<tr><td>MAJOR M2</td><td>stash 건너뛰기 끔 변이는 radix를 다시 읽지 않으면 조용히 통과한다. 남는 피해는 첫 칸 뒤 fork된 Mamba 값(층마다 다른 시점)이고, 그 chunk 경계 노드에서 match가 끝나는 뒤 요청만 읽는다. 한 chunk짜리 prompt에서는 효과 없음</td><td>게이트: 2 chunk 이상 prompt를 같은 것으로 다시 보내고 cached_tokens가 chunk 경계 길이인지 확인</td></tr>
+<tr><td>MAJOR M3</td><td>reinit 끔 변이는 decode가 실제로 돌았을 때 서버 오류로만 잡힌다(mamba.py:456-470 split 크기, flashinfer_backend.py:97-103·766). 멈춘 순간 running_batch가 비어 있으면 아무것도 바뀌지 않고 통과</td><td>게이트: mut_reinit_skipped ≥ 1 확인, 비었으면 UNRESOLVED</td></tr>
+<tr><td>MAJOR M4</td><td>강제 끼움에는 decode 중인 요청이 필요하므로 "순차 greedy"와 모순. decode 요청은 기존 엔진과 다른 배치 크기로 돌 수 있어 버그 없이도 토큰이 다를 수 있다</td><td>판정: 각 요청이 혼자 순차로 돈 결과와 비트 일치, 배치 크기가 같게 되는 조건에서</td></tr>
+<tr><td>MINOR m1</td><td>기준 arm 고정 안 됨(piecewise CUDA graph·attention backend)</td><td>validate에서 거부 + 모든 arm에 같은 인자</td></tr>
+<tr><td>MINOR m2</td><td>on_pause·_check_batch 거부가 루프 안 예외</td><td>요청 단위 거부</td></tr>
+<tr><td>MINOR m3</td><td>sync 스크립트가 기본 fuzz 2로 패치 적용</td><td>--fuzz=0</td></tr>
+<tr><td>MINOR m4</td><td>hook이 __init__ 끝에서야 대입되는 속성을 읽음</td><td>클래스 수준 기본값</td></tr>
+<tr><td>MINOR m5</td><td>preempt_pb 런타임 + layerchunk 동시 켬이 허용되나 시험 안 됨</td><td>E3 전까지 거부</td></tr>
+<tr><td>MINOR m6</td><td>일부 시험이 가짜에 묶임(test_C2는 순서 검사일 뿐, stale metadata 시험은 model_runner.py:2715를 다시 구현한 가짜)</td><td>실제 코드에 묶거나 그렇다고 공시</td></tr>
+<tr><td>NOTE N1–N5</td><td>flush_cache가 우연히만 안전 · timeout·health check가 chunk 동안 멈춤 · in_place pause 뒤 가중치 갱신이면 한 prefill 안에서 층마다 가중치가 섞임 · 비greedy면 decode 끼움이 난수를 소비 · 칸마다 쓰지 않는 get_model_worker_batch 생성</td><td>N1·N3 수리, 나머지 공시</td></tr>
+</table></div>
+<h2>4. GPU 게이트가 담아야 할 것 (리뷰 권고 → PREREG rev0 §3에 반영)</h2>
+<p>같은 boot 인자 고정 · logprob 비트 일치 · 배치 크기가 맞는 끼움 장면 · 변이 boot 분리와 실현 확인 · radix 재요청 · chunk 중간 abort와 누수 검사 · KV 압박 retract · 패치 트리 런타임 off 대 비패치 트리.</p>
+
+</body></html>
