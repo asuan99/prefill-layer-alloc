@@ -1,0 +1,58 @@
+{
+ "job": "pdmux-g6",
+ "job_index": 1,
+ "problems": [],
+ "placeholders": [],
+ "config_sha256": "6e54097e0ff34afac1832dd3625ed0427d184615e67b6d4b275284886b30d52e",
+ "trace_sha256": "b8cbb061a85206d729d91cdc2981f43c9e0d99209dce588d3af5f7934408b9df",
+ "windows": {
+  "0": {
+   "seed": 1,
+   "trace_hash": "e41360b20ee4d3b5f06a3ba9189fbfdd99c09d5edbff6236dd9eb3c973dc8d7d",
+   "n_requests": 217,
+   "excluded": 0
+  },
+  "4": {
+   "seed": 104,
+   "trace_hash": "afda9761d232bb60c6caa79805cae744235521bb3d2a4292ae40498bf9826cbc",
+   "n_requests": 227,
+   "excluded": 0
+  },
+  "8": {
+   "seed": 108,
+   "trace_hash": "7312b5f92d932cc373dd6662edd71aca1c8481936e046bbaa81475c6789ddb5c",
+   "n_requests": 252,
+   "excluded": 0
+  },
+  "12": {
+   "seed": 112,
+   "trace_hash": "ddf887d2cc861463956483616647fc61f7b92c0d8169fc3480823dd2cb8e87c2",
+   "n_requests": 284,
+   "excluded": 0
+  },
+  "16": {
+   "seed": 2,
+   "trace_hash": "e09d0e47d3b557e5606e43e2a0b4aa8b5b772b4253b2d36603da188988c1f251",
+   "n_requests": 296,
+   "excluded": 0
+  },
+  "20": {
+   "seed": 120,
+   "trace_hash": "c0064e9b8d534129310631b95c4f2017925cc8dfd8e36e4974ea9ebe866c8e31",
+   "n_requests": 250,
+   "excluded": 0
+  },
+  "24": {
+   "seed": 124,
+   "trace_hash": "a6561132f800e9e1b9ca5120293503d97862247f92127bfbcefc45681ec13e2c",
+   "n_requests": 271,
+   "excluded": 0
+  },
+  "28": {
+   "seed": 128,
+   "trace_hash": "c31a29bd5eda7fc8af873ce2207af71a724dfc78bb182d3cb833ad3dc4598f01",
+   "n_requests": 300,
+   "excluded": 0
+  }
+ }
+}
