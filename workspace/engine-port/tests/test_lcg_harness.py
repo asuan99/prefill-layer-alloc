@@ -1414,5 +1414,44 @@ class TestJobScript(unittest.TestCase):
         shutil.rmtree(d)
 
 
+class TestSymlinkedResults(unittest.TestCase):
+    """Job 2026-12-20 (pdmux-layerchunk-gate-a806f36-20261220183420) died rc 16: job_entry.sh:127-130 makes results/ a symlink to the
+    run volume, and lcg_spec.py took ENG from Path(__file__).resolve(), i.e. the volume, where src/ does not exist.  Rebuild that
+    layout and run seal-check through the symlink; a resolve() mutant must fail."""
+
+    def _layout(self, d, spec_text=None):
+        proj = Path(d) / "proj" / "workspace" / "engine-port"
+        for sub in ("src", "scripts", "env"):
+            shutil.copytree(ENG / sub, proj / sub, ignore=shutil.ignore_patterns("__pycache__"))
+        vol = Path(d) / "run" / "results"
+        (vol / "layerchunk_gate").mkdir(parents=True)
+        for f in LG.iterdir():
+            if f.is_file():
+                shutil.copy(f, vol / "layerchunk_gate" / f.name)
+        if spec_text is not None:
+            (vol / "layerchunk_gate" / "lcg_spec.py").write_text(spec_text)
+        os.symlink(vol, proj / "results")
+        return proj
+
+    def _seal_check(self, proj):
+        return subprocess.run([sys.executable, str(proj / "results" / "layerchunk_gate" / "lcg_runner.py"), "seal-check"],
+                              capture_output=True, text=True, timeout=120, env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+
+    def test_seal_check_through_symlinked_results(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = self._seal_check(self._layout(d))
+            self.assertEqual(r.returncode, 0, r.stderr[-600:])
+            self.assertEqual(json.loads(r.stdout.strip().splitlines()[-1]), {"problems": []})
+
+    def test_resolve_mutant_fails_through_symlinked_results(self):
+        text = (LG / "lcg_spec.py").read_text()
+        mut = re.sub(r"HERE = Path\(os\.path\.abspath\(__file__\)\)\.parent", "HERE = Path(__file__).resolve().parent", text, count=1)
+        self.assertNotEqual(mut, text)
+        with tempfile.TemporaryDirectory() as d:
+            r = self._seal_check(self._layout(d, mut))
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("FileNotFoundError", r.stderr + r.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

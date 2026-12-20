@@ -14,11 +14,12 @@ import glob
 import hashlib
 import importlib.util
 import json
+import os
 import random
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(os.path.abspath(__file__)).parent   # NOT resolve(): job_entry.sh symlinks results/ to the run volume (Job 2026-12-20 rc 16)
 ENG = HERE.parents[1]                                  # workspace/engine-port
 JOB = "layerchunk_gate"
 CAMPAIGN = "layerchunk_gate"

@@ -40,7 +40,7 @@ layer span × token chunk 2차원 격자로 prefill을 실행하는 엔진과, �
 - **결정(2026-12-20, 사용자) 2차**: ① env 이름 `PDMUX_LAYERCHUNK_*` 그대로 확정. ② E3 판단식 수정 필요 — 끊을 수 없는 단위가 층 구간 하나만이 아니라 chunk도 포함되는 2차원 격자이므로 식을 그에 맞게 고친다. ③ 다른 prefill 끼움(E4) 검토 — 여러 요청을 배치 처리하므로 일부 요청은 옮기고 일부는 계속 실행해야 하는데, 둘이 한 배치에 있으면 동기화·재구성 문제가 생길 수 있음 → 확인. ④ 설계·구현 리뷰 진행 + GPU 정확성 게이트 PREREG 작성.
 - **결정(2026-12-20, 사용자)**: "새로운 워크트리를 기반으로 엔진 수정 진행 … 본 트랙에서는 2차원 격자에 대한 설계 및 엔진 수정을 최우선 사항으로" · 이름 `layerchunk` · 기준 preempt-sim HEAD. G6 봉인 파일(`preempt_pb.py`·`preempt_pb_scheduler.patch`)은 이 branch에서도 고치지 않음.
 ## 실행 중·미회수 Job
-- `pdmux-layerchunk-gate-a806f36-20261220183420`(slug `job-qi93u8jhqs5j`, 커밋 `a806f360`, A100×1, 봉인 모드, 2026-12-21 사용자 승인 후 제출). boot 19, 약 2.3–3.8 h [유도]. 회수: `scripts/vessl/fetch.sh layerchunk_gate pdmux-layerchunk-gate-a806f36-20261220183420`. 회수 전 `lcg_analyze.py` 커밋·감사(C1).
+- 없음. 1차 Job `pdmux-layerchunk-gate-a806f36-20261220183420` = 실패·회수(rc 16, 58 s, boot 0, GPU 측정 0): job_entry.sh가 results/를 볼륨 symlink로 바꾸는데 lcg_spec.py가 `Path(__file__).resolve()`로 engine-port 위치를 잡아 볼륨 쪽 `src/`를 찾음 → seal-check 실패. 수리 = `os.path.abspath`(lcg_runner.py와 같은 방식) + symlink 배치 재현 시험 2개(resolve 변이는 실패). 재봉인(봉인 바이트 변경 → 새 감사 대상, 수리 diff만).
 ## 금지 서술 (링크만)
 범위 감사 r1 F1–F5(`results/preempt_sim/VERDICT_2d_grid_scope_r1_2026-12-20.md`) · 층 시간 M-a 인용 불가 · 식·[유도] 값 서빙 이득 인용 금지.
 ## 최근 로그
