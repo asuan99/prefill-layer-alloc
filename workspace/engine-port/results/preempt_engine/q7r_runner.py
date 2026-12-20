@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runner (collection side) of the Q7 redesign Job, PREREG_Q7_REDESIGN rev0.2 (DRAFT harness, unsealed).  q7r_job.sh gates it.
+"""Runner (collection side) of the Q7 redesign Job, PREREG_Q7_REDESIGN (DRAFT rev0.3 until sealed as rev1; harness unsealed).  q7r_job.sh gates it.
 
   q7r_runner.py plan [--json]
   q7r_runner.py seal-check
@@ -59,6 +59,10 @@ def preflight() -> dict:
 
 def run_job(ctx, out: Path, plan=None, state=None) -> int:
     out = Path(out)
+    if (out / "cells").exists() or (out / "boots").exists():             # harness audit r1 #5: no resume -- cg_runner.run_boot would skip DONE cells of an earlier run
+        out.mkdir(parents=True, exist_ok=True)
+        R.dump({"job": Q.JOB, "status": "REFUSED_OUT_NOT_EMPTY", "why": "out/cells or out/boots exists; a re-run is a new Job in a new out directory"}, out / "REFUSED_RESUME.json")
+        return EXIT_PREFLIGHT
     out.mkdir(parents=True, exist_ok=True)
     rd = out / "RUN_DONE.json"
     if rd.exists():                                                       # an earlier run's RUN_DONE is evidence, never overwritten

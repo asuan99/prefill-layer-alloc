@@ -1,5 +1,5 @@
 #!/bin/bash
-# Job target of the Q7 redesign Job (closed programs c1c_fl / c2a_fl), PREREG_Q7_REDESIGN rev0.2 (DRAFT harness, unsealed).  Sealed later by Q7R_HARNESS_SHA256 (written by q7r_mkseal.sh from
+# Job target of the Q7 redesign Job (closed programs c1c_fl / c2a_fl), PREREG_Q7_REDESIGN (DRAFT rev0.3 until sealed as rev1; harness unsealed).  Sealed later by Q7R_HARNESS_SHA256 (written by q7r_mkseal.sh from
 # q7r_spec.Q7R_SEAL_FILES + the sealed PREREG_Q7_REDESIGN_rev1_*.html; a sealed run checks it with sha256sum -c).  Modeled on cg_job.sh (G5), which is NOT edited.  Submitting needs the user's approval.
 # One Job = 2 boots (C1 -> c1c_fl, C2 -> c2a_fl), each a fresh server with G5's env; 18 trials.
 #

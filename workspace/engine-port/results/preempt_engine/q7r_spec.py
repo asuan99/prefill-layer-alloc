@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Registered constants and plan of the Q7 redesign Job (closed programs c1c_fl / c2a_fl), PREREG_Q7_REDESIGN rev0.2 (2026-12-20, design audits r1 / r2 GO-with-repairs).
+"""Registered constants and plan of the Q7 redesign Job (closed programs c1c_fl / c2a_fl), PREREG_Q7_REDESIGN (DRAFT rev0.3 until sealed as rev1; 2026-12-20, design audits r1 / r2 GO-with-repairs, harness audit r1 repairs).
 DRAFT harness, UNSEALED (Q7R_HARNESS_SHA256 is written by q7r_mkseal.sh after the PREREG is sealed as PREREG_Q7_REDESIGN_rev1_*.html).  CPU only, stdlib only.
 
 New files only (PREREG sec 2 / design audit r1 MAJOR-6, applied more strictly): the sealed G5 files (cg_spec, cg_runner, cg_job.sh, cg_analyze, their tests, CG_HARNESS_SHA256) are imported,
@@ -53,8 +53,16 @@ Q7R_NEW_FILES = (
     "results/preempt_engine/q7r_spec.py", "results/preempt_engine/q7r_runner.py", "results/preempt_engine/q7r_job.sh", "results/preempt_engine/q7r_analyze.py",
     "tests/test_q7r_harness.py", "tests/test_q7r_analyze.py",
 )
-# Seal list: the new files + everything the G5 harness / analyzer sealed (the modules the new files import are a subset; a test checks a fresh interpreter's module set) + the R4 input.
-Q7R_SEAL_FILES = Q7R_NEW_FILES + tuple(S.CG_SEAL_FILES) + (G5_RESULT,)
+ENGINE_DIGEST = "scripts/bootstrap/engine_digest.py"                                 # q7r_job.sh computes the patched-tree digest with it (harness audit r1 #11; G5 left it out)
+# Seal list: the new files + everything the G5 harness / analyzer sealed (the modules the new files import are a subset; a test checks a fresh interpreter's module set) + the R4 input
+# + the engine digest script.
+Q7R_SEAL_FILES = Q7R_NEW_FILES + tuple(S.CG_SEAL_FILES) + (G5_RESULT,) + ((ENGINE_DIGEST,) if ENGINE_DIGEST not in S.CG_SEAL_FILES else ())
+
+
+def prereg_path() -> str:
+    """The PREREG the plan and the analyzer cite (harness audit r1 #4): the one sealed rev1 file if exactly one matches, else the DRAFT (unsealed state only; seal_problems is then non-empty)."""
+    pre = sorted(glob.glob(str(ENG / Q7R_SEAL_PREREG_GLOB)))
+    return str(Path(pre[0]).relative_to(ENG)) if len(pre) == 1 else PREREG_DRAFT
 
 
 def trial_id(program: str, v: int, i: int) -> str:
@@ -85,7 +93,7 @@ def make_plan() -> dict:
         prog = PROGRAM[kind]
         boots.append({"id": kind, "kind": kind, "env": dict(S.BOOT_ENV[kind]), "extra": list(S.BOOT_EXTRA.get(kind, ())), "expect": dict(S.BOOT_EXPECT[kind]),
                       "mixed_expect": S.BOOT_MIXED_EXPECT.get(kind), "cells": [{"id": prog, "type": "closed_fl", "program": prog, "trials": trials_of(prog)}]})
-    return {"job": JOB, "prereg": PREREG_DRAFT, "fl_variants": [list(x) for x in FL_VARIANTS], "fs": {"n": FS_N, "len": FS_LEN, "delay_s": FS_DELAY_S, "slo_s": FS_SLO_S},
+    return {"job": JOB, "prereg": prereg_path(), "fl_variants": [list(x) for x in FL_VARIANTS], "fs": {"n": FS_N, "len": FS_LEN, "delay_s": FS_DELAY_S, "slo_s": FS_SLO_S},
             "fl_delay_s": FL_DELAY_S, "decoders": decoders(), "boots": boots, "server_argv": {b["id"]: S.server_argv(b["kind"]) for b in boots}}
 
 

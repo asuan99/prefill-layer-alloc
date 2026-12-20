@@ -1,4 +1,4 @@
-"""CPU tests of the Q7 redesign analyzer results/preempt_engine/q7r_analyze.py (PREREG_Q7_REDESIGN rev0.2, sec 4 / 5).  No GPU data: a synthetic raw dir in the cg_runner layout is
+"""CPU tests of the Q7 redesign analyzer results/preempt_engine/q7r_analyze.py (PREREG_Q7_REDESIGN DRAFT rev0.3 / sealed rev1, sec 4 / 5).  No GPU data: a synthetic raw dir in the cg_runner layout is
 written with the G5 analyzer tests' writer (test_cg_analyze.RawW / BootW), cell type closed_fl, one FL request record per trial (send time) and per-iteration cost / park / iter_sync events.
 Covers: realization per program (FP1 / FN identity, FL send time), R5 determinability, the PREREG sec 4 mutation cases (a) (b) (c) -- each passes unmutated and fails mutated --, the R1-R3
 combination (FAIL in an unrealized variant, PASS only from the first realized variant), descriptive hold_new, R4 with a G5 result file, caveats verbatim, an end-to-end analyze().
@@ -26,8 +26,8 @@ CFG = S.load_config()
 OFF, T0 = T.OFF, T.T0
 
 
-def it_row(gate=True, ch=None, cp=False, pr=None, B=None, park=False, line=None):
-    return {"gate": gate, "ch": ch, "cp": cp, "pr": pr, "B": B, "park": park, "line": line}
+def it_row(gate=True, ch=None, cp=False, pr=None, B=None, park=False, line=None, park_rid=None, park_reason="decode"):
+    return {"gate": gate, "ch": ch, "cp": cp, "pr": pr, "B": B, "park": park, "line": line, "park_rid": park_rid, "park_reason": park_reason}
 
 
 def build(root, bid, trials_spec, sync=None, send_lead=0.5, closing=True, problems=None):
@@ -53,7 +53,7 @@ def build(root, bid, trials_spec, sync=None, send_lead=0.5, closing=True, proble
             b.e({"ev": "cost", "iter": it, "t": t, "gate": r["gate"], "chunk_rid": ch, "can_pause": r["cp"], "parked_rid": r["pr"], "decode_park_refused": False, "use": "cost",
                  "B": r["B"], "chunk_left": None})
             if r["park"]:
-                b.e({"ev": "park", "iter": it, "t": t, "wall": t + OFF, "rid": ch, "reason": "decode", "c": {"max_parked": 1}})
+                b.e({"ev": "park", "iter": it, "t": t, "wall": t + OFF, "rid": ch if r.get("park_rid") is None else r["park_rid"], "reason": r.get("park_reason", "decode"), "c": {"max_parked": 1}})
             if r["line"] is not None:
                 b.l(T.pline(t + OFF + 0.004, 7, r["line"], 1024))
             t += 0.02
@@ -132,6 +132,39 @@ class TestRealization(Base):
         mut[tids("c2a_fl", 0)[2]] = [it_row(True, None, False, None, FLF(0), line=1), it_row(False, None, False, None, FLF(0))]
         self.assertEqual(self.run_prog("C2", mut)["label"], "FAIL")
 
+    def test_mutation_a_boundary_and_coefficient(self):
+        """harness audit r1 #8: B = 0.9 F(L) exactly realizes (kills '>='->'>'), just below does not, B = 0.5 F(L) does not (kills a smaller coefficient)."""
+        def rows(b):
+            return [it_row(True, None, False, None, b), it_row(False, None, False, None, b, line=1)]
+        thr = Q.FN_B_FRACTION * FLF(0)
+        for b, lab in ((thr, "PASS"), (thr - 1e-9, "INCONCLUSIVE(NOT_ENGAGED)"), (0.5 * FLF(0), "INCONCLUSIVE(NOT_ENGAGED)"), (0.89 * FLF(0), "INCONCLUSIVE(NOT_ENGAGED)")):
+            self.assertEqual(self.run_prog("C2", {t: rows(b) for t in tids("c2a_fl", 0)})["label"], lab, b)
+
+    def test_realization_reads_timing_fields_only(self):
+        """harness audit r1 #9: realizing() gives the same counts when the request records are cut to ALLOWED_REQ_FIELDS (and fl_trials already cuts them)."""
+        for bid, rows in (("C1", fp1_ok), ("C2", fn_ok)):
+            self.n += 1
+            raw = build(self.tmp / f"r{self.n}", bid, {t: rows() for t in tids(Q.PROGRAM[bid], 0)})
+            trials, _ = QA.fl_trials(raw, bid, Q.PROGRAM[bid])
+            for t in trials:
+                self.assertTrue(all(set(r) <= set(A.ALLOWED_REQ_FIELDS) for r in t["requests"]))
+                cut = dict(t, requests=[{k: r.get(k) for k in ("rid", "t_send_ns")} for r in t["requests"]])
+                a, b = QA.realizing(t, Q.ARM[Q.PROGRAM[bid]], CFG), QA.realizing(cut, Q.ARM[Q.PROGRAM[bid]], CFG)
+                self.assertEqual(a, b)
+                self.assertGreaterEqual(a["realizing_iters"], 1)
+
+    def test_fp1_park_not_fl_decode_is_a_contradiction(self):
+        """harness audit r1 #7: a realizing FP1 iteration whose park is on another rid (or another reason) -> FAIL."""
+        spec = {t: fp1_ok() for t in tids("c1c_fl", 0)}
+        raw = build(self.tmp / "pm", "C1", spec)
+        self.assertEqual(QA.program_result(raw, "C1", CFG)["label"], "PASS")
+        for kw in ({"park_reason": "urgent"}, {"park_rid": "other"}):
+            mut = {t: fp1_ok() for t in tids("c1c_fl", 0)}
+            mut[tids("c1c_fl", 0)[0]] = [it_row(True, "FL", True, None, 1.0, park=True, **kw), it_row(False, None, False, "FL")]
+            r = self.run_prog("C1", mut)
+            self.assertEqual(r["label"], "FAIL", (kw, r["why"]))
+            self.assertTrue(any("not (FL rid, decode)" in c.get("what", "") for v in r["variants"] for tr in v["trials"] for c in tr["contradictions"]), kw)
+
     def test_fn_iteration_before_fl_send_not_counted(self):
         spec = {t: fn_ok() for t in tids("c2a_fl", 0)}
         self.assertEqual(self.run_prog("C2", spec, send_lead=-5.0)["label"], "INCONCLUSIVE(NOT_ENGAGED)")
@@ -143,6 +176,29 @@ class TestRealization(Base):
         nd = self.run_prog("C2", spec, sync=False, closing=False)                 # the only gate-on iteration has no next-iteration time
         self.assertEqual(nd["label"], "INCONCLUSIVE(NOT_ENGAGED)")
         self.assertEqual(nd["variants"][0]["trials"][0]["realizing_undeterminable"], 1)
+
+    def test_contradiction_in_a_trial_with_problems_still_fails(self):
+        """harness audit r1 #2 (i): the failure scenario of the audit -- V0 trial 0 has a problem and a prefill line in a gate-on window, trials 1-2 realize -> FAIL, not PASS."""
+        spec = {t: fn_ok() for t in tids("c2a_fl", 0)}
+        spec[tids("c2a_fl", 0)[0]] = [it_row(True, None, False, None, FLF(0), line=1), it_row(False, None, False, None, FLF(0))]
+        r = self.run_prog("C2", spec, problems={tids("c2a_fl", 0)[0]: ["request FS2: error"]})
+        self.assertEqual(r["label"], "FAIL", r["why"])
+
+    def test_cell_not_done_is_contradiction_checked_and_not_short_circuited(self):
+        """harness audit r1 #2 (b): a FAILED cell (DONE removed) -> its trials are read, never realized, still contradiction-checked."""
+        spec = {t: fn_ok() for t in tids("c2a_fl", 0)}
+        self.n += 1
+        raw = build(self.tmp / f"r{self.n}", "C2", spec)
+        cd = QA.CR.cell_dir(raw.raw, "C2", "c2a_fl")
+        (cd / "DONE").unlink()
+        r = QA.program_result(A.Raw(raw.raw), "C2", CFG)
+        self.assertEqual((r["label"], r["cell_state"]), ("INCONCLUSIVE(NOT_ENGAGED)", "NOT_DONE"))
+        self.assertEqual(sum(len(v["trials"]) for v in r["variants"]), 3)
+        spec[tids("c2a_fl", 0)[1]] = [it_row(True, None, False, None, FLF(0), line=1), it_row(False, None, False, None, FLF(0))]
+        self.n += 1
+        raw = build(self.tmp / f"r{self.n}", "C2", spec)
+        (QA.CR.cell_dir(raw.raw, "C2", "c2a_fl") / "DONE").unlink()
+        self.assertEqual(QA.program_result(A.Raw(raw.raw), "C2", CFG)["label"], "FAIL")
 
     def test_trial_with_problems_excluded_and_listed(self):
         spec = {t: fn_ok() for t in tids("c2a_fl", 0)}
@@ -237,13 +293,17 @@ class TestOverall(Base):
         self.assertEqual(res["Q7"]["label"], "PASS")
         on_disk = json.loads((self.tmp / "out" / "Q7R_RESULT.json").read_text())
         self.assertEqual(on_disk["caveats"], list(Q.CAVEATS))
+        self.assertIn(on_disk["Q9"]["label"], ("PASS", "FAIL"))                  # harness audit r1 #1: Q9 reported, separate from R4
+        self.assertNotIn("Q9", res["Q7"]["parts"])
+        self.assertEqual(on_disk["prereg"], Q.prereg_path())
+        self.assertEqual(len(on_disk["prereg_sha256"]), 64)
 
 
 class TestRegistered(unittest.TestCase):
     def test_prereg_carries_r1_r5_and_caveats_verbatim(self):
         import html
         import re
-        t = html.unescape(re.sub(r"<[^>]+>", "", (ENG / Q.PREREG_DRAFT).read_text(encoding="utf-8")))
+        t = html.unescape(re.sub(r"<[^>]+>", "", (ENG / Q.prereg_path()).read_text(encoding="utf-8")))      # the sealed rev1 once it exists, else the DRAFT (harness audit r1 #4)
         for tag in ("(R1)", "(R2)", "(R3)", "(R4)", "(R5)"):
             self.assertIn(tag, t)
         for c in Q.CAVEATS:

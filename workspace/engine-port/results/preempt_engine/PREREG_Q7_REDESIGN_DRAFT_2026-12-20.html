@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8"><title>사전등록 초안: Q7 기한문 칸(C1c·C2a) 재설계</title>
 <style>body{font-family:system-ui,sans-serif;max-width:980px;margin:2em auto;line-height:1.6;padding:0 1em}table{border-collapse:collapse;margin:.6em 0}td,th{border:1px solid #bbb;padding:.3em .6em;vertical-align:top}th{background:#f2f2f2}code{background:#f5f5f5;padding:0 .2em}.tag{color:#a33;font-weight:600}.reg{background:#fffbe6;border-left:4px solid #d9a400;padding:.4em .8em}</style></head><body>
-<p class="tag">DRAFT rev0.2(+12-20 구현 문구 정정) · 미봉인 · 설계 감사 r2(마지막) GO-with-repairs 수리 반영 · 사용자 확인 대기 · 투자 관문 · 서빙 이득 인용 금지 · 예보는 [유도]</p>
+<p class="tag">DRAFT rev0.3(하네스 감사 r1 수리 문구, 표시 [하네스 감사 r1]) · 미봉인 · 설계 감사 r2(마지막) GO-with-repairs 수리 반영 · 사용자 확인 대기 · 투자 관문 · 서빙 이득 인용 금지 · 예보는 [유도]</p>
 <h1>사전등록 초안: Q7 기한문 칸(C1c·C2a) 재설계</h1>
 <p>작성 2026-12-20, preemptsim 트랙. 상위 등록 = <code>PREREG_COSTGATE_GATE_rev1_2026-12-19.html</code>(rev1.1) §8-4.
 근거 = G5 결과 <code>cg_runs/pdmux-preempt-engine-180cd92-20261219160505/analysis/CG_RESULT.json</code>, 결과 감사 r1 <code>VERDICT_costgate_result_r1_2026-12-20.md</code> 2절.
@@ -15,7 +15,7 @@ trial 안의 비용 기록은 2–3개뿐이었고, 모두 decoder 여유 1.49�
 <h2>2. 바꾸는 것과 바꾸지 않는 것</h2>
 <table>
 <tr><th>바꾸는 것</th><td>새 닫힌 프로그램 두 개 <code>c1c_fl</code>(C1 boot)·<code>c2a_fl</code>(C2 boot)를 <b>추가</b>한다. 옛 <code>c1c</code>·<code>c2a</code> 정의와 G5 분석기 경로는 그대로 둔다(G5 재현 보존, 감사 r1 MAJOR-6). <b>구현(2026-12-20 문구 정정, 등록 내용 불변)</b>: 두 프로그램과 판정·결합은 봉인된 G5 파일(cg_spec·cg_runner·cg_job.sh·cg_analyze·그 시험·CG_HARNESS_SHA256)을 고치지 않고 <i>새 파일</i>(<code>q7r_spec.py</code>·<code>q7r_runner.py</code>·<code>q7r_job.sh</code>·<code>q7r_analyze.py</code>·시험 2개)에 두며, G5 파일은 import만 한다 — G5 봉인이 계속 검증된다. 분석기는 프로그램 이름으로 갈라 새 실현 판정(4절)과 라벨 결합(5절)을 쓴다. 새 Job은 이 두 프로그램만 돈다.</td></tr>
-<tr><th>바꾸지 않는 것</th><td>엔진 바이트(preempt_pb 90d06dad), config(<code>preempt_config_nano_costgate_2026-12-18.json</code>, θ는 식이 만든 값 그대로, 여유 배수 1.1), boot env(C1 = PB+GATE+COST+MAX_PARKED 1+ITER_SYNC 1, C2 = GATE+COST+ITER_SYNC 0), decode-log 간격 1, 모순 검사(rev1.1 §3-4 C1c/C2a 문단, 분석기 <code>q7_gate</code>의 모순 목록), Q9 FAIL 계수 규칙(모든 Job의 모든 boot run).</td></tr>
+<tr><th>바꾸지 않는 것</th><td>엔진 바이트(preempt_pb 90d06dad), config(<code>preempt_config_nano_costgate_2026-12-18.json</code>, θ는 식이 만든 값 그대로, 여유 배수 1.1), boot env(C1 = PB+GATE+COST+MAX_PARKED 1+ITER_SYNC 1, C2 = GATE+COST+ITER_SYNC 0), decode-log 간격 1, 모순 검사(rev1.1 §3-4 C1c/C2a 문단, 분석기 <code>q7_gate</code>의 모순 목록), Q9 FAIL 계수 규칙(모든 Job의 모든 boot run). <b>[하네스 감사 r1 #1]</b> 이 Job의 Q9는 분석기가 같은 규칙으로 계산해 <b>별도 라벨로 보고</b>하며, (R4) 결합에는 들어가지 않는다.</td></tr>
 <tr><th>다시 돌리지 않는 것</th><td>C1a·C1b·C3/C4·M·L·R 칸. G5 라벨을 그대로 쓴다. C3 대 C4의 c1c 짝(옛 구도, PASS 1짝)은 새 구도로 다시 재지 않는다 — 새 구도는 K=1 동치의 근거가 아니다(공시).</td></tr>
 </table>
 
@@ -25,7 +25,7 @@ trial 안의 비용 기록은 2–3개뿐이었고, 모두 decoder 여유 1.49�
 <li>긴 요청 FL: 길이 = 변형별(아래), 출력 1, 옛 구도의 홍수 요청과 같은 기준 시점에서 +0.3 s(run_trial의 delay 기준), 기한은 config 식 그대로(override 없음).</li>
 <li>짧은 요청 FS0–FS3: 1024, 출력 1, FL보다 +0.5 s 뒤, <b>기한 override 30 s</b>(<code>pdmux_ttft_slo_s</code>). override를 두는 이유: 기본 기한(0.63 s)이면 FS가 PB의 urgent 정지(θ_p)를 일으켜 FP1의 정지가 기한문 정지인지 urgent 정지인지 섞인다(감사 r1 MAJOR-2 (iii); 예보에서 기본 기한일 때 urgent 정지 0–1회). 30 s면 FS 여유 ≫ θ_p라 urgent 경로가 닫힌다.</li>
 <li>trial 3회, 변형은 등록 순서대로 GPU에서 <b>모두</b> 돈다.</li>
-<li>trial 끝 조건: FL·FS 다섯 요청 완료와 decoder 완료를 기다린다. 하네스 시험이 V2(예보 trial 길이 최대 11.7 s) 이상의 대기 시간을 확인한다(감사 r1 MINOR-9).</li>
+<li>trial 끝 조건: FL·FS 다섯 요청 완료를 기다린 뒤 decoder 요청은 abort한다(G5 <code>run_trial</code> 그대로; decoder 완료를 기다리지 않는다 — <b>[하네스 감사 r1 #6]</b> 문구 정정, 라벨 영향 없음). 하네스 시험이 V2(예보 trial 길이 최대 11.7 s) 이상의 대기 시간을 확인한다(감사 r1 MINOR-9).</li>
 </ul>
 <table><tr><th>변형</th><th>FL 길이</th><th>8192 덩어리 수</th><th>마지막 덩어리</th></tr>
 <tr><td>V0</td><td>28672</td><td>4</td><td>4096 (남는 예산 4096)</td></tr>
@@ -45,8 +45,8 @@ FN은 정지할 수 없는 arm이라 식이 B에 남은 prefill 전체를 넣고
 
 <h2>5. 라벨 결합과 변형 선택 (등록 문장, 그대로)</h2>
 <div class="reg">
-<p>(R1) Q7-C1c_fl / Q7-C2a_fl: <code>q7_gate</code>의 모순은 <b>어느 변형·어느 trial에서든</b> FAIL이다. 실현되지 않은 변형의 모순도 FAIL이다(감사 r1 MAJOR-3).</p>
-<p>(R2) PASS는 등록 순서(V0, V1, V2)로 <b>처음</b> 실현된 변형(trial 3회 중 ≥ 2회 실현)에서만 낸다. 실현 판정은 <code>timing_view</code>만 본다.</p>
+<p>(R1) Q7-C1c_fl / Q7-C2a_fl: <code>q7_gate</code>의 모순은 <b>어느 변형·어느 trial에서든</b> FAIL이다. 실현되지 않은 변형의 모순도 FAIL이다(감사 r1 MAJOR-3). <b>[하네스 감사 r1 #2]</b> 모순 검사는 problems가 있는 trial과 DONE이 아닌 cell(FAILED cell의 trials.json)의 trial까지 <b>모든 trial</b>에 problems를 비운 채 적용한다. 그런 trial은 실현으로는 세지 않는다. DONE이 아닌 cell도 결합을 건너뛰지 않는다. <b>[하네스 감사 r1 #7]</b> c1c_fl에서 실현 반복의 정지 이벤트가 (FL rid, reason decode)가 아니면 모순이다(엔진 코드상 생길 수 없으므로 나오면 엔진 결함).</p>
+<p>(R2) PASS는 등록 순서(V0, V1, V2)로 <b>처음</b> 실현된 변형(trial 3회 중 ≥ 2회 실현)에서만 낸다. <b>[하네스 감사 r1 #10]</b> "처음 실현된 변형"은 "trial ≥ 2회가 실현된 첫 변형"으로 읽는다: 실현 trial이 1회뿐인 변형은 건너뛰고 다음 변형을 본다. 실현 판정은 <code>timing_view</code>만 본다.</p>
 <p>(R3) 라벨 = FAIL(모순 ≥ 1, 전 변형) &gt; PASS(선택 변형이 4절 실현 기준 충족, 모순 0) &gt; INCONCLUSIVE(NOT_ENGAGED)(어느 변형도 실현 안 됨). 이 결합은 새 함수 하나로 계산하고, 옛 <code>q7_gate</code>의 PASS("gate-on 기록이 하나라도 있으면 PASS")를 쓰지 않는다. 한 번 낸 점 라벨을 뒤에서 덮어쓰는 코드를 두지 않는다(감사 r1 MAJOR-4).</p>
 <p>(R5) 실현 반복은 <code>q7_gate</code>가 판정 가능한(undeterminable 아님: 그 반복과 다음 반복의 시각, boot offset이 모두 있는) 반복만 센다(감사 r2 MINOR-A).</p>
 <p>(R4) Q7 전체 = G5의 C1b·C3 대 C4·R 라벨(모두 PASS)과 이 두 라벨의 결합. 두 라벨이 PASS이면 §8-4의 Q7 조건이 풀린다.</p>
@@ -100,6 +100,11 @@ FN은 정지할 수 없는 arm이라 식이 B에 남은 prefill 전체를 넣고
 <tr><td>r2 MINOR-A 판정 가능 반복만 실현</td><td>5절 (R5)</td></tr>
 <tr><td>r2 MINOR-B ε 1.2·모형 밖 시간</td><td>6절 공시</td></tr>
 <tr><td>r2 권고 caveat</td><td>8절 C4(누적 4개 ≤ 5)</td></tr>
+<tr><td>하네스 감사 r1 #1 Q9 미계산</td><td>2절, 별도 라벨</td></tr>
+<tr><td>하네스 감사 r1 #2 R1 구멍(problems trial·DONE 아닌 cell)</td><td>5절 (R1)</td></tr>
+<tr><td>하네스 감사 r1 #6 trial 끝 조건 문구</td><td>3절</td></tr>
+<tr><td>하네스 감사 r1 #7 FP1 정지 이벤트 신원</td><td>5절 (R1), 모순으로 등록</td></tr>
+<tr><td>하네스 감사 r1 #10 R2 두 해석</td><td>5절 (R2)</td></tr>
 </table>
 
 <h2>10. Job 크기와 순서</h2>

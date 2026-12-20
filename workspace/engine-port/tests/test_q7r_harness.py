@@ -1,4 +1,4 @@
-"""CPU tests of the Q7 redesign collection harness (results/preempt_engine/q7r_spec.py, q7r_runner.py, q7r_job.sh, q7r_mkseal.sh), PREREG_Q7_REDESIGN rev0.2.  No GPU, no SGLang server:
+"""CPU tests of the Q7 redesign collection harness (results/preempt_engine/q7r_spec.py, q7r_runner.py, q7r_job.sh, q7r_mkseal.sh), PREREG_Q7_REDESIGN (DRAFT rev0.3 / sealed rev1).  No GPU, no SGLang server:
 the G5 harness tests' loopback fake server / fake process (test_cg_harness.FakeEngine / FakeProc / RunnerBase; the boot event comes from the REAL preempt_pb.PreemptConfig) run the plan.
 
   plan      : constants pinned to PREREG sec 3, env / argv / config = G5's C1 / C2, registered trial order, FS deadline override, the engine accepts the env and echoes the expected mode
@@ -14,6 +14,7 @@ import gzip
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -76,7 +77,15 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(b["sampling_params"]["custom_params"], {"pdmux_ttft_slo_s": 30.0})
 
     def test_seal_problems_list_the_missing_sealed_prereg(self):
-        self.assertTrue(any("PREREG_Q7_REDESIGN_rev1" in p for p in Q.seal_problems()))
+        """Holds before and after the seal (harness audit r1 #3): the glob is pointed at a pattern that matches nothing, and prereg_path falls back to the DRAFT only then."""
+        old = Q.Q7R_SEAL_PREREG_GLOB
+        try:
+            Q.Q7R_SEAL_PREREG_GLOB = "results/preempt_engine/PREREG_Q7_REDESIGN_rev1_NOSUCH_*.html"
+            self.assertTrue(any("PREREG_Q7_REDESIGN_rev1_NOSUCH" in p for p in Q.seal_problems()))
+            self.assertEqual(Q.prereg_path(), Q.PREREG_DRAFT)
+        finally:
+            Q.Q7R_SEAL_PREREG_GLOB = old
+        self.assertEqual(Q.make_plan()["prereg"], Q.prereg_path())
 
 
 class TestRunner(TH.RunnerBase):
@@ -112,6 +121,18 @@ class TestRunner(TH.RunnerBase):
         self.assertEqual(res["Q7"]["label"], "INCONCLUSIVE")
 
 
+    def test_no_resume_refuses_a_used_out_directory(self):
+        out = self.tmp / "used"
+        (out / "cells").mkdir(parents=True)
+        self.assertEqual(QR.run_job(self.make_ctx(), out), QR.EXIT_PREFLIGHT)
+        self.assertTrue((out / "REFUSED_RESUME.json").exists())
+        self.assertFalse((out / "RUN_DONE.json").exists())
+        self.assertEqual(self.spawned, [])
+        out2 = self.tmp / "used2"
+        (out2 / "boots").mkdir(parents=True)
+        self.assertEqual(QR.run_job(self.make_ctx(), out2), QR.EXIT_PREFLIGHT)
+
+
 class TestWaitAndG5(unittest.TestCase):
     def test_run_trial_wait_covers_the_v2_forecast(self):
         src = (PE / "cg_runner.py").read_text()
@@ -144,7 +165,8 @@ class TestSealList(unittest.TestCase):
         for f in Q.Q7R_SEAL_FILES:
             self.assertTrue((ENG / f).is_file(), f)
         for f in ("results/preempt_engine/q7r_spec.py", "results/preempt_engine/q7r_runner.py", "results/preempt_engine/q7r_analyze.py", "results/preempt_engine/q7r_job.sh",
-                  "tests/test_q7r_harness.py", "tests/test_q7r_analyze.py", Q.G5_RESULT, "results/preempt_engine/preempt_config_nano_costgate_2026-12-18.json"):
+                  "tests/test_q7r_harness.py", "tests/test_q7r_analyze.py", Q.G5_RESULT, "results/preempt_engine/preempt_config_nano_costgate_2026-12-18.json",
+                  "scripts/bootstrap/engine_digest.py"):
             self.assertIn(f, Q.Q7R_SEAL_FILES)
 
 
@@ -164,10 +186,23 @@ class TestJobScript(unittest.TestCase):
         self.assertEqual(p.returncode, 16)
 
     def test_sealed_refuses_without_harness_digest(self):
-        self.assertFalse((PE / "Q7R_HARNESS_SHA256").exists())
-        p, _ = self.run_job({"PDMUX_Q7R_SEALED": "1"})
-        self.assertEqual(p.returncode, 13, p.stderr)
-        self.assertIn("ABORT_HARNESS_DIGEST", p.stderr)
+        """Holds before and after the seal (harness audit r1 #3, G5's copy-tree form): a COPY of q7r_job.sh with no digest file, then with a digest whose listed bytes differ."""
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        cp = d / "t" / "workspace" / "engine-port" / "results" / "preempt_engine"
+        cp.mkdir(parents=True)
+        shutil.copy(PE / "q7r_job.sh", cp)
+        env = {"PATH": os.environ.get("PATH", ""), "PDMUX_Q7R_SEALED": "1", "PDMUX_JOB_NAME": "t"}
+        for k, sub in ((0, None), (1, "0" * 64 + "  results/preempt_engine/q7r_job.sh\n")):
+            if sub is not None:
+                (cp / "Q7R_HARNESS_SHA256").write_text(sub)
+            e = dict(env, PDMUX_Q7R_SUMMARY=str(d / f"s{k}"), PDMUX_DATA=str(d / f"d{k}"))
+            p = subprocess.run(["/usr/bin/bash", str(cp / "q7r_job.sh")], env=e, capture_output=True, text=True, timeout=120)
+            self.assertEqual(p.returncode, 13, p.stderr)
+            self.assertIn("ABORT_HARNESS_DIGEST", p.stderr)
+        if (PE / "Q7R_HARNESS_SHA256").exists():                       # sealed tree: the repository seal itself verifies
+            r = subprocess.run(["sha256sum", "--quiet", "-c", "results/preempt_engine/Q7R_HARNESS_SHA256"], cwd=ENG, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_test_mode_layout(self):
         p, tmp = self.run_job({"PDMUX_Q7R_TEST_MODE": "1", "PDMUX_Q7R_TEST_SKIP_RUN": "1"})
