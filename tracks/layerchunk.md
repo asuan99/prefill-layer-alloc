@@ -28,11 +28,13 @@ layer span × token chunk 2차원 격자로 prefill을 실행하는 엔진과, �
 - 하네스 수리 `5efcda9f`(R-1–R-4·F7, PREREG rev1.3, 공시 21건, 시험 113 OK). **감사 판정(2026-12-21)**: 하네스 재감사 r2(상한) = **GO with MINOR**(m1 ABORT_B fallback 시험 미고정·m2 stream wall은 수신 시각 → analyzer 공시·m3 rev1.2 이력 표기; 봉인 바이트 불변), `.../AUDIT_lcg_harness_r2_2026-12-21.md`. 봉인 `LCG_HARNESS_SHA256` 14줄(PREREG rev1.3 sha b8bf904d…). 봉인 뒤 조건 C1: `lcg_analyze.py`를 fetch 전에 커밋·sha 기록·감사 1회. promote 필요: 예.
 - **감사 판정(2026-12-21)**: 봉인 뒤 경로 수리(`a806f360→4e33b4a0`) 감사 r1 = **GO with MINOR**(수리 최소·등록값 불변 plan_sha 동일, Job 경로 전수 symlink 문제 0; MINOR: tree A 구축 경로[install_runtime.sh 2번째 트리]는 첫 Job에서 처음 실행 — 결과 문서 공시, 다음 봉인 때 lcg_job.sh symlink 배치 시험 추가). 판정서 파일 없음(회신만). 사용자 사전 지시(GO면 바로 재제출)로 재제출. promote 필요: 예.
 - 판정 코드 `lcg_analyze.py` `6d9a055b`(fetch 전, C1): sha256 `1bf1dfe11098b131cd3806a8eafc9dcd726dba1b1a2cc822eb2d37f31dbce63a`, 시험 `test_lcg_analyze.py` 62 OK(봉인 runner + fake 19 boot 원자료), 변이 35/35 KILLED, 보수 읽기 C-1–C-20(파일 머리). 감사 대기. 주의: VR 사망 시 늦은 B 기록이 BOOT_SHA256SUMS를 깨면 VR INVALID → V1 INVALID(C-6 엄격 읽기).
+- 판정 코드 수리 `3c170af3`(sha256 `1547ba5d4006d3fa1083471b789bb87cbdfe5dc02edcba83f44f33fb8b60cc8e`). **감사 판정(2026-12-21)**: analyzer r1 NO-GO(G0 서명 무시·G7 미실현 칸 비교) → r2(상한) = **NO-GO**: R-1 과적용으로 서명 불일치 반복의 U 요청 오류가 사라져 G0/GATE가 PASS로 뒤집힘(`.../AUDIT_lcg_analyze_r2_2026-12-21.md`). promote 필요: 예.
 ## 다음 행동
 1. launch.sh dry-run → 사용자 승인 → --submit → fetch.sh(DONE+sha256). 회수 전 `lcg_analyze.py` 작성·커밋·감사(C1).
 2. GPU 정확성 게이트 Job(launch.sh dry-run → 사용자 승인).
 3. 갈래 1(Nano PD-mux 출력 일치 게이트)은 이 트랙 우선순위 뒤.
 ## 사용자 결정 대기
+- analyzer r2 死因 처리: (권고) unpaired 분기에 U 요청 오류 검사 복원(1–3줄)+시험, fetch 전 시험 통과만 확인·감사 없이 확정 / 현 코드+공시 / 3회째 감사.
 - **결정(2026-12-21, 사용자) 7차**: 하네스 감사 R-1 = (A) 권고 — 엔진 불변, 하네스가 스트림 사건마다 (wall, completion_tokens) 기록 + PREREG rev1.3에 V1 사망 경로 증거 규칙(조건 4개). R-2–R-4 함께 수리 → 재감사 r2(마지막, 수리 diff만). promote 필요: 예.
 - E3 (가) 구현이 남긴 결정(급하지 않음, E3 GPU 측정 PREREG 때): `lost` 집합을 GATE와 공유(현재) vs 분리 · E1+preempt 조합 허용(현재, 끼움 없는 대조군) · 계수 측정 전 E3 실행 시 자리값 0 대신 보수값 · 경계당 끼움 횟수 상한 · E3 + no-reinit 변이 조합.
 - **결정(2026-12-21, 사용자) 6차**: G8 = (1) 게이트 판정에서 뺌. 근거 공시 = 입장 예약 구조 논증[유도](하네스 노트 §2)·CPU 시험 C5·I4, GPU 확인 주장 없음. AR boot 일정에서 제외(기술값 boot도 두지 않음 — 기본값). E3·E4 GPU 게이트에서 retract 항목 재등록(끼움 횟수 상한 없음·다른 prefill 입장으로 KV 압박이 실제로 생길 수 있음). 등록 변경은 하네스 감사가 확인(3차 결정 규칙). promote 필요: 예.
