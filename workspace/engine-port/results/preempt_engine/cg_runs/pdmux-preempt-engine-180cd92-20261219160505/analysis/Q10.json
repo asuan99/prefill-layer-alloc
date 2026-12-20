@@ -1,0 +1,208 @@
+{
+ "N_R": 246,
+ "arms": [
+  "K1",
+  "FN kpark"
+ ],
+ "ci95": [
+  4.088424055146177,
+  6.782652546646489
+ ],
+ "estimate_pp": 4.822211397954206,
+ "input_sha256": "94d6202f9bf77767d1faafc7bbe63a15cb69bb0218d2b470ec035e6c2c26555a",
+ "kinds_multiplied": [
+  "parked",
+  "yield"
+ ],
+ "label": "FP1_ABOVE",
+ "label_note": "CPU \uc7ac\ubd84\uc11d \u00b7 \ud22c\uc790 \uad00\ubb38 \u00b7 \uc11c\ube59 \uc774\ub4dd \uc778\uc6a9 \uae08\uc9c0 \u00b7 [\uc720\ub3c4] \u00b7 Q10 (PREREG_COSTGATE_GATE rev1.1 sec 4)",
+ "per_window_point": {
+  "1": {
+   "applied": {
+    "parked": 116,
+    "trivial_unmultiplied": 0,
+    "yield": 0
+   },
+   "n": 253,
+   "ok_FN": 159,
+   "ok_K1": 186
+  },
+  "3": {
+   "applied": {
+    "parked": 101,
+    "trivial_unmultiplied": 0,
+    "yield": 0
+   },
+   "n": 192,
+   "ok_FN": 117,
+   "ok_K1": 124
+  },
+  "5": {
+   "applied": {
+    "parked": 110,
+    "trivial_unmultiplied": 0,
+    "yield": 2
+   },
+   "n": 248,
+   "ok_FN": 159,
+   "ok_K1": 168
+  },
+  "7": {
+   "applied": {
+    "parked": 121,
+    "trivial_unmultiplied": 0,
+    "yield": 0
+   },
+   "n": 241,
+   "ok_FN": 149,
+   "ok_K1": 166
+  },
+  "9": {
+   "applied": {
+    "parked": 93,
+    "trivial_unmultiplied": 0,
+    "yield": 0
+   },
+   "n": 213,
+   "ok_FN": 143,
+   "ok_K1": 146
+  },
+  "11": {
+   "applied": {
+    "parked": 110,
+    "trivial_unmultiplied": 0,
+    "yield": 1
+   },
+   "n": 276,
+   "ok_FN": 163,
+   "ok_K1": 176
+  },
+  "13": {
+   "applied": {
+    "parked": 94,
+    "trivial_unmultiplied": 0,
+    "yield": 3
+   },
+   "n": 238,
+   "ok_FN": 182,
+   "ok_K1": 197
+  },
+  "15": {
+   "applied": {
+    "parked": 84,
+    "trivial_unmultiplied": 0,
+    "yield": 1
+   },
+   "n": 266,
+   "ok_FN": 184,
+   "ok_K1": 189
+  },
+  "17": {
+   "applied": {
+    "parked": 103,
+    "trivial_unmultiplied": 0,
+    "yield": 4
+   },
+   "n": 237,
+   "ok_FN": 161,
+   "ok_K1": 181
+  },
+  "19": {
+   "applied": {
+    "parked": 101,
+    "trivial_unmultiplied": 0,
+    "yield": 4
+   },
+   "n": 273,
+   "ok_FN": 163,
+   "ok_K1": 178
+  },
+  "21": {
+   "applied": {
+    "parked": 118,
+    "trivial_unmultiplied": 0,
+    "yield": 1
+   },
+   "n": 298,
+   "ok_FN": 187,
+   "ok_K1": 196
+  },
+  "23": {
+   "applied": {
+    "parked": 76,
+    "trivial_unmultiplied": 0,
+    "yield": 4
+   },
+   "n": 246,
+   "ok_FN": 160,
+   "ok_K1": 169
+  },
+  "25": {
+   "applied": {
+    "parked": 117,
+    "trivial_unmultiplied": 0,
+    "yield": 3
+   },
+   "n": 291,
+   "ok_FN": 188,
+   "ok_K1": 199
+  },
+  "27": {
+   "applied": {
+    "parked": 129,
+    "trivial_unmultiplied": 0,
+    "yield": 1
+   },
+   "n": 287,
+   "ok_FN": 173,
+   "ok_K1": 182
+  },
+  "29": {
+   "applied": {
+    "parked": 108,
+    "trivial_unmultiplied": 0,
+    "yield": 2
+   },
+   "n": 261,
+   "ok_FN": 190,
+   "ok_K1": 198
+  },
+  "31": {
+   "applied": {
+    "parked": 69,
+    "trivial_unmultiplied": 0,
+    "yield": 2
+   },
+   "n": 286,
+   "ok_FN": 169,
+   "ok_K1": 190
+  }
+ },
+ "raw_inputs_sha256": {
+  "pdmux-preempt-e23051b-20261203084911/PF_n_on_b0/idle.json": "16c8797e3d9e4b4de8f0bb5aa2db183152a720b22858d60f1c51bb30cd42d041",
+  "pdmux-preempt-e23051b-20261203084911/PF_n_on_b1/idle.json": "843b25403aa4adefced310c4a47fac7ea7af2f2fe704ca3a54893f3c4f776fd9"
+ },
+ "registered_reps": true,
+ "replicates_sha256": "d14c778dfbdcbed54c97c9c8b25f5bf43694732fa74865eb37b4cf5e04d819b0",
+ "reps": 1000,
+ "script_sha256": "bc255091e739d1db29b54596ee48dc01d55c73239293ee698246cf5689d10e0a",
+ "seed": 20261218,
+ "windows": [
+  1,
+  3,
+  5,
+  7,
+  9,
+  11,
+  13,
+  15,
+  17,
+  19,
+  21,
+  23,
+  25,
+  27,
+  29,
+  31
+ ]
+}
