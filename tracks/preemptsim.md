@@ -8,7 +8,7 @@
 ## cost model 기여
 - 채우는 칸: CM-7(대화 상태 재사용) 후보, 선점 처분 비용은 칸 없음. 이번 Job이 채울 후보: 재개 덩어리 시간 분포·섞인 반복 고정비 f(칸 번호 미지정, promote 때 제안).
 - 알게 된 것: 정지 +1.0 ms·재개 중앙값 0 ms[측정, 닫힌 배치]. "재개 덩어리 1.13"은 분모 결함으로 해석 철회(시뮬레이터 단위 중앙 1.07). 기준선 재생 라벨은 섞인 반복 고정비 가정에 의존(판정 불가).
-- promote 필요: 예 (감사: G6 설계 감사 r1 NO-GO) · 예 (결정: 12-20 G6 전 세 결정) · 예 (결과 분석·감사: Q7 재설계 Job PASS·결과 감사 r1 CONFIRMED → §8-4 해제; 하네스 감사 r1 → r2 GO) · 예 (결정·감사·결과 분석·감사: G5 재개 덩어리 시간 분포·f의 decoder 수 의존[측정, ITER_SYNC 직렬화]) — 12-14~12-19 결정(12-19 실행 단위 2차원 격자 포함)·감사 원문은 아래 링크와 `results/preempt_{sim,engine}/AUDIT_*`·`VERDICT_*`. claim 등급 변경 없음. 메모리 색인 `no-job-time-limit.md` 한 줄 추가 필요.
+- promote 필요: 예 (감사: G6 설계 감사 r1 NO-GO → r2 GO-with-repairs) · 예 (결정: 12-20 G6 전 세 결정) · 예 (결과 분석·감사: Q7 재설계 Job PASS·결과 감사 r1 CONFIRMED → §8-4 해제; 하네스 감사 r1 → r2 GO) · 예 (결정·감사·결과 분석·감사: G5 재개 덩어리 시간 분포·f의 decoder 수 의존[측정, ITER_SYNC 직렬화]) — 12-14~12-19 결정(12-19 실행 단위 2차원 격자 포함)·감사 원문은 아래 링크와 `results/preempt_{sim,engine}/AUDIT_*`·`VERDICT_*`. claim 등급 변경 없음. 메모리 색인 `no-job-time-limit.md` 한 줄 추가 필요.
 ## 현재 상태 (2026-12-20)
 - 이전 결과 요약(12-14~12-18): 1대 재생 관문 통과[유도] · 엔진 GPU 정확성 시험 · 1대 서빙 P−N6 UNRESOLVED(+4.78 [−0.65, 10.20]) · 2대 CPU 5건 GAIN 0 · 비용 식 재생 Q1 GAIN(결함 수리 뒤 +5.1 [4.1, 6.1]) · 단일 구간 재판정. 세부와 링크는 `workspace/engine-port/results/preempt_sim/MAP_techniques_engine_experiments_verdicts_2026-12-19.html`(기법·엔진·실험·판정서 대조표).
 - **arm 이름 = 기존 기법 기준(12-19 결정)**: FCFS(F0)·SEDF(N3)·SEDF+고정보호(N6)·SEDF+고정보호+경계선점(P)·SEDF+기한문(FN)·SEDF+기한문+경계정지1(FP1), 기준선 Sarathi@b·적응덩어리. 대응 기존 연구 = MAP 1-2절(Niyama·Medha·FlowPrefill·SCORPIO·SLOWEAVE 본문 확인).
@@ -23,7 +23,7 @@
 ## 다음 행동
 1. G6 PREREG rev1 초안 `results/preempt_engine/PREREG_G6_SERVE_DRAFT_2026-12-20.html`(설계 감사 r1 NO-GO 수리: Sarathi@b 예보 FOLD[`RESULT_g6_sarathi_forecast_2026-12-20.html`, 8939eb5f] → 기술값 arm, 판정 짝 FP1 − FN 하나, 재개 꼬리 미측정 위험, 8 Job × 1 라운드 ≈ 10.3 h) → **설계 감사 r2(마지막, diff만)** → 하네스 → 하네스 감사 → 봉인 → dry-run → 제출 승인. 2차원 격자 평가 범위 = chunk 축 사례(금지 F1–F5).
 ## 사용자 결정 대기
-- **G6 설계 감사 r1 NO-GO**(`results/preempt_engine/VERDICT_g6_prereg_r1_2026-12-20.md`): 12-20 결정 중 두 항목이 막힘 — (1) Sarathi@b 짝 B 실행 불가·과부하 예측(섞인 반복 고정비 28–78 ms로 TPOT 규칙상 b 없음) (2) 재개 꼬리 라벨 T는 ITER_SYNC 0 봉인 엔진에서 측정 불가. 왜 지금: G6 rev1 작성 전. 선택: B = 제거 / 용량 CPU 예보 뒤 결정 / 기술값 · T = (a) 가벼운 반복 기록 엔진 추가 (b) 미측정 위험 명시[감사 권고] (c) 클라이언트 간격 방식 · 배치 4×2 vs 8×1[권고].
+- **G6 설계 감사 r2(최종) GO-with-repairs**(`results/preempt_engine/VERDICT_g6_prereg_r2_2026-12-20.md`) — U1 SAR arm: 무엇 = Sarathi@b 기술 arm(약 1.8 h) / 왜 지금 = 예보 a0 이중 계산 수리 뒤 b=256 규칙 근거 없음, 규칙 b 64–96은 ρ 2–3 / 선택 (a) 제거[권고, 약 8.5 h] (b) b=256 규칙 없는 기술 점·마지막 (c) 규칙 b 64 또는 96.
 - 층 축·layer span 엔진 작업은 다른 세션 할당(프롬프트 `results/preempt_sim/HANDOFF_PROMPT_engine_layer_axis_2026-12-20.md`). 12-20 G6 전 세 결정 원문 `results/preempt_sim/DECISION_2026-12-20_G6_preconditions.md`.
 ## 실행 중·미회수 Job
 - 없음. Q7 재설계 원자료 = `results/preempt_engine/q7r_runs/pdmux-preempt-engine-276ec34-20261220095000/raw.tar.gz`(+.sha256). G5 원자료 = `results/preempt_engine/cg_runs/pdmux-preempt-engine-180cd92-20261219160505/raw.tar.gz`(+.sha256, raw/는 git 밖).
