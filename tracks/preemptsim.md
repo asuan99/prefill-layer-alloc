@@ -22,10 +22,10 @@
 - 12-14 엔진 착수(`results/preempt_sim/DECISION_2026-12-14_engine_start.md`) · 12-15/16 서빙 설계·Job 시간 제한 없음·P 면책(PREREG_SERVE rev1 0·0-1절) · 12-16 Job A·B 승인(완료).
 - 12-18~12-19(이 세션 대화): 감사 규칙 단일 점·구간(main 7e1baeff) · 결함 수리 재계산 · 비용 식 보호 엔진 착수 · GPU 관문 rev1 권고안 · arm 이름 변경 + 기준선 추가 · 섞인 반복 칸 추가·측정 뒤 재생 재등록·적응덩어리 엔진은 그 뒤 · 하네스 결정 4건 · S2 변형 방식 (다) · 분석기 U1–U6. 원문은 각 PREREG·AUDIT의 "사용자 결정" 문단.
 ## 다음 행동
-1. G6 이후 방향 사용자 결정(아래) → 결정 원문 기록 → promote 요청(main).
+1. 사용자 결정(아래) → 결정 원문 기록 → promote 요청(main).
 ## 사용자 결정 대기
-- **무엇**: G6 뒤 다음 단계. **왜 지금**: 등록 분기표가 A_ABOVE·HEADLINE_UNRESOLVED 행에서 "다음은 사용자 결정"으로 정함. 우위가 채점 TPOT 선에 묶이고(0.95× 반전) TTFT·goodput은 N3가 앞서, 다음 투자 방향이 지표 선택에 달림.
-  **선택지**: (가) G6을 이대로 기록하고 주 지표·SLO 정의를 먼저 정한 뒤 2대 단계 여부 결정 [권고] · (나) 라운드 추가 새 PREREG로 헤드라인 재시도 · (다) A-2 귀속 arm(처치 3개 분리) · (라) 엔진 세션의 재개 꼬리 계측(A-1)을 기다림.
+- **무엇**: 선점 트랙 방향(12-21 (가) 결정 실행분: G6 기록 완료, 주 지표 선택지 `results/preempt_sim/OPTIONS_main_metric_2026-12-21.html` rev1, 비판 검토 r1 GO-with-repairs 반영 `AUDIT_main_metric_options_r1_2026-12-21.md`). **왜 지금**: 정본 goodput·첫 토큰에서 N3를 넘는 arm이 재생(같은 평가 창 23개)·서빙(G6 7/7) 모두 없음(기술값) — 2대 단계가 무엇을 최적화할지가 여기서 갈림.
+  **선택지(C′ 권고)**: (i) "FN·FP1은 정본 goodput·첫 토큰에서 N3를 넘지 못함(기술값)"을 1대 결과로 기록하고 트랙 방향 재설정 · (ii) 제어 TPOT 분리 등 새 arm을 CPU 재생 투자 관문에서 먼저(예상 = 없음). 2대 단계는 이 뒤.
 - 층 축·layer span 엔진 작업 = 다른 세션(`results/preempt_sim/HANDOFF_PROMPT_engine_layer_axis_2026-12-20.md`) · f 분해 = 별도 세션(`results/preempt_sim/HANDOFF_PROMPT_f_decomposition_2026-12-20.md`). G6 전 결정 원문 `results/preempt_sim/DECISION_2026-12-20_G6_preconditions.md`.
 ## 실행 중·미회수 Job
 - 없음. G6 원자료 = `results/preempt_engine/g6_runs/<job>/raw.tar.gz`(+.sha256) 8개, 분석 `g6_runs/analysis/`. Q7 재설계·G5 원자료는 각 `q7r_runs/`·`cg_runs/`의 raw.tar.gz.
