@@ -1,71 +1,103 @@
 <!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8"><title>사전등록 초안: Q7 기한문 칸(C1c·C2a) 재설계</title>
-<style>body{font-family:system-ui,sans-serif;max-width:980px;margin:2em auto;line-height:1.6;padding:0 1em}table{border-collapse:collapse;margin:.6em 0}td,th{border:1px solid #bbb;padding:.3em .6em;vertical-align:top}th{background:#f2f2f2}code{background:#f5f5f5;padding:0 .2em}.tag{color:#a33;font-weight:600}</style></head><body>
-<p class="tag">DRAFT · 미봉인 · 감사 전 · 투자 관문 · 서빙 이득 인용 금지 · 예보는 [유도]</p>
+<style>body{font-family:system-ui,sans-serif;max-width:980px;margin:2em auto;line-height:1.6;padding:0 1em}table{border-collapse:collapse;margin:.6em 0}td,th{border:1px solid #bbb;padding:.3em .6em;vertical-align:top}th{background:#f2f2f2}code{background:#f5f5f5;padding:0 .2em}.tag{color:#a33;font-weight:600}.reg{background:#fffbe6;border-left:4px solid #d9a400;padding:.4em .8em}</style></head><body>
+<p class="tag">DRAFT rev0.1 · 미봉인 · 설계 감사 r1 수리본(r2 대기) · 투자 관문 · 서빙 이득 인용 금지 · 예보는 [유도]</p>
 <h1>사전등록 초안: Q7 기한문 칸(C1c·C2a) 재설계</h1>
 <p>작성 2026-12-20, preemptsim 트랙. 상위 등록 = <code>PREREG_COSTGATE_GATE_rev1_2026-12-19.html</code>(rev1.1) §8-4.
 근거 = G5 결과 <code>cg_runs/pdmux-preempt-engine-180cd92-20261219160505/analysis/CG_RESULT.json</code>, 결과 감사 r1 <code>VERDICT_costgate_result_r1_2026-12-20.md</code> 2절.
-예보 스크립트 <code>q7r_forecast.py</code>, 출력 <code>analysis_q7r_forecast_DRAFT.json</code>.</p>
+예보 스크립트 <code>q7r_forecast.py</code>(v2), 출력 <code>analysis_q7r_forecast_DRAFT.json</code>. 설계 감사 r1(2026-12-20, GO-with-repairs, MAJOR 6·MINOR 4)의 수리 내역은 9절.</p>
 
 <h2>1. 왜 다시 재는가</h2>
 <p>G5의 Q7 = INCONCLUSIVE(NOT_ENGAGED). C1c(FP1)·C2a(FN)는 decoder 4개(512, 출력 300) + 1024토큰 요청 12개를 +0.3 s에 넣는 구도였다.
 trial 안의 비용 기록은 2–3개뿐이었고, 모두 decoder 여유 1.49–2.68 s &gt; 문턱 θ_g 0.14–1.01 s여서 기한문이 한 번도 켜지지 않았다.
-짧은 요청 12개는 8192 덩어리 한두 번에 다 들어가 버려 decoder 여유를 문턱 밑으로 끌어내릴 시간이 없었다. 감사 r1은 셀 설계 실패로 확인했고(조인 버그 없음), §8-4대로 G6 제출이 막혀 있다.</p>
+짧은 요청 12개는 8192 덩어리 한두 번에 다 들어가 버려 decoder 여유를 문턱 밑으로 끌어내릴 시간이 없었다. 결과 감사 r1은 셀 설계 실패로 확인했고(조인 버그 없음), §8-4대로 G6 제출이 막혀 있다.</p>
 
 <h2>2. 바꾸는 것과 바꾸지 않는 것</h2>
 <table>
-<tr><th>바꾸는 것</th><td>C1c·C2a 칸의 요청 구성(아래 3절)과 "기한문이 켜졌다"(실현)의 판정 기준(4절). 새 Job은 이 두 칸만 돈다.</td></tr>
-<tr><th>바꾸지 않는 것</th><td>엔진 바이트(preempt_pb 90d06dad), config(<code>preempt_config_nano_costgate_2026-12-18.json</code>, θ는 식이 만든 값 그대로, 여유 배수 1.1), boot env(C1 = PB+GATE+COST+MAX_PARKED 1+ITER_SYNC 1, C2 = GATE+COST+ITER_SYNC 0), decode-log 간격 1, 모순 판정 규칙(rev1.1 §3-4 C1c/C2a 문단과 분석기 <code>q7_gate</code>), Q9 FAIL 계수 규칙(모든 Job의 모든 boot run).</td></tr>
-<tr><th>다시 돌리지 않는 것</th><td>C1a·C1b·C3/C4·M·L·R 칸. G5 라벨을 그대로 쓴다. C3 대 C4의 c1c 짝(옛 구도, PASS 1짝)은 새 구도로 다시 재지 않는다 — 공시.</td></tr>
+<tr><th>바꾸는 것</th><td>새 닫힌 프로그램 두 개 <code>c1c_fl</code>(C1 boot)·<code>c2a_fl</code>(C2 boot)를 <b>추가</b>한다. 옛 <code>c1c</code>·<code>c2a</code> 정의와 G5 분석기 경로는 그대로 둔다(G5 재현 보존, 감사 r1 MAJOR-6). 분석기는 프로그램 이름으로 갈라 새 실현 판정(4절)과 라벨 결합(5절)을 쓴다. 새 Job은 이 두 프로그램만 돈다.</td></tr>
+<tr><th>바꾸지 않는 것</th><td>엔진 바이트(preempt_pb 90d06dad), config(<code>preempt_config_nano_costgate_2026-12-18.json</code>, θ는 식이 만든 값 그대로, 여유 배수 1.1), boot env(C1 = PB+GATE+COST+MAX_PARKED 1+ITER_SYNC 1, C2 = GATE+COST+ITER_SYNC 0), decode-log 간격 1, 모순 검사(rev1.1 §3-4 C1c/C2a 문단, 분석기 <code>q7_gate</code>의 모순 목록), Q9 FAIL 계수 규칙(모든 Job의 모든 boot run).</td></tr>
+<tr><th>다시 돌리지 않는 것</th><td>C1a·C1b·C3/C4·M·L·R 칸. G5 라벨을 그대로 쓴다. C3 대 C4의 c1c 짝(옛 구도, PASS 1짝)은 새 구도로 다시 재지 않는다 — 새 구도는 K=1 동치의 근거가 아니다(공시).</td></tr>
 </table>
 
-<h2>3. 새 구도 (두 칸 공통)</h2>
+<h2>3. 새 구도 (두 프로그램 공통)</h2>
 <ul>
-<li>decoder D0–D3: 프롬프트 512, 출력 300 (옛 구도와 같음).</li>
-<li>긴 요청 FL: 길이 = 변형별(아래), 출력 1, 옛 구도의 홍수 요청과 같은 기준 시점에서 +0.3 s(cg_runner run_trial의 delay 기준).</li>
-<li>짧은 요청 FS0–FS3: 1024, 출력 1, FL보다 +0.5 s 뒤.</li>
-<li>trial 3회, 변형은 등록 순서대로 GPU에서 모두 돈다. 판정은 실현 기준(4절)을 처음 만족한 변형에서 하고, 선택은 실현 여부로만 한다(출력 비교를 보지 않는다, C1b와 같은 방식).</li>
+<li>decoder D0–D3: 프롬프트 512, 출력 300 (옛 구도와 같음, trial 창은 decoder 실행 확인 뒤 시작 — <code>cg_runner.py</code> run_trial의 <code>events_bytes0</code>).</li>
+<li>긴 요청 FL: 길이 = 변형별(아래), 출력 1, 옛 구도의 홍수 요청과 같은 기준 시점에서 +0.3 s(run_trial의 delay 기준), 기한은 config 식 그대로(override 없음).</li>
+<li>짧은 요청 FS0–FS3: 1024, 출력 1, FL보다 +0.5 s 뒤, <b>기한 override 30 s</b>(<code>pdmux_ttft_slo_s</code>). override를 두는 이유: 기본 기한(0.63 s)이면 FS가 PB의 urgent 정지(θ_p)를 일으켜 FP1의 정지가 기한문 정지인지 urgent 정지인지 섞인다(감사 r1 MAJOR-2 (iii); 예보에서 기본 기한일 때 urgent 정지 0–1회). 30 s면 FS 여유 ≫ θ_p라 urgent 경로가 닫힌다.</li>
+<li>trial 3회, 변형은 등록 순서대로 GPU에서 <b>모두</b> 돈다.</li>
+<li>trial 끝 조건: FL·FS 다섯 요청 완료와 decoder 완료를 기다린다. 하네스 시험이 V2(예보 trial 길이 최대 11.7 s) 이상의 대기 시간을 확인한다(감사 r1 MINOR-9).</li>
 </ul>
 <table><tr><th>변형</th><th>FL 길이</th><th>8192 덩어리 수</th><th>마지막 덩어리</th></tr>
 <tr><td>V0</td><td>28672</td><td>4</td><td>4096 (남는 예산 4096)</td></tr>
 <tr><td>V1</td><td>45056</td><td>6</td><td>4096</td></tr>
 <tr><td>V2</td><td>61440</td><td>8</td><td>4096</td></tr></table>
 
-<h2>4. 실현(기한문이 켜졌다)의 판정 — 칸별로 다르다</h2>
+<h2>4. 실현(기한문이 켜졌다)의 판정 — 프로그램별, 출력을 보지 않는다</h2>
+<p>판정 입력은 <code>timing_view</code>(이벤트·요청 시각·완료 필드, 출력 id·logprob 없음)뿐이다. 반복 k의 cost 기록 = 그 반복의 <code>ev=cost</code> 레코드.</p>
 <table>
-<tr><th>칸</th><th>실현 기준 (trial 3회 중 ≥ 2회)</th><th>검사하는 행동</th></tr>
-<tr><td>C1c (FP1)</td><td>gate=true 이고 <code>chunk_rid ≠ None</code>(FL 진행 중) 이고 <code>can_pause</code>인 반복 ≥ 1 (감사 r1 요건)</td><td>자리가 비면 그 반복 끝에 정지 이벤트, 자리가 없으면 <code>decode_park_refused</code></td></tr>
-<tr><td>C2a (FN)</td><td>gate=true 이고 기다리는 요청(FL 또는 FS)이 ≥ 1인 반복 ≥ 1. <code>chunk_rid = None</code>이어도 센다.</td><td>그 반복에 새 요청 입장이 없음(분석기 <code>q7_gate</code>는 chunk_rid None인 gate-on 반복의 prefill 줄을 모두 모순으로 센다), 정지 이벤트 0</td></tr>
+<tr><th>프로그램</th><th>실현 반복 (등록 정의)</th><th>trial 실현</th><th>검사하는 행동</th></tr>
+<tr><td>c1c_fl (FP1)</td><td>gate=true ∧ <code>chunk_rid</code> = 그 trial의 FL rid ∧ <code>can_pause</code> = true ∧ <code>parked_rid</code> = None (감사 r1 결과 요건)</td><td>실현 반복 ≥ 1</td><td>그 반복 끝에 FL의 정지 이벤트(reason decode)가 있어야 한다(<code>q7_gate</code> FP1 분기)</td></tr>
+<tr><td>c2a_fl (FN)</td><td>gate=true ∧ <code>chunk_rid</code> = None ∧ <code>parked_rid</code> = None ∧ <code>B</code> ≥ 0.9·F(L_FL) ∧ 그 반복 시각(offset 환산) ≥ FL 송신 wall</td><td>실현 반복 ≥ 1</td><td>그 반복 창에 새 요청 입장(prefill 줄)이 없어야 하고, 정지 이벤트 0(<code>q7_gate</code> FN 분기, chunk None이면 prefill 줄 전부 모순)</td></tr>
 </table>
-<p><b>감사에 넘기는 이탈 1건</b>: 감사 r1 요건은 "chunk_rid ≠ None인 반복에서 켜질 것"이었다. FN은 식 θ_g가 기다리는 긴 요청 전체의 prefill 시간을 B로 잡으므로(정지할 수 없는 arm), 문이 열린 뒤 진행 중 덩어리에서는 여유 − θ_g ≈ 0.1·(끝난 prefill 시간) − … &gt; 0이 되어 거의 다시 켜지지 않는다([유도], 5절 예보). 그래서 FN은 "기다리는 요청을 막는 반복"을 실현으로 센다. 이 반복은 trial 창 안에 있고 기다리는 요청이 있으므로, G5에서 배제한 trial 밖 단독 요청 사례(chunk_rid None, 기다리는 요청 없음)와 다르다. 진행 중 마지막 덩어리(남는 예산 4096)에서 켜지는 경우는 기술값으로만 보고한다.</p>
+<p><b>FN 기준의 신원 조건</b>(감사 r1 MAJOR-1 수리): G5의 trial 밖 gate=true 기록 9건(C2)은 <code>joins 3, B 0.169, n_running 1, chunk_rid None</code>, 즉 <i>decoder 3개가 기다리던</i> 반복이었다(초안 rev0의 "기다리는 요청 없음"은 사실과 달랐다 — 정정). 엔진은 기다리는 요청·정지·진행 중 덩어리 중 하나가 있을 때만 cost 기록을 쓰므로, "기다리는 요청 ≥ 1"만으로는 그 사례와 구별되지 않는다. 그래서 B ≥ 0.9·F(L_FL)(기다리는 것이 FL이라는 신원)와 FL 송신 뒤라는 시각 조건을 함께 등록한다.
+FN은 정지할 수 없는 arm이라 식이 B에 남은 prefill 전체를 넣고, 문이 열린 뒤 진행 중 덩어리에서는 거의 다시 켜지지 않는다([유도], 6절). 진행 중 덩어리를 혼자 계속시키는 분기(hold_new)의 실현 횟수는 기술값으로만 보고한다.</p>
+<p><b>하네스 시험(변이 사례, 감사 r1 MAJOR-1)</b>: (a) decoder만 기다리는 gate-on 기록(B &lt; 0.9·F(L_FL))은 FN 실현으로 세지 않는다. (b) gate-on 반복 창에 가짜 prefill 줄을 넣은 로그는 FAIL을 낸다. (c) FP1에서 gate-on·can_pause·자리 빔인데 정지 이벤트를 지운 이벤트열은 FAIL을 낸다. 세 시험은 되돌린 변이(정상 기록)에서 통과하고, 변이에서 실패해야 한다.</p>
 
-<h2>5. 예보 ([유도], 결과 아님)</h2>
-<p>입력: G5 c1c·c2a trial 첫 비용 기록의 decoder 여유 S0 = 2.56·2.67·2.62 / 2.61·2.62·2.68 s, 식 F·s·θ_g(엔진 함수 그대로), 예보 격자 S0 ∈ {2.0, 측정 최소, 측정 최대, 3.5}.
-스케줄 가정 두 가지(어느 쪽인지 GPU에서 확인): A = 덩어리 사이에 decode 없음, B = 덩어리 사이에 decode 반복 1회.</p>
+<h2>5. 라벨 결합과 변형 선택 (등록 문장, 그대로)</h2>
+<div class="reg">
+<p>(R1) Q7-C1c_fl / Q7-C2a_fl: <code>q7_gate</code>의 모순은 <b>어느 변형·어느 trial에서든</b> FAIL이다. 실현되지 않은 변형의 모순도 FAIL이다(감사 r1 MAJOR-3).</p>
+<p>(R2) PASS는 등록 순서(V0, V1, V2)로 <b>처음</b> 실현된 변형(trial 3회 중 ≥ 2회 실현)에서만 낸다. 실현 판정은 <code>timing_view</code>만 본다.</p>
+<p>(R3) 라벨 = FAIL(모순 ≥ 1, 전 변형) &gt; PASS(선택 변형이 4절 실현 기준 충족, 모순 0) &gt; INCONCLUSIVE(NOT_ENGAGED)(어느 변형도 실현 안 됨). 이 결합은 새 함수 하나로 계산하고, 옛 <code>q7_gate</code>의 PASS("gate-on 기록이 하나라도 있으면 PASS")를 쓰지 않는다. 한 번 낸 점 라벨을 뒤에서 덮어쓰는 코드를 두지 않는다(감사 r1 MAJOR-4).</p>
+<p>(R4) Q7 전체 = G5의 C1b·C3 대 C4·R 라벨(모두 PASS)과 이 두 라벨의 결합. 두 라벨이 PASS이면 §8-4의 Q7 조건이 풀린다.</p>
+</div>
+
+<h2>6. 예보 v2 ([유도], 결과 아님)</h2>
+<p>방법: 엔진의 순수 함수(<code>src/multiplex/preempt_pb.py</code>의 slack·order·should_park·decode_urgent·cost_step·cost_block·cost_theta_g·cost_theta_p, config는 봉인본)를 그대로 불러 시간축 위에서 반복을 걷는다. FS 도착 +0.5 s, 여유 순서의 입장과 B, urgent 정지(θ_p), 기한문 정지, 강제 재개(D2), N6 hold_new, lost 집합을 넣었다.
+스케줄은 가정이 아니라 코드 사실이다: 표준 SGLang v0.5.10은 새 prefill 배치가 있으면 그것을 돌리고(<code>sglang/srt/managers/scheduler.py:2273, 2286</code>), C boot은 mixed chunk가 꺼져 있으므로 prefill 반복 동안 decoder는 토큰을 받지 않는다(감사 r1 MINOR-7).
+격자: decoder 여유 S0 ∈ {2.0, 2.56, 2.68, 3.5}(G5 측정 2.56–2.68), prefill 반복 시간 = ε × 식, ε ∈ {0.95, 1.0, 1.1, 1.2}. 변형·arm마다 16경우.</p>
 <table>
-<tr><th>칸</th><th>V0 (28672)</th><th>V1·V2</th></tr>
-<tr><td>C1c FP1</td><td>모든 S0·두 가정에서 FL 셋째 덩어리 경계(S0 3.5면 넷째)에서 켜짐 → 정지 1회/trial</td><td>같음</td></tr>
-<tr><td>C2a FN</td><td>FL이 4–32 반복 동안 문 앞에서 막힘(FS도 함께) → 실현; 진행 중 마지막 덩어리에서 켜짐 = 8경우 중 7</td><td>47–119 반복 막힘 → 실현; 진행 중에는 켜지지 않음</td></tr>
+<tr><th>변형</th><th>c1c_fl (FP1) 실현 반복 / trial</th><th>c2a_fl (FN) 실현 반복 / trial</th><th>FN hold_new(기술값)</th><th>trial 길이 최대</th></tr>
+<tr><td>V0 28672</td><td>1–3 (16/16 실현), 첫 실현 1.0–3.4 s</td><td>4–32 (16/16)</td><td>1–3회, 16/16</td><td>5.0 s</td></tr>
+<tr><td>V1 45056</td><td>1–5 (16/16)</td><td>47–74 (16/16)</td><td>0–5회, 8/16</td><td>8.2 s</td></tr>
+<tr><td>V2 61440</td><td>1–7 (16/16)</td><td>101–129 (16/16)</td><td>0–7회, 4/16</td><td>11.7 s</td></tr>
 </table>
-<p>예보가 S0와 스케줄 가정에 둔감한 이유: FP1은 덩어리 하나가 줄이는 여유(≈ 덩어리 시간)가 θ_g = 1.1·(다음 덩어리 시간 + s)보다 작아서, 여유가 문턱 위에서 0 밑으로 한 번에 건너뛸 수 없다. FN은 문이 θ_g ≈ 1.1·F(FL)일 때만 열리므로 S0가 그보다 작으면 반드시 먼저 막힌다.
-예보가 틀릴 수 있는 곳: 실제 반복 시간이 식보다 10% 이상 길면 FP1의 건너뜀 여유가 줄어든다(G5 Q2·Q3의 측정÷식 0.96–0.99로는 해당 없음 — 기술값). decoder 출력 300 안에 FN 문이 열려야 한다(V2 S0 2.0: 약 150토큰, 여유 있음).</p>
+<p>FS 기한 override 30 s에서 urgent 정지는 192경우 모두 0이다. 기본 기한이면 FP1에서 0–1회 생긴다(override를 둔 이유, 3절).
+예보가 S0·ε에 둔감한 이유: FP1은 덩어리 하나가 줄이는 여유(≈ ε × 덩어리 시간)가 θ_g = 1.1·(다음 덩어리 시간 + s)보다 작은 동안 여유가 문턱 위에서 0 밑으로 한 번에 건너뛸 수 없다(ε ≤ 1.1 근방까지; ε 1.2에서도 이 격자에서는 실현). FN은 문이 θ_g ≈ 1.1·F(FL)일 때만 열리므로 S0가 그보다 작으면 먼저 막힌다.
+모형에 없는 것(공시): 반복 사이 호스트 시간, ITER_SYNC, KV 한도(여기서는 멀다), 반복마다의 c0.</p>
 
-<h2>6. 라벨과 분기</h2>
+<h2>7. 라벨별 행동</h2>
 <table>
 <tr><th>결과</th><th>뜻</th><th>행동</th></tr>
-<tr><td>두 칸 PASS</td><td>식이 켠 기한문 기록과 서버 행동이 이 구도에서 모순 없음</td><td>§8-4 해제(Q7의 다른 칸은 G5 PASS). G6 PREREG로 진행 가능(G6의 다른 조건은 그대로)</td></tr>
-<tr><td>어느 칸이든 FAIL</td><td>엔진 결함 증거</td><td>엔진 수리(engine-porter), G6 금지 유지</td></tr>
-<tr><td>어느 칸이든 다시 INCONCLUSIVE(NOT_ENGAGED)</td><td>이 구도도 기한문을 켜지 못함</td><td>멈추고 사용자 결정(세 번째 설계는 결정 없이 하지 않는다), G6 금지 유지</td></tr>
+<tr><td>두 라벨 PASS</td><td>식이 켠 기한문 기록과 서버 행동이 이 구도에서 모순 없음</td><td>§8-4 해제. G6 PREREG로 진행 가능(G6의 다른 조건 — 결과 감사 r1의 동기화 없는 재개 꼬리 등 — 은 그대로)</td></tr>
+<tr><td>어느 라벨이든 FAIL</td><td>엔진 결함 증거</td><td>엔진 수리(engine-porter), G6 금지 유지</td></tr>
+<tr><td>어느 라벨이든 INCONCLUSIVE(NOT_ENGAGED)</td><td>이 구도도 기한문을 켜지 못함</td><td>멈추고 사용자 결정(세 번째 설계는 결정 없이 하지 않는다), G6 금지 유지</td></tr>
 </table>
 
-<h2>7. 이 결과로 쓸 수 없는 것</h2>
+<h2>8. 결과 문서가 그대로 승계할 caveat (인용 금지 문장 포함)</h2>
 <ul>
-<li>FN·FP1의 서빙 이득이나 부호. 이 칸은 판정 기록과 행동의 일치만 본다.</li>
-<li>"기한문이 서빙 부하에서 맞게 켜진다". 닫힌 배치·한 노드·decoder 4개 구도의 값이다.</li>
-<li>예보 표의 반복 번호를 측정값처럼 인용하는 것.</li>
+<li>C1. "Q7-C2a_fl PASS는 FN 기한문이 기다리는 요청의 입장을 막는 분기만 확인한다. 진행 중 덩어리를 혼자 계속시키는 분기(hold_new)의 일치는 이 구도에서 드물게만 실현된다(실현 횟수는 기술값)."</li>
+<li>C2. "Q7-C1c_fl PASS는 '자리 빔 → 경계 정지' 분기만 확인한다. '자리 없음 → decode_park_refused' 분기는 이 구도에서 실현되지 않는다(FS 4×1024는 한 배치로 끝나 FL 정지 중에 다른 진행 중 덩어리가 생기지 않는다)." (감사 r1 MAJOR-5: 검사 열에서 이 분기를 뺐다.)</li>
+<li>C3. "닫힌 배치·한 노드·decoder 4개·FL 하나의 구도다. 기한문이 서빙 부하에서 맞게 켜진다는 근거가 아니다."</li>
+<li>공시(문장 아님): C2 boot은 ITER_SYNC 0이라 진행 중 덩어리 뒤 시계가 GPU 완료 전에 읽힐 수 있다. 막힌 반복(decode 반복) 실현에는 영향이 없고, FN 진행 중 마지막 덩어리 기술값은 "동기화 없음"으로 표기한다(감사 r1 MINOR-8).</li>
 </ul>
+<p>쓸 수 없는 것: FN·FP1의 서빙 이득이나 부호 · "기한문이 서빙 부하에서 맞게 켜진다" · 예보 표의 반복 번호·시각을 측정값처럼 인용하는 것.</p>
 
-<h2>8. Job 크기와 순서</h2>
-<p>boot 2개(C1·C2), trial = 변형 3 × 3회 × 2칸 = 18. 예상 1시간 안쪽(boot 준비 포함, [유도]). A100 1장, 한 Job 안.
-순서: 이 초안 감사(claims-auditor, 최대 2회) → 사용자 확인 → 하네스(cg_runner 프로그램 c1c/c2a 교체 + 실현 판정 함수 + 시험) 작성·감사 → 봉인 → dry-run → 승인 → 제출.</p>
+<h2>9. 설계 감사 r1 수리 대응표</h2>
+<table>
+<tr><th>항목</th><th>수리</th></tr>
+<tr><td>MAJOR-1 FN 근거 문장 사실 오류·신원 조건</td><td>4절 정정, 신원 조건(B ≥ 0.9·F(L_FL), FL 송신 뒤, parked None) 등록, 변이 시험 (a)(b)</td></tr>
+<tr><td>MAJOR-2 FP1 예보 모형의 빠진 경로</td><td>예보 v2(엔진 함수 직접 호출, 시간축 FS 도착, 여유 순서 B, urgent·강제 재개), FS 기한 override 30 s로 urgent 경로 분리, 6절 표</td></tr>
+<tr><td>MAJOR-3 변형 간 FAIL 승계</td><td>5절 (R1)(R2)</td></tr>
+<tr><td>MAJOR-4 라벨 결합</td><td>5절 (R3), 새 함수, 덮어쓰기 금지</td></tr>
+<tr><td>MAJOR-5 refused 분기 미시험</td><td>4절 검사 열에서 제외, caveat C2</td></tr>
+<tr><td>MAJOR-6 프로그램 제자리 교체</td><td>새 이름 c1c_fl·c2a_fl 추가, 옛 정의 보존(2절)</td></tr>
+<tr><td>MINOR-7 스케줄 A/B</td><td>코드 사실로 인용, 가정 표기 삭제(6절)</td></tr>
+<tr><td>MINOR-8 C2 ITER_SYNC 0</td><td>8절 공시</td></tr>
+<tr><td>MINOR-9 trial 끝 조건</td><td>3절, 하네스 시험</td></tr>
+<tr><td>MINOR-10 C3/C4 c1c 짝</td><td>2절 공시</td></tr>
+</table>
+
+<h2>10. Job 크기와 순서</h2>
+<p>boot 2개(C1·C2), trial = 변형 3 × 3회 × 2프로그램 = 18, trial 길이 예보 최대 11.7 s. 예상 1시간 안쪽(boot 준비 포함, [유도]). A100 1장, 한 Job 안.
+순서: 이 수리본 감사 r2(마지막, diff 중심) → 사용자 확인 → 하네스(c1c_fl·c2a_fl 프로그램 + 실현·결합 함수 + 변이 시험) 작성·감사 → 봉인 → dry-run → 승인 → 제출.</p>
 </body></html>

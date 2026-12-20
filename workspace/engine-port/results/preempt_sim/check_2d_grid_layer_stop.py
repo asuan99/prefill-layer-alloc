@@ -172,13 +172,13 @@ comp = [
      f"(나) +1: chunk 하나의 forward가 두 반복(층 0..ℓ−1 / ℓ..55)으로 갈린다. 반복 1회의 고정비 후보 = 식 절편 c0 {K['c0_ms']:.1f} ms; prefill만 하는 작은 덩어리의 측정 − 식 = "
      f"{min(nr0_pF[c] for c in (1024, 2048)):.1f}–{max(nr0_pF[c] for c in (128, 256)):.1f} ms(c 128–2048). c0 중 반복마다 드는 몫과 층마다 드는 몫의 비율은 <b>미측정</b>.<br>"
      "(다) PD-mux는 이미 span마다 따로 발행하므로 반복 수는 늘지 않으나 아래 metadata 재초기화가 든다.",
-     "tracks/preemptsim.md:10 · GATE_RESULT_pg_2026-12-14.txt:39–41 · CG_RESULT.json Q1·Q11 · preempt_config_nano_costgate_2026-12-18.json", "(가) [측정, 닫힌 배치] · (나) [유도] 상한 후보, 분해 미측정"],
+     "tracks/preemptsim.md:10 · GATE_RESULT_pg_2026-12-14.txt:39–41 · CG_RESULT.json Q1·Q11 · preempt_config_nano_costgate_2026-12-18.json", "(가) [측정, 닫힌 배치] · (나) [유도] 후보(상한 아님: 닫힌 배치 양보 1회 28–40 ms가 c0를 넘는다), 분해 미측정"],
     ["metadata 다시 세우기 (재개 때)",
      "(나)(다): 다른 요청의 반복이 끼면 backend에 하나뿐인 attention metadata가 덮인다 → 재개 때 다시 세워야 하고, 그 인자(reinit_attn_backend)를 현 실행 경로가 넘기지 않는다. 시간 <b>미측정</b>. (가): 반복마다 원래 세우므로 추가 없음.",
      "layerspan 보고서 1단계 추가 제약 ②(tp_worker.py:545–547, hybrid_linear_attn_backend.py:735–737)", "[유도] 코드 읽기 · 시간 미측정"],
     ["섞인 반복 고정비 f (decode와 한 반복에 섞을 때)",
      "층 일부만 남은 chunk는 decode 토큰과 같은 forward에 넣을 수 없다(decode는 56층을 다 지나야 한다) → (나)의 정지 구간에 도는 decode는 decode만 하는 반복이고, f는 (나)의 정지 비용 성분이 아니다. "
-     "f는 chunk와 decode를 섞는 (가)형 기준선(Sarathi형)의 비용이다. 값: " +
+     "f는 정지 성분이 아니다. chunk와 decode를 섞는 경로(mixed chunk)의 비용으로, (가)형 기준선의 값이며 (나)의 chunk 축이 mixed chunk를 켜면 (나) 자신의 비용도 된다(범위 감사 r1 2(b)). 값: " +
      ", ".join(f"nr{nr} [{f_by_nr[nr][0]:.2f}, {f_by_nr[nr][1]:.2f}]" for nr in (1, 8, 16, 32, 56)) +
      f" (단위 없음, a0 = {K['a0_ms']:.2f} ms의 배수 → f·a0 ≈ " + ", ".join(f"{out['q11_f_times_a0_ms'][nr][0]:.0f}" for nr in (1, 8, 16, 32, 56)) + " ms).",
      "CG_RESULT.json Q11(F_IMPRECISE, 집단당 반복 1회, ITER_SYNC 닫힌 배치)", "[측정] 기술값 · 'f ≈ 6'·'decoder 수에 비례'를 모형 사실로 쓰지 않음(VERDICT 금지 6)"],
@@ -227,7 +227,7 @@ doc = f"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>2차
 <li><b>같은 GPU에서 멈추고 이어 가는 경우</b>, 층 경계 정지가 chunk 경계 정지보다 더 드는 것은 네 가지다: (1) chunk의 hidden + residual {mb(K['act_chunk_B'])} MB를 정지 동안 붙잡아 둠 [유도], (2) 반복 1회 추가(후보 c0 {K['c0_ms']:.1f} ms, 분해 미측정), (3) 재개 때 attention metadata 다시 세우기(미측정, 현 경로에 인자 없음), (4) 한 층씩 발행할 때의 층 사이 GPU 대기(미측정). 재계산은 0이고 KV·Mamba 상태는 옮기지 않는다.</li>
 <li>대가로 줄어드는 것은 멈출 수 있을 때까지의 대기다: 32k·64k에서 최대 약 {ms(R[32768]['ga_g5'][1])}·{ms(R[65536]['ga_g5'][1])} ms(chunk 하나) → 약 {ms(R[32768]['na_ma'][1])}·{ms(R[65536]['na_ma'][1])} ms(칸 하나) [유도]. 64k의 (나) 최대는 마지막 chunk의 attention 층이고(layerspan 표의 26 ms는 가운데 chunk 값), 앞 prefix 길이에 따라 커진다는 가설에 기댄다.</li>
 <li><b>지금 정할 수 있는 것</b>: 성분 목록, 바이트(길이와 무관한 {mb(K['act_chunk_B'])} MB 대 layer span의 길이 비례), 재계산 0, f가 (나)의 정지 성분이 아니라는 점. <b>측정이 필요한 것</b>: (2)의 실제 값, (3), (4), 그리고 prefix가 긴 chunk의 층 시간.</li>
-<li><b>(나) 결정과 어긋나는 자료는 찾지 못했다.</b> 다만 (나)의 대기 이득은 한 번에 한 층(또는 몇 층)만 발행하는 엔진을 전제하며, 현 엔진 둘 다 그 형태가 아니다(표준 스케줄러는 chunk 단위, PD-mux 루프는 앞서 발행·chunked prefill 금지).</li>
+<li><b>층 축 자료가 없다(범위 감사 r1 2(c) 정정: "어긋나는 자료 없음"은 부재 증거라 쓰지 않는다).</b> 미측정 칸 (4) 층 단위 발행의 층 사이 GPU 대기는 정지 1회당 비용이 아니라 층 단위 판정을 켜 두는 동안 모든 prefill이 내는 상시 비용이며, M-a의 64k 56층 발행 시간(solo 0.64 s, co64 1.12 s, 층당 약 11–20 ms; PD-mux 루프 값이라 (4)의 측정은 아님)이 (나) 칸의 층 GPU 시간(MLP 9.4·Mamba 23 ms)과 같은 크기임을 시사한다. 다만 (나)의 대기 이득은 한 번에 한 층(또는 몇 층)만 발행하는 엔진을 전제하며, 현 엔진 둘 다 그 형태가 아니다(표준 스케줄러는 chunk 단위, PD-mux 루프는 앞서 발행·chunked prefill 금지).</li>
 <li>단위 정정 하나: G5 Q11의 f(nr1 2.2 … nr56 20.0)는 <b>ms가 아니라 a0({K['a0_ms']:.2f} ms)의 배수</b>다(PREREG §3-5 정의, <code>cg_analyze.py</code> m_group_probes). ms로 바꾸면 f·a0 ≈ {', '.join(f"{out['q11_f_times_a0_ms'][nr][0]:.0f}" for nr in (1, 8, 16, 32, 56))} ms. <code>tracks/preemptsim.md:16</code>의 "2.2–20 ms"는 단위 표기가 틀렸다(판정·라벨은 불변).</li>
 </ol>
 
@@ -249,7 +249,7 @@ doc = f"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>2차
 닫힌 배치 측정의 참고값: chunk 경계 양보(yield) 1회가 L prefill 전체에 더한 시간은 28–40 ms(작은 L chunk 반복 하나 + 2-seq 배치, Job-2 식 의존) [측정, <code>GATE_RESULT_pg_2026-12-14.txt:41</code>] — 반복 하나가 늘 때의 크기가 c0 한 개보다 클 수 있음을 보여 주는 자료다.</p>
 
 <h2>4. 참고: (가)에서 chunk를 줄여 대기를 줄이면 (식 [유도])</h2>
-<p>(가)도 chunk를 줄이면 대기가 준다. 대신 정지가 없어도 모든 prefill이 반복을 더 쓴다. 이것이 2차원 격자와 다른 점이다(대가를 정지할 때만 냄). prefill만 하는 작은 덩어리의 측정 − 식 값(G5 Q11 nr = 0, 기술값)을 함께 둔다.</p>
+<p>(가)도 chunk를 줄이면 대기가 준다. 대신 정지가 없어도 모든 prefill이 반복을 더 쓴다. 2차원 격자도 층 단위 발행을 켜 두는 한 미측정 칸 (4)의 상시 비용을 낼 수 있으므로 "대가를 정지할 때만 낸다"고 쓰지 않는다(범위 감사 r1 2(d)). nr0 측정 − 식 값은 집단당 1회 기술값이라 c0 분해에 쓰지 않는다. prefill만 하는 작은 덩어리의 측정 − 식 값(G5 Q11 nr = 0, 기술값)을 함께 둔다.</p>
 {tbl(["길이", "chunk", "반복 수", "8,192 대비 추가 반복", "추가 반복 × c0 (ms)", "그 c의 측정 − 식 (ms, nr0)", "최대 / 평균 대기 (ms)"], small_rows)}
 <p>SLO 재생 결과(<code>results/preempt_sim_slo/RESULT_SLO_2026-12-16.html</code> 1절·4절 작은 chunk 표)는 2,048·1,024 chunk 행에 이 추가 비용을 넣지 않았다고 스스로 적었다("작은 chunk의 추가 비용이 모형에 없어 낙관적인 값", :6). 위 nr0 열이 그 빈칸의 첫 측정 근사지만 집단당 반복 1회의 기술값이다.</p>
 
@@ -272,7 +272,7 @@ doc = f"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>2차
 
 <h2>6. (나) 결정과의 대조</h2>
 <ul>
-<li>어긋나는 자료 없음: 층 경계 정지의 추가 비용 후보(반복 1회 ≈ c0 {K['c0_ms']:.1f} ms, 닫힌 배치 양보 참고값 28–40 ms)는 줄어드는 최대 대기(약 1.0–1.2 s → 26–51 ms)보다 한 자릿수 이상 작다 [유도]. 미측정 칸 (3)(4)가 이 관계를 뒤집을 수 있는 크기인지는 모른다.</li>
+<li>판단 불가(범위 감사 r1 2(c)(d)): 층 경계 정지의 추가 비용 후보(반복 1회 ≈ c0 {K['c0_ms']:.1f} ms, 닫힌 배치 양보 참고값 28–40 ms)는 줄어드는 최대 대기(약 1.0–1.2 s → 26–51 ms)보다 한 자릿수 이상 작지만 [유도], 미측정 칸 (4)는 정지당이 아닌 상시 비용이라 이 "정지당 비용 대 대기" 비교 틀 자체가 (나)를 판정하지 못한다. (3)(4)는 측정이 필요하다.</li>
 <li>주의할 자료: 64k 마지막 chunk에서는 (나)의 대기 단위가 Mamba가 아니라 attention 층이 된다는 [유도](M-a의 64k 전체 prompt attention 233.7 ms가 Mamba보다 긴 것과 같은 방향). 길이가 길수록 (나)의 최대 대기가 늘어난다(layerspan 124k 가운데 chunk 50 ms와 같은 경향).</li>
 <li>쓰지 않는 문장: "(나)가 (가)·(다)보다 낫다", "층 경계 정지 비용은 c0다", "정지·재개 비용은 서빙 이득을 지우지 않는다"(VERDICT 금지 1), "f ≈ 6"(금지 6), 층 시간을 서빙 이득으로 쓰는 문장(M-a 금지).</li>
 </ul>
