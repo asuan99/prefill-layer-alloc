@@ -8,7 +8,7 @@
 ## cost model 기여
 - 채우는 칸: CM-7(대화 상태 재사용) 후보, 선점 처분 비용은 칸 없음. 이번 Job이 채울 후보: 재개 덩어리 시간 분포·섞인 반복 고정비 f(칸 번호 미지정, promote 때 제안).
 - 알게 된 것: 정지 +1.0 ms·재개 중앙값 0 ms[측정, 닫힌 배치]. "재개 덩어리 1.13"은 분모 결함으로 해석 철회(시뮬레이터 단위 중앙 1.07). 기준선 재생 라벨은 섞인 반복 고정비 가정에 의존(판정 불가).
-- promote 필요: 예 (결과 분석·감사: **G6 서빙 비교 A_ABOVE·HEADLINE_UNRESOLVED, 결과 감사 r1 전부 CONFIRMED** — §6 반영 범위는 VERDICT_g6_result_r1 §10 문장 2–5로 한정) · 예 (감사: G6 설계 감사 r1 NO-GO → r2 GO-with-repairs; G6 하네스 감사 r1·r2 GO-with-repairs) · 예 (결정: 12-20 G6 전 세 결정) · 예 (결과 분석·감사: Q7 재설계 Job PASS·결과 감사 r1 CONFIRMED → §8-4 해제; 하네스 감사 r1 → r2 GO) · 예 (결정·감사·결과 분석·감사: G5 재개 덩어리 시간 분포·f의 decoder 수 의존[측정, ITER_SYNC 직렬화]) — 12-14~12-19 결정(12-19 실행 단위 2차원 격자 포함)·감사 원문은 아래 링크와 `results/preempt_{sim,engine}/AUDIT_*`·`VERDICT_*`. claim 등급 변경 없음. 메모리 색인 `no-job-time-limit.md` 한 줄 추가 필요.
+- promote 필요: 예 (결정: 12-21 G6 이후 (가)·C′(i) — FN·FP1 < N3 정본 goodput 기술값 기록) · 예 (결과 분석·감사: **G6 서빙 비교 A_ABOVE·HEADLINE_UNRESOLVED, 결과 감사 r1 전부 CONFIRMED** — §6 반영 범위는 VERDICT_g6_result_r1 §10 문장 2–5로 한정) · 예 (감사: G6 설계 감사 r1 NO-GO → r2 GO-with-repairs; G6 하네스 감사 r1·r2 GO-with-repairs) · 예 (결정: 12-20 G6 전 세 결정) · 예 (결과 분석·감사: Q7 재설계 Job PASS·결과 감사 r1 CONFIRMED → §8-4 해제; 하네스 감사 r1 → r2 GO) · 예 (결정·감사·결과 분석·감사: G5 재개 덩어리 시간 분포·f의 decoder 수 의존[측정, ITER_SYNC 직렬화]) — 12-14~12-19 결정(12-19 실행 단위 2차원 격자 포함)·감사 원문은 아래 링크와 `results/preempt_{sim,engine}/AUDIT_*`·`VERDICT_*`. claim 등급 변경 없음. 메모리 색인 `no-job-time-limit.md` 한 줄 추가 필요.
 ## 현재 상태 (2026-12-21)
 - **G6 서빙 비교(2026-12-21, 8 Job 전부 DONE·회수, 유효 7라운드 — Job 3은 판정 arm 간 KV 풀 크기 1–4 토큰 불일치로 봉인 분석기 규칙상 무효, 인프라 손실 아니라 재실행 안 함)**: FP1 − FN '둘 다' **+4.50 %p [2.20, 6.81]**(97.5 % t, df 6) → **A_ABOVE·HEADLINE_UNRESOLVED**, 첫 토큰 TTFT_ABOVE +2.16 [0.93, 3.39], 가드레일 전체·S OK, XL UNRESOLVED. 결과 문서 `results/preempt_engine/RESULT_G6_SERVE_2026-12-21.html`, 결과 감사 r1 `VERDICT_g6_result_r1_2026-12-21.md`(라벨 전부 CONFIRMED, 반전 0, 다음 감사가 마지막). 공시: 0.95× 조임에서 7/7 라운드 부호 반전(A-5 실현) · N3가 첫 토큰·goodput에서 FN·FP1보다 7/7 높음 · FN·FP1 TTFT p95 42–265 s · 재생 전이 결함 수리 1회(같은 7창, FP1 −4.88, 깨지지 않음, 여유 0.12 %p) · Xid 미확인. 분기 = FP1을 주 시스템으로 올리지 않음, 다음은 사용자 결정.
 - 이전 결과 요약(12-14~12-18): 1대 재생 관문 통과[유도] · 엔진 GPU 정확성 시험 · 1대 서빙 P−N6 UNRESOLVED(+4.78 [−0.65, 10.20]) · 2대 CPU 5건 GAIN 0 · 비용 식 재생 Q1 GAIN(결함 수리 뒤 +5.1 [4.1, 6.1]) · 단일 구간 재판정. 세부와 링크는 `workspace/engine-port/results/preempt_sim/MAP_techniques_engine_experiments_verdicts_2026-12-19.html`(기법·엔진·실험·판정서 대조표).
@@ -22,18 +22,18 @@
 - 12-14 엔진 착수(`results/preempt_sim/DECISION_2026-12-14_engine_start.md`) · 12-15/16 서빙 설계·Job 시간 제한 없음·P 면책(PREREG_SERVE rev1 0·0-1절) · 12-16 Job A·B 승인(완료).
 - 12-18~12-19(이 세션 대화): 감사 규칙 단일 점·구간(main 7e1baeff) · 결함 수리 재계산 · 비용 식 보호 엔진 착수 · GPU 관문 rev1 권고안 · arm 이름 변경 + 기준선 추가 · 섞인 반복 칸 추가·측정 뒤 재생 재등록·적응덩어리 엔진은 그 뒤 · 하네스 결정 4건 · S2 변형 방식 (다) · 분석기 U1–U6. 원문은 각 PREREG·AUDIT의 "사용자 결정" 문단.
 ## 다음 행동
-1. 사용자 결정(아래) → 결정 원문 기록 → promote 요청(main).
+1. 방향 재설정 사용자 결정(아래) → 결정 원문 기록 → promote 요청(main: G6 결과·감사·12-21 결정 2건).
 ## 사용자 결정 대기
-- **무엇**: 선점 트랙 방향(12-21 (가) 결정 실행분: G6 기록 완료, 주 지표 선택지 `results/preempt_sim/OPTIONS_main_metric_2026-12-21.html` rev1, 비판 검토 r1 GO-with-repairs 반영 `AUDIT_main_metric_options_r1_2026-12-21.md`). **왜 지금**: 정본 goodput·첫 토큰에서 N3를 넘는 arm이 재생(같은 평가 창 23개)·서빙(G6 7/7) 모두 없음(기술값) — 2대 단계가 무엇을 최적화할지가 여기서 갈림.
-  **선택지(C′ 권고)**: (i) "FN·FP1은 정본 goodput·첫 토큰에서 N3를 넘지 못함(기술값)"을 1대 결과로 기록하고 트랙 방향 재설정 · (ii) 제어 TPOT 분리 등 새 arm을 CPU 재생 투자 관문에서 먼저(예상 = 없음). 2대 단계는 이 뒤.
+- **무엇**: 선점 트랙 방향 재설정(12-21 결정 C′(i) 실행 뒤, `results/preempt_sim/DECISION_2026-12-21_post_G6.md`). **왜 지금**: FN·FP1이 정본 goodput·첫 토큰에서 N3를 못 넘음(기술값, 서빙·재생) + arm 전부 기존 기법 재현 → 12-13 외부 결정("선점을 논문 중심으로")의 전제가 약해짐.
+  **선택지**: (a) 측정·특성화로 재편(섞인 반복 고정비 f·정지/재개 비용·지표 상충) — f 분해 세션 1단계 결과를 기다려 정함 [권고] · (b) SEDF 계열로 2대 단계 진행 · (c) 선점 트랙 종료, main 복귀.
 - 층 축·layer span 엔진 작업 = 다른 세션(`results/preempt_sim/HANDOFF_PROMPT_engine_layer_axis_2026-12-20.md`) · f 분해 = 별도 세션(`results/preempt_sim/HANDOFF_PROMPT_f_decomposition_2026-12-20.md`). G6 전 결정 원문 `results/preempt_sim/DECISION_2026-12-20_G6_preconditions.md`.
 ## 실행 중·미회수 Job
 - 없음. G6 원자료 = `results/preempt_engine/g6_runs/<job>/raw.tar.gz`(+.sha256) 8개, 분석 `g6_runs/analysis/`. Q7 재설계·G5 원자료는 각 `q7r_runs/`·`cg_runs/`의 raw.tar.gz.
 ## 금지 서술 (링크만)
 `VERDICT_mismatch_cpu_r1_2026-12-14.html` 인용 금지 · PREREG_SERVE rev1 11절 · 시뮬레이터 값을 서빙 이득으로 인용 금지 · RESULT_BASELINE 4-2절 · 각 AUDIT의 인용 금지 문장.
 ## 최근 로그 (최근 5개)
+- 2026-12-21(2): 라인차트·주 지표 선택지 rev1(비판 검토 r1 GO-with-repairs, C→C′) → 사용자 C′(i) 결정: FN·FP1 < N3(정본 goodput·첫 토큰, 기술값) 1대 결과로 기록.
 - 2026-12-21: G6 8 Job 회수(전부 DONE, Job 3 무효) → g6_analyze A_ABOVE·HEADLINE_UNRESOLVED → 결과 감사 r1 CONFIRMED → 재생 전이 결함 수리 1회 → 결과 문서.
 - 2026-12-20(2): Q7 재설계 하네스 작성·감사 r1/r2 → 봉인·dry-run·제출·회수 → c1c_fl·c2a_fl·Q7·Q9 PASS, 결과 감사 r1 CONFIRMED, §8-4 해제.
 - 2026-12-20: G5 봉인·제출·회수·분석·결과 감사 r1 · Q7 재설계 초안·감사 r1 · 2차원 격자 ①·③ 범위 감사 r1(Q7 INCONCLUSIVE → G6 제출 금지, Q10 FP1_ABOVE 조건부, Q11 F_IMPRECISE).
 - 2026-12-19(3): 분석기 cg_analyze·Q10 재생 작성 → 분석기 감사 r1/r2 통과, 봉인 차단 수리(a549e503). 봉인 직전 handoff.
-- 2026-12-19(2): 하네스 수집부 작성 → 하네스 감사 r1 NO-GO(M1 mixed 거부·S2 값 산수 오류) → 수리·(다) 변형 방식 → r2 GO.

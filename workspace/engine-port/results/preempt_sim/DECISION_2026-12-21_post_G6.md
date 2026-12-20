@@ -11,3 +11,15 @@
 1. G6 결과 기록 = `preempt_engine/RESULT_G6_SERVE_2026-12-21.html` + 판정서 `VERDICT_g6_result_r1_2026-12-21.md`(라벨 불변, 등록대로).
 2. 라인차트 = `preempt_engine/figures/fig_g6_serve.png`(`fig_g6_serve.py`, 기술 그림).
 3. 주 지표·SLO 정의 선택지 = `preempt_sim/OPTIONS_main_metric_2026-12-21.html`(방법론 권고이므로 비판 검토 1회 뒤 사용자 결정). 새 주 지표는 **앞으로의 PREREG에만** 적용하고 G6 라벨은 바꾸지 않는다.
+
+## 추가 결정 (2026-12-21, 같은 세션)
+
+사용자 문장 그대로: "우선 권고대로 진행할 것"
+
+"권고" = `OPTIONS_main_metric_2026-12-21.html` rev1 §5의 C′ (i):
+"FN·FP1은 정본 goodput·첫 토큰에서 N3를 넘지 못했다(기술값, 판정 짝 없음)"를 1대 결과로 기록하고 선점 트랙의 방향을 다시 정한다.
+(ii) 새 arm(제어 TPOT 분리 등)의 CPU 재생 투자 관문 = 불채택(이번 결정 기준). 2대 단계 = 방향 재설정 결정 뒤로 미룸.
+
+맥락(같은 대화): arm 전부가 기존 기법의 재현·단순화(`MAP_techniques_engine_experiments_verdicts_2026-12-19.html` 1-2절) — 기법 새로움 근거 없음, 남은 기여 후보는 측정·특성화.
+
+기록 = `preempt_engine/RESULT_G6_SERVE_2026-12-21.html` 8절(추가). G6 등록 라벨 불변. 방향 재설정 = 트랙 파일 "사용자 결정 대기"(12-13 "선점을 논문 중심으로" 외부 결정과 관계되므로 사용자 결정).
