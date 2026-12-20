@@ -853,7 +853,8 @@ by `results/stock_baseline/HARNESS_DIGEST.txt`); the variable reaches sync throu
 45. **NEW tracked source + 2 patches, opt-in build** `src/multiplex/layerchunk.py` (installed as `sglang/srt/multiplex/layerchunk.py`),
     `src/patches/layerchunk_scheduler.patch` (scheduler.py, insert-only: `__init__` after the holb probe, `get_next_batch_to_run` head
     + tail, `run_batch` SPLIT_PREFILL dispatch without `--enable-pdmux`, `process_batch_result` head, `abort_request` end,
-    `pause_generation` head) and `src/patches/layerchunk_tp_worker.patch` (`TpModelWorker.forward_batch_split_prefill` gains
+    `pause_generation` head; review r1 repair below adds the class-level default, `process_input_requests`,
+  `handle_generate_request` and `flush_cache`) and `src/patches/layerchunk_tp_worker.patch` (`TpModelWorker.forward_batch_split_prefill` gains
     `reinit_attn_backend=False`, passed to `ModelRunner.forward`), applied by `sync_engine_tree.sh` ONLY when
     **`PDMUX_LAYERCHUNK_ENGINE=1`**, after the preempt block.  Unset/`0` leaves the tree untouched; off on a tree that carries any
     of the three pieces (module, marker `maybe_create_layerchunk_controller`, tp_worker marker `PDMUX layerchunk`) exits 5; any
@@ -864,7 +865,8 @@ by `results/stock_baseline/HARNESS_DIGEST.txt`); the variable reaches sync throu
   module): `PDMUX_LAYERCHUNK_PLAN` (`full`/`56` = one cell, `14,28,42`, `every:K`), `_LEAD` (issue-lead limit in cells, CUDA event
   per non-final cell), `_FORCE=SEL:LAYER:D` (E2 forced decode interleave; SEL `all`/`last`/ordinal), `_LOG` (JSONL per cell),
   `_LOG_GPU` (timed event pair per cell).  Any knob without `PDMUX_LAYERCHUNK=1` raises (no silent stock run); `_DECODE_GATE` (E3)
-  refused in this build; `_FORCE` with `PDMUX_PREEMPT_PB`/`_GATE` refused.  Mutation switches for the GPU gate
+  refused in this build; `_FORCE` with `PDMUX_PREEMPT_PB`/`_GATE` refused (superseded by the review r1 repair: any preempt_pb
+  runtime flag with `PDMUX_LAYERCHUNK=1` is refused).  Mutation switches for the GPU gate
   `_MUT_NO_REINIT` (needs FORCE) and `_MUT_NO_STASH_SKIP` (needs >= 2 cells) refused unless `PDMUX_LAYERCHUNK_MUTATION_GATE=1`.
   Fail-fast list: preempt_pb's UNSUPPORTED + attention CP, DP attention, ngram embedding, non-generation model, model without
   `forward_split_prefill`, `SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY`; per batch return_logprob / prefill-only / grammar /
@@ -884,3 +886,26 @@ by `results/stock_baseline/HARNESS_DIGEST.txt`); the variable reaches sync throu
   plan 56 == stock schedule, I2-I6 call order, abort / pause / retract, lead events, records, 4 mutants) and
   `tests/test_layerchunk_build.py` (opt-in matrix, rc 5 per piece, commutation, reverse, label, digest).  GPU correctness gate
   (design sec 6): NOT RUN.
+- **Review r1 repair (2026-12-20, engine-porter, CPU only; review `reports/layerchunk/REVIEW_impl_r1_2026-12-20.html`, plus gate
+  PREREG design audit r1 record items).**  `layerchunk.py`, `layerchunk_scheduler.patch` (10 hunks, 9 guards, still insert-only;
+  tp_worker patch unchanged), sync block (`--fuzz=0` on the two layerchunk `patch` lines only), tests.
+  M1/m2: output-token logprobs (`logprob_start_len=-1` after the stock normalization, incl. top-k / token_ids on the output token)
+  run through the split path; per-request refusals (input-token logprobs `0 <= logprob_start_len < prompt`, prefill-only,
+  grammar, return_hidden_states, input_embeds, multimodal) happen in `handle_generate_request` before the grammar / waiting queue
+  through the stock invalid-request path (`req.set_finish_with_abort` -> 400 to that client); the per-batch check is a
+  backstop that runs the batch as STOCK extend (counter `stock_fallback`, record with reason + rids), never a raise; a
+  non-in_place `pause_generation` mid-chunk is done as in_place (record `pause_downgraded`).  m1: validate refuses piecewise
+  CUDA graph on (`disable_piecewise_cuda_graph` False, the ServerArgs default -> every arm must pass
+  `--disable-piecewise-cuda-graph`) and any prefill/decode attention backend other than flashinfer.  m4: class-level
+  `_pdmux_lc = None`.  m5: any of `PDMUX_PREEMPT_PB/_GATE/_COST/_COST_LOG/_ITER_SYNC` on + `PDMUX_LAYERCHUNK=1` refused at boot
+  (and a live `_pdmux_pb`).  N1: `flush_cache` returns False while a chunk is in flight (explicit).  N3: weight updates
+  (disk / distributed / tensor / IPC / init group) and LoRA load / unload between two cells get a failure response before
+  dispatch.  Records: every record carries `wall` (time.time()); cell / chunk_end records carry the running counters; a
+  `summary` record at idle (rate-limited 1 s) and at exit (atexit); boot = one INFO line `PDMUX layerchunk ON plan=...` + a
+  JSONL boot record with the plan.  FORCE ordinal stays the global split-batch ordinal since boot (warmup consumes ordinal 0).
+  Not repaired: `release_memory_occupation` mid-chunk still hits the stock `assert self.is_fully_idle()` (same as stock with
+  any running batch; its output type has no failure field); RPC (`handle_rpc_request`) not filtered.
+  ENGINE_DIGEST after the repair: unset/`0` `8d8f6720...` and `PDMUX_PREEMPT_ENGINE=1` alone `8a1443fc...` (both unchanged);
+  `PDMUX_LAYERCHUNK_ENGINE=1` -> `8102d7cb22a947b68c97f121a6cfb1a8532968fa2dc37be7cf5ce64b89424bfb`; `=1` with
+  `PDMUX_PREEMPT_ENGINE=1` -> `16496f15b7e0b155ed0add19a3cb4cb243e1b8eadd96e33ebe78d283f71c1038` (the two flag-on values
+  above in this item are superseded).  GPU correctness gate: NOT RUN.

@@ -5,6 +5,8 @@
   1 + preempt     both opt-ins: scheduler.py bytes == applying the two scheduler patches in the OTHER order (fuzz 0)
   off afterwards  rc 5 (also when only one of the three pieces is present); any other value rc 2
   reverse         reversing both patches restores the pristine bytes; manifest stays 30 entries
+  fuzz 0          both layerchunk patches are applied with --fuzz=0 (review r1 m3): a drifted context line that default fuzz
+                  would absorb makes the sync FAIL; both orders with the preempt patch apply with --fuzz=0
 
 Skipped without a local engine tree (the default build is expected there).  CPU only; no GPU, no performance claim.
 """
@@ -47,8 +49,9 @@ class TestStaticWiring(unittest.TestCase):
         self.assertIn('layerchunk_engine="${PDMUX_LAYERCHUNK_ENGINE:-0}"', t)
         arm = t.split('case "${layerchunk_engine}" in', 1)[1].split("esac", 1)[0]
         one, rest = arm.split("  0)", 1)
-        self.assertIn('< "${layerchunk_sched_patch}"', one)
-        self.assertIn('< "${layerchunk_tpw_patch}"', one)
+        self.assertIn('patch --forward --batch --fuzz=0 -p1 -d "${runtime_python}" < "${layerchunk_sched_patch}"', one)
+        self.assertIn('patch --forward --batch --fuzz=0 -p1 -d "${runtime_python}" < "${layerchunk_tpw_patch}"', one)
+        self.assertEqual(one.count("patch --forward"), 2)
         self.assertNotIn("patch --forward", rest)
         self.assertIn("exit 5", rest)
         # after the preempt block; not in the default install loop nor in the 30-entry manifest
@@ -99,19 +102,18 @@ class TestBuildOptIn(unittest.TestCase):
         return r.stdout.strip()
 
     def _parent_sync_script(self):
-        """The sync script of the commit before this change, placed so that its track_root sees this checkout's src/."""
-        r = subprocess.run(["git", "-C", str(REPO), "log", "--format=%H", "-n", "1", "--",
-                            "workspace/engine-port/scripts/bootstrap/sync_engine_tree.sh"], capture_output=True, text=True)
-        head = r.stdout.strip()
-        cur = subprocess.run(["git", "-C", str(REPO), "show", f"{head}:workspace/engine-port/scripts/bootstrap/sync_engine_tree.sh"],
-                             capture_output=True, text=True)
-        if cur.returncode != 0 or "layerchunk" in cur.stdout:
-            # the last commit touching the script is the layerchunk one -> take its parent
-            cur = subprocess.run(["git", "-C", str(REPO), "show",
-                                  f"{head}~1:workspace/engine-port/scripts/bootstrap/sync_engine_tree.sh"],
-                                 capture_output=True, text=True)
-        if cur.returncode != 0 or "layerchunk" in cur.stdout:
-            self.skipTest("parent sync script not found in git")
+        """The newest committed sync script WITHOUT the layerchunk block (the one before the layerchunk commits; it may be
+        several commits back once the block itself is revised), placed so that its track_root sees this checkout's src/."""
+        rel = "workspace/engine-port/scripts/bootstrap/sync_engine_tree.sh"
+        r = subprocess.run(["git", "-C", str(REPO), "log", "--format=%H", "--", rel], capture_output=True, text=True)
+        cur = None
+        for h in r.stdout.split():
+            c = subprocess.run(["git", "-C", str(REPO), "show", f"{h}:{rel}"], capture_output=True, text=True)
+            if c.returncode == 0 and "layerchunk" not in c.stdout:
+                cur = c
+                break
+        if cur is None:
+            self.skipTest("pre-layerchunk sync script not found in git")
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, True)
         (root / "scripts/bootstrap").mkdir(parents=True)
@@ -191,6 +193,49 @@ class TestBuildOptIn(unittest.TestCase):
                             capture_output=True)
         self.assertEqual(rr.returncode, 0)
         self.assertEqual(self._sync(t, None).returncode, 5)
+
+    def test_fuzz0_refuses_a_drifted_tree(self):
+        # drift: the outermost leading context line of the first hunk (a comment) -- default fuzz would absorb it
+        drift_old = "    # default so `run_batch` can read it unconditionally even on code paths\n"
+        t = self._tree()
+        sp_ = t / "python" / SCHED_REL
+        txt = sp_.read_text()
+        self.assertEqual(txt.count(drift_old), 1)
+        sp_.write_text(txt.replace(drift_old, "    # default so run_batch can read it unconditionally on code paths\n"))
+        drifted = sp_.read_bytes()
+        r = self._sync(t, "1")
+        self.assertNotEqual(r.returncode, 0)
+        # the reverted mutation (default fuzz) WOULD have applied the patch to this drifted tree
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        (d / SCHED_REL).parent.mkdir(parents=True)
+        (d / SCHED_REL).write_bytes(drifted)
+        rr = subprocess.run(["patch", "--forward", "--batch", "-p1", "-d", str(d)], input=SCHED_PATCH.read_bytes(),
+                            capture_output=True)
+        self.assertEqual(rr.returncode, 0, rr.stdout)
+        self.assertIn(b"fuzz", rr.stdout)
+
+    def test_both_orders_with_preempt_fuzz0(self):
+        outs = []
+        for order in ((PB_PATCH, SCHED_PATCH), (SCHED_PATCH, PB_PATCH)):
+            d = Path(tempfile.mkdtemp())
+            self.addCleanup(shutil.rmtree, d, True)
+            (d / SCHED_REL).parent.mkdir(parents=True)
+            (d / SCHED_REL).write_bytes(self.pristine[SCHED_REL])
+            for p in order:
+                rr = subprocess.run(["patch", "--forward", "--batch", "--fuzz=0", "-p1", "-d", str(d)],
+                                    input=p.read_bytes(), capture_output=True)
+                self.assertEqual(rr.returncode, 0, rr.stdout)
+            outs.append((d / SCHED_REL).read_bytes())
+        self.assertEqual(outs[0], outs[1])
+        # tp_worker patch alone, fuzz 0
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        (d / TPW_REL).parent.mkdir(parents=True)
+        (d / TPW_REL).write_bytes(self.pristine[TPW_REL])
+        rr = subprocess.run(["patch", "--forward", "--batch", "--fuzz=0", "-p1", "-d", str(d)], input=TPW_PATCH.read_bytes(),
+                            capture_output=True)
+        self.assertEqual(rr.returncode, 0, rr.stdout)
 
     def test_both_opt_ins_commute(self):
         t = self._tree()

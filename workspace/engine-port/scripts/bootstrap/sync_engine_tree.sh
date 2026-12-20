@@ -270,6 +270,7 @@ esac
 # Runtime is a SECOND opt-in: on a patched tree nothing changes unless PDMUX_LAYERCHUNK=1 is set in the server env.
 # MUST run after the preempt block only by convention: the scheduler patch shares no context with preempt_pb_scheduler.patch
 # and the two give the same bytes in either order (tests/test_layerchunk_build.py).
+# Both layerchunk patches are applied with --fuzz=0 (review r1 m3): a drifted tree fails instead of landing a hunk elsewhere.
 layerchunk_engine="${PDMUX_LAYERCHUNK_ENGINE:-0}"
 layerchunk_sched_patch="${track_root}/src/patches/layerchunk_scheduler.patch"
 layerchunk_tpw_patch="${track_root}/src/patches/layerchunk_tp_worker.patch"
@@ -280,10 +281,10 @@ case "${layerchunk_engine}" in
     install -D -m 0644 "${track_root}/src/multiplex/layerchunk.py" "${layerchunk_module}"
     if ! grep -q "maybe_create_layerchunk_controller" \
       "${runtime_python}/sglang/srt/managers/scheduler.py"; then
-      patch --forward --batch -p1 -d "${runtime_python}" < "${layerchunk_sched_patch}"
+      patch --forward --batch --fuzz=0 -p1 -d "${runtime_python}" < "${layerchunk_sched_patch}"
     fi
     if ! grep -q "PDMUX layerchunk: resume after another forward" "${layerchunk_tpw}"; then
-      patch --forward --batch -p1 -d "${runtime_python}" < "${layerchunk_tpw_patch}"
+      patch --forward --batch --fuzz=0 -p1 -d "${runtime_python}" < "${layerchunk_tpw_patch}"
     fi
     ;;
   0)

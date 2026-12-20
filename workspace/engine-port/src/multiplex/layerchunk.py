@@ -25,7 +25,23 @@ WHAT IT DOES
       <ordinal>), after the cell ending at LAYER, run up to D decode iterations of the running batch (fewer if it empties;
       none if nothing is running), then resume; the resumed cell gets reinit_attn_backend=True iff another forward ran (I3).
       `last` = a batch that continues no chunked request (batch.chunked_req is None).  <ordinal> counts split batches since
-      boot from 0.  Refused together with preempt_pb policy flags (PDMUX_PREEMPT_PB / _GATE).
+      boot from 0, GLOBALLY (not per request): the server's warmup request is the first split batch and consumes ordinal 0
+      (and more if its prompt is chunked), so a harness must count warmup batches before choosing an ordinal.
+
+RECORDS (PDMUX_LAYERCHUNK_LOG, JSONL; nothing is written without it)
+  every record: ev, t (perf_counter), wall (time.time(), to join with server.log).
+  boot      once at construction when the runtime flag is on: config echo incl. the registered plan, n_layers, cells.  A
+            single INFO log line "PDMUX layerchunk ON plan=<spec> cells=<...> config=<json>" is written with or without LOG.
+  cell      per cell; per-stop fields (stop = forced decode count) on the cell that ends at the stop layer; every cell record
+            carries the running counters ("c": chunks, cells, interleaves, interleave_skipped_empty, stops, reinits,
+            stock_fallback, mut_stash, mut_reinit_skipped, ...).
+  chunk_end per chunk, with the counters.
+  summary   the counters, when the scheduler goes idle (tail hook sees no batch) after something changed, at most once per
+            SUMMARY_MIN_S seconds; and once at interpreter exit (atexit) if anything changed since the last one.
+  stock_fallback / reject_request / refuse_inflight / refuse_flush / pause_downgraded / abort_inflight: per event, with
+            reason and rids.
+  preempt_pb  ANY preempt_pb runtime flag (PDMUX_PREEMPT_PB / _GATE / _COST / _COST_LOG / _ITER_SYNC) together with
+      PDMUX_LAYERCHUNK=1 is refused at boot until E3 (review r1 m5: the combination is untested), also a live controller.
 
 INVARIANTS (design sec 3) and where they hold
   I1  runtime off: maybe_create_layerchunk_controller -> None; hooks are `self._pdmux_lc is not None and ...`.
@@ -34,7 +50,10 @@ INVARIANTS (design sec 3) and where they hold
       reinit_attn_backend=dirty to the tp worker.
   I4  in-flight requests are in neither running_batch nor waiting_queue, so retract / running-timeout / waiting-timeout never
       see them; abort_request marks them to_finish (finish after the last cell, exactly like an in-flight chunked request,
-      also when cur_batch is an interleaved decode batch); pause_generation other than in_place is refused mid-chunk.
+      also when cur_batch is an interleaved decode batch); pause_generation other than in_place is DOWNGRADED to in_place
+      mid-chunk (the in-flight chunk is left intact; a warning + record; review r1 m2: no exception in the event loop).
+  I7  while a chunk is in flight: flush_cache returns False (explicit, review r1 N1) and weight / LoRA updates get a failure
+      response before dispatch (review r1 N3), so no cell runs with other weights than the cells before it.
   I5  after_forward makes process_batch_result return before any processing for non-final cells; sampling happens in the tp
       worker only when the final cell returns logits (asserted).
   I6  no admission while a chunk is in flight (same early return as I2); the decode iteration is update_running_batch on
@@ -45,12 +64,29 @@ MUTATION SWITCHES (GPU gate only, default off; refused unless PDMUX_LAYERCHUNK_M
   PDMUX_LAYERCHUNK_MUT_NO_STASH_SKIP=1  between cells, run stash_chunked_request(chunked_req) as the stock loop would
                                         (breaks I2; needs a plan with >= 2 cells; only bites on non-final chunks).
 
-UNSUPPORTED (fail fast at construction, or at the first offending batch): preempt_pb's list (tp/dp/pp > 1, overlap schedule,
-mixed chunk, dynamic chunking, speculative decoding, hierarchical cache, LoRA, priority scheduling / preemption, dLLM,
-HiSparse, PD disaggregation, --enable-pdmux, schedule policy other than fcfs, mamba extra_buffer, SGLANG_TEST_RETRACT) plus
-attention CP / DP attention, ngram embedding, non-generation models, a model without forward_split_prefill,
-SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY, PDMUX_LAYERCHUNK_DECODE_GATE (E3, not in this build); per batch:
-return_logprob, prefill-only, grammar, return_hidden_states, input_embeds, multimodal inputs.
+UNSUPPORTED
+  boot (fail fast in validate / from_env): preempt_pb's list (tp/dp/pp > 1, overlap schedule, mixed chunk, dynamic chunking,
+    speculative decoding, hierarchical cache, LoRA, priority scheduling / preemption, dLLM, HiSparse, PD disaggregation,
+    --enable-pdmux, schedule policy other than fcfs, mamba extra_buffer, SGLANG_TEST_RETRACT) plus attention CP / DP attention,
+    ngram embedding, non-generation models, a model without forward_split_prefill, SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY,
+    piecewise CUDA graph enabled (pass --disable-piecewise-cuda-graph on EVERY arm), a prefill or decode attention backend
+    other than flashinfer (reinit sufficiency was read for flashinfer + Mamba2 only), any preempt_pb runtime flag,
+    PDMUX_LAYERCHUNK_DECODE_GATE (E3, not in this build).
+  per request (handle_generate_request, BEFORE the request can join a chunk; the stock invalid-request path:
+    req.set_finish_with_abort(msg) -> 400 BadRequestError to that client, the server keeps running): input-token logprobs
+    (return_logprob with 0 <= logprob_start_len < prompt length), prefill-only (max_new_tokens = 0), grammar (json_schema /
+    regex / ebnf / structural_tag), return_hidden_states, input_embeds, multimodal inputs.
+  SUPPORTED since review r1 M1: output-token logprobs (return_logprob with logprob_start_len = -1, incl. top_logprobs_num and
+    token_ids_logprob on the output token).  Code reading [derived, GPU gate NOT run]: ForwardMode.SPLIT_PREFILL.is_extend() is
+    True, so LogitsMetadata.from_forward_batch / LogitsProcessor take the stock extend branch on the final cell; the split
+    sample call passes a ModelWorkerBatch that carries return_logprob / top_logprobs_nums / token_ids_logprobs / sampling_info /
+    seq_lens to ModelRunner.sample exactly as the stock ForwardBatch; run_batch's tail fills extend_input_len_per_req for every
+    branch.  Input-token logprobs take the same LogitsProcessor code by reading, but stay refused: outside the GPU gate's scope.
+    NOTE a retracted request that asked for output logprobs re-prefills with input-logprob machinery over its own earlier
+    output (stock behaviour; extend_logprob_start_len < extend_input_len) -- that path is not refusable per request and runs
+    through the split path.
+  per batch (backstop; unreachable for requests that passed the entry check): a batch the split path does not serve runs as a
+    STOCK extend batch (counter stock_fallback, a warning and a record) instead of raising inside the event loop.
 """
 from __future__ import annotations
 
@@ -77,9 +113,25 @@ ENV_MUT_NO_REINIT = "PDMUX_LAYERCHUNK_MUT_NO_REINIT"
 ENV_MUT_NO_STASH_SKIP = "PDMUX_LAYERCHUNK_MUT_NO_STASH_SKIP"
 ENV_MUT_GATE = "PDMUX_LAYERCHUNK_MUTATION_GATE"
 ENV_PREFIX = "PDMUX_LAYERCHUNK_"
+SUMMARY_MIN_S = 1.0                              # rate limit of the idle summary record (seconds, perf_counter)
 RUNTIME_ENVS = (ENV_PLAN, ENV_LEAD, ENV_FORCE, ENV_DECODE_GATE, ENV_LOG, ENV_LOG_GPU, ENV_MUT_NO_REINIT,
                 ENV_MUT_NO_STASH_SKIP, ENV_MUT_GATE)
-PREEMPT_POLICY_ENVS = ("PDMUX_PREEMPT_PB", "PDMUX_PREEMPT_GATE")   # == preempt_pb.ENV_PB / ENV_GATE (pinned by a test)
+# == preempt_pb.ENV_PB / ENV_GATE / ENV_COST / ENV_COST_LOG / ENV_ITER_SYNC (pinned by a test).  Any of them on + PDMUX_LAYERCHUNK=1
+# is refused until E3 (review r1 m5).
+PREEMPT_RUNTIME_ENVS = ("PDMUX_PREEMPT_PB", "PDMUX_PREEMPT_GATE", "PDMUX_PREEMPT_COST", "PDMUX_PREEMPT_COST_LOG",
+                        "PDMUX_PREEMPT_ITER_SYNC")
+# Scheduler request types refused with a failure response while a chunk is in flight (review r1 N3): input class name ->
+# (output class name in sglang.srt.managers.io_struct, keyword for the message).
+INFLIGHT_REFUSED_REQS = {
+    "UpdateWeightFromDiskReqInput": ("UpdateWeightFromDiskReqOutput", "message"),
+    "UpdateWeightsFromDistributedReqInput": ("UpdateWeightsFromDistributedReqOutput", "message"),
+    "UpdateWeightsFromTensorReqInput": ("UpdateWeightsFromTensorReqOutput", "message"),
+    "UpdateWeightsFromIPCReqInput": ("UpdateWeightsFromIPCReqOutput", "message"),
+    "InitWeightsUpdateGroupReqInput": ("InitWeightsUpdateGroupReqOutput", "message"),
+    "LoadLoRAAdapterReqInput": ("LoRAUpdateOutput", "error_message"),
+    "LoadLoRAAdapterFromTensorsReqInput": ("LoRAUpdateOutput", "error_message"),
+    "UnloadLoRAAdapterReqInput": ("LoRAUpdateOutput", "error_message"),
+}
 
 
 # ------------------------------------------------------------------ configuration
@@ -171,7 +223,6 @@ class LayerChunkConfig:
     log_gpu: bool = False
     mut_no_reinit: bool = False
     mut_no_stash_skip: bool = False
-    preempt_env: bool = False          # a preempt_pb policy flag is set in the env (E2 refusal input)
 
     @classmethod
     def from_env(cls, env: Optional[Dict[str, str]] = None) -> Optional["LayerChunkConfig"]:
@@ -210,12 +261,12 @@ class LayerChunkConfig:
             raise ValueError(f"{ENV_MUT_GATE}=1 without a mutation switch")
         if mnr and force is None:
             raise ValueError(f"{ENV_MUT_NO_REINIT}=1 needs {ENV_FORCE} (no interleave = nothing to mutate)")
-        preempt_env = any(_flag(env, n) for n in PREEMPT_POLICY_ENVS)
-        if force is not None and preempt_env:
-            raise ValueError(f"{ENV_FORCE} (E2 forced interleave, measurement) together with a preempt_pb policy flag "
-                             f"({'/'.join(PREEMPT_POLICY_ENVS)}): the measurement would be contaminated")
+        pe = [n for n in PREEMPT_RUNTIME_ENVS if env.get(n, "").strip() not in ("", "0")]
+        if pe:
+            raise ValueError(f"{ENV_ON}=1 together with preempt_pb runtime flag(s) {', '.join(pe)}: the combination is "
+                             "refused until E3 (untested; review r1 m5)")
         return cls(plan=plan, lead=lead, force=force, log_path=log_path, log_gpu=log_gpu, mut_no_reinit=mnr,
-                   mut_no_stash_skip=mns, preempt_env=preempt_env)
+                   mut_no_stash_skip=mns)
 
     def echo(self) -> Dict[str, Any]:
         return {"plan": self.plan.spec, "lead": self.lead,
@@ -290,18 +341,23 @@ class LayerChunkController:
 
     def __init__(self, cfg: LayerChunkConfig, n_layers: int, clock: Callable[[], float] = time.perf_counter,
                  events: Any = None, sink: Optional[Callable[[Dict[str, Any]], None]] = None,
-                 set_time: Optional[Callable[[Any, str], None]] = None):
+                 set_time: Optional[Callable[[Any, str], None]] = None, wall: Callable[[], float] = time.time):
         self.cfg = cfg
         self.L = int(n_layers)
         self.cells = cfg.plan.cells(self.L)
-        self.clock, self.events, self.sink = clock, events, sink
+        self.clock, self.events, self.sink, self.wall = clock, events, sink, wall
+        self.io = None                      # io_struct override (CPU tests); None = import sglang.srt.managers.io_struct
+        self._summary_dirty = False
+        self._summary_t: Optional[float] = None
         self._set_time = set_time
         self.active: Optional[Active] = None
         self._ordinal = 0
         self._ev_id = 0
         self._gpu_pending: Deque[Tuple[int, Any, Any]] = deque()
         self.c = {"chunks": 0, "cells": 0, "interleaves": 0, "interleave_skipped_empty": 0, "stops": 0, "reinits": 0,
-                  "lead_waits": 0, "lead_wait_s": 0.0, "aborted_inflight": 0, "mut_stash": 0, "mut_reinit_skipped": 0}
+                  "lead_waits": 0, "lead_wait_s": 0.0, "aborted_inflight": 0, "mut_stash": 0, "mut_reinit_skipped": 0,
+                  "rejected_requests": 0, "stock_fallback": 0, "refused_inflight": 0, "refused_flush": 0,
+                  "pause_downgraded": 0}
         f = cfg.force
         if f is not None and f.layer not in {b for _, b in self.cells[:-1]}:
             raise ValueError(f"{ENV_FORCE}: layer {f.layer} is not an interior cut of plan {cfg.plan.spec!r} "
@@ -350,16 +406,38 @@ class LayerChunkController:
         model = getattr(getattr(getattr(s, "tp_worker", None), "model_runner", None), "model", None)
         chk(model is None or not callable(getattr(model, "forward_split_prefill", None)),
             "model without forward_split_prefill")
-        chk(self.cfg.force is not None and getattr(s, "_pdmux_pb", None) is not None,
-            "E2 forced interleave together with an active preempt_pb controller")
+        chk(not bool(getattr(sa, "disable_piecewise_cuda_graph", False)),
+            "piecewise CUDA graph (pass --disable-piecewise-cuda-graph on every arm)")
+        backends = _attention_backends(s)
+        chk(any(b != "flashinfer" for b in backends),
+            f"attention backend(s) {backends} (prefill, decode): only flashinfer (reinit read for flashinfer + Mamba2)")
+        chk(getattr(s, "_pdmux_pb", None) is not None, "an active preempt_pb controller (refused until E3)")
         if bad:
             raise RuntimeError("PDMUX layerchunk unsupported with: " + ", ".join(bad))
-        self._emit("boot", config=self.cfg.echo(), n_layers=self.L, cells=[list(c) for c in self.cells])
+        self._emit("boot", plan=self.cfg.plan.spec, config=self.cfg.echo(), n_layers=self.L,
+                   cells=[list(c) for c in self.cells])
 
     # ---- records
     def _emit(self, ev: str, **kw) -> None:
+        if ev not in ("boot", "summary"):
+            self._summary_dirty = True
         if self.sink is not None:
-            self.sink({"ev": ev, "t": self.clock(), **kw})
+            self.sink({"ev": ev, "t": self.clock(), "wall": self.wall(), **kw})
+
+    def emit_summary(self, why: str) -> None:
+        """Counters record; only if something happened since the last one."""
+        if not self._summary_dirty:
+            return
+        self._summary_dirty = False
+        self._summary_t = self.clock()
+        self._emit("summary", why=why, c=self.summary())
+
+    def _maybe_idle_summary(self) -> None:
+        if not self._summary_dirty or self.sink is None:
+            return
+        if self._summary_t is not None and self.clock() - self._summary_t < SUMMARY_MIN_S:
+            return
+        self.emit_summary("idle")
 
     def _poll_gpu(self) -> None:
         q = self._gpu_pending
@@ -369,7 +447,8 @@ class LayerChunkController:
 
     # ---- hook A: tail of get_next_batch_to_run (a batch formed by the stock path)
     def on_batch_formed(self, s, batch):
-        if batch is None:
+        if batch is None:               # the scheduler is idle this iteration: rate-limited counters record
+            self._maybe_idle_summary()
             return batch
         if self.active is not None:     # unreachable: the head hook returns first while a chunk is in flight
             raise RuntimeError("PDMUX layerchunk: the stock path formed a batch while a chunk is in flight (I2)")
@@ -379,7 +458,12 @@ class LayerChunkController:
             if name in ("MIXED", "SPLIT_PREFILL"):
                 raise RuntimeError(f"PDMUX layerchunk: unexpected {name} batch from the stock path")
             return batch
-        self._check_batch(batch)
+        bad = self._check_batch(batch)
+        if bad:     # backstop: the entry check (refuse_request) makes this unreachable for requests it saw
+            self.c["stock_fallback"] += 1
+            logger.warning("PDMUX layerchunk: prefill batch runs as a STOCK extend batch (unsupported: %s)", ", ".join(bad))
+            self._emit("stock_fallback", why=bad, rids=[r.rid for r in batch.reqs])
+            return batch
         if self.cfg.log_gpu:
             self._poll_gpu()
         batch.forward_mode = type(mode).SPLIT_PREFILL
@@ -396,10 +480,10 @@ class LayerChunkController:
         self.c["chunks"] += 1
         return batch
 
-    def _check_batch(self, batch) -> None:
+    def _check_batch(self, batch) -> List[str]:
+        """Batch-level features the split path does not serve.  return_logprob is NOT here (review r1 M1): output-token
+        logprobs are served; input-token logprob requests are refused per request at entry (refuse_request)."""
         bad = []
-        if getattr(batch, "return_logprob", False):
-            bad.append("return_logprob")
         if getattr(batch, "is_prefill_only", False):
             bad.append("prefill-only request")
         if getattr(batch, "has_grammar", False):
@@ -411,8 +495,70 @@ class LayerChunkController:
         mm = getattr(batch, "multimodal_inputs", None)
         if mm and any(x is not None for x in mm):
             bad.append("multimodal inputs")
-        if bad:
-            raise RuntimeError("PDMUX layerchunk: prefill batch unsupported with: " + ", ".join(bad))
+        return bad
+
+    # ---- hook G: handle_generate_request tail, BEFORE the grammar queue / waiting queue (review r1 M1 / m2)
+    @staticmethod
+    def request_refusal(req) -> List[str]:
+        bad = []
+        if getattr(req, "return_logprob", False):
+            start = getattr(req, "logprob_start_len", -1)
+            n = len(getattr(req, "origin_input_ids", None) or ())
+            if start is not None and 0 <= int(start) < n:
+                bad.append(f"input-token logprobs (logprob_start_len={start} < prompt length {n}; output-token logprobs "
+                           "are supported with logprob_start_len=-1)")
+        if getattr(req, "is_prefill_only", False):
+            bad.append("prefill-only request (max_new_tokens=0)")
+        sp = getattr(req, "sampling_params", None)
+        if sp is not None and any(getattr(sp, k, None) is not None for k in ("json_schema", "regex", "ebnf", "structural_tag")):
+            bad.append("grammar (json_schema / regex / ebnf / structural_tag)")
+        if getattr(req, "return_hidden_states", False):
+            bad.append("return_hidden_states")
+        if getattr(req, "input_embeds", None) is not None:
+            bad.append("input_embeds")
+        if getattr(req, "multimodal_inputs", None) is not None:
+            bad.append("multimodal inputs")
+        return bad
+
+    def refuse_request(self, req) -> bool:
+        """True = the request was turned into the stock invalid-request abort (set_finish_with_abort: a one-token prefill that
+        finishes with a 400 BadRequestError to that client); the caller queues it exactly as the stock invalid-request path."""
+        bad = self.request_refusal(req)
+        if not bad:
+            return False
+        req.set_finish_with_abort("PDMUX layerchunk (PDMUX_LAYERCHUNK=1): request unsupported with: " + "; ".join(bad))
+        # set_finish_with_abort clears grammar / multimodal / logprob; also clear what the split path cannot serve, so the
+        # one-token abort prefill does not drag its batch into the stock fallback
+        req.input_embeds = None
+        req.return_hidden_states = False
+        self.c["rejected_requests"] += 1
+        self._emit("reject_request", rid=req.rid, why=bad)
+        return True
+
+    # ---- hook H: process_input_requests, before dispatch, ONLY while a chunk is in flight (review r1 N3)
+    def refuse_inflight(self, recv_req, io: Any = None):
+        """A failure response for a weight / LoRA update that arrives between two cells; None = dispatch as stock."""
+        spec = INFLIGHT_REFUSED_REQS.get(type(recv_req).__name__)
+        if spec is None or self.active is None:
+            return None
+        if io is None:
+            io = self.io
+        if io is None:
+            from sglang.srt.managers import io_struct as io
+        out_cls, msg_kw = spec
+        msg = (f"PDMUX layerchunk: {type(recv_req).__name__} refused while a prefill chunk is in flight "
+               f"(cell {self.active.idx}/{len(self.active.cells)}); retry")
+        self.c["refused_inflight"] += 1
+        self._emit("refuse_inflight", req=type(recv_req).__name__, ord=self.active.ordinal, next_cell=self.active.idx)
+        logger.warning(msg)
+        return getattr(io, out_cls)(success=False, **{msg_kw: msg})
+
+    # ---- hook I: flush_cache head, ONLY while a chunk is in flight (review r1 N1)
+    def refuse_flush(self) -> bool:
+        self.c["refused_flush"] += 1
+        self._emit("refuse_flush", ord=self.active.ordinal if self.active else None)
+        logger.warning("PDMUX layerchunk: cache not flushed because a prefill chunk is in flight")
+        return False
 
     # ---- hook B: head of get_next_batch_to_run while a chunk is in flight (I2, I6)
     def between_cells(self, s):
@@ -523,7 +669,7 @@ class LayerChunkController:
                 rec["stop"] = a.pending
             nlo, nhi = a.cells[a.idx]
             batch.split_forward_count = nhi - nlo
-            self._emit("cell", **rec)
+            self._emit("cell", c=self.summary(), **rec)
             return True
         # final cell: hand the batch back to the stock path exactly as an EXTEND batch it formed itself
         batch.split_prefill_finished = True
@@ -533,9 +679,9 @@ class LayerChunkController:
         batch.split_index = 0
         batch.split_forward_count = 1
         self.active = None
-        self._emit("cell", **rec)
+        self._emit("cell", c=self.summary(), **rec)
         self._emit("chunk_end", ord=a.ordinal, n_cells=len(a.cells), interleaved=a.interleaved, reinits=a.reinits,
-                   t_formed=a.t_formed, rids=[r.rid for r in batch.reqs])
+                   t_formed=a.t_formed, rids=[r.rid for r in batch.reqs], c=self.summary())
         return False
 
     # ---- hook E: abort_request (I4).  finish_abort = the scheduler module's FINISH_ABORT class
@@ -551,14 +697,32 @@ class LayerChunkController:
                 self.c["aborted_inflight"] += 1
                 self._emit("abort_inflight", rid=req.rid, ord=a.ordinal, next_cell=a.idx)
 
-    # ---- hook F: pause_generation (I4): only in_place leaves an in-flight chunk intact
-    def on_pause(self, recv_req) -> None:
-        if self.active is not None and getattr(recv_req, "mode", None) != "in_place":
-            raise RuntimeError(f"PDMUX layerchunk: pause_generation(mode={getattr(recv_req, 'mode', None)!r}) with a chunk "
-                               f"in flight (cell {self.active.idx}/{len(self.active.cells)}) would merge a half-run batch")
+    # ---- hook F: pause_generation (I4): only in_place leaves an in-flight chunk intact.  True = handled here: the caller
+    # sets _engine_paused and returns before the stock last_batch merge / retract (review r1 m2: no exception in the loop).
+    def on_pause(self, recv_req) -> bool:
+        mode = getattr(recv_req, "mode", None)
+        if self.active is None or mode == "in_place":
+            return False
+        self.c["pause_downgraded"] += 1
+        self._emit("pause_downgraded", mode=mode, ord=self.active.ordinal, next_cell=self.active.idx)
+        logger.warning("PDMUX layerchunk: pause_generation(mode=%r) with a chunk in flight (cell %d/%d) is done as in_place: "
+                       "a %s pause would merge a half-run batch", mode, self.active.idx, len(self.active.cells), mode)
+        return True
 
     def summary(self) -> Dict[str, Any]:
         return dict(self.c)
+
+
+def _attention_backends(s) -> Tuple[Optional[str], Optional[str]]:
+    """(prefill, decode) backend strings as the model runner realized them, else as ServerArgs.get_attention_backends
+    resolves them."""
+    mr = getattr(getattr(s, "tp_worker", None), "model_runner", None)
+    p, d = getattr(mr, "prefill_attention_backend_str", None), getattr(mr, "decode_attention_backend_str", None)
+    if p is not None and d is not None:
+        return p, d
+    sa = s.server_args
+    base = getattr(sa, "attention_backend", None)
+    return (getattr(sa, "prefill_attention_backend", None) or base, getattr(sa, "decode_attention_backend", None) or base)
 
 
 def _test_retract() -> bool:
@@ -604,5 +768,10 @@ def maybe_create_layerchunk_controller(scheduler: Any, env: Optional[Dict[str, s
         sink = JsonlSink(path)
     ctl = LayerChunkController(cfg, n_layers, events=events, sink=sink, set_time=_engine_set_time())
     ctl.validate(scheduler)
-    logger.info("PDMUX layerchunk ON: %s cells=%s", json.dumps(cfg.echo(), sort_keys=True), list(ctl.cells))
+    logger.info("PDMUX layerchunk ON plan=%s cells=%s config=%s", cfg.plan.spec, list(ctl.cells),
+                json.dumps(cfg.echo(), sort_keys=True))
+    if sink is not None:
+        import atexit
+
+        atexit.register(ctl.emit_summary, "exit")
     return ctl

@@ -4,26 +4,44 @@ OPT-IN BUILD: applied by scripts/bootstrap/sync_engine_tree.sh ONLY when PDMUX_L
 sglang/srt/multiplex/layerchunk.py and applies layerchunk_tp_worker.patch).  Unset/0 = the pre-existing tree, ENGINE_DIGEST
 unchanged.  Applied AFTER the preempt block: shares no context with preempt_pb_scheduler.patch (no hunk in
 _get_new_batch_prefill_raw / init_chunked_prefill / is_fully_idle; the abort_request hunk is at the end of the method, the
-preempt one ~60 lines above), so the two apply in either order with --fuzz=0 to the same bytes (tests/test_layerchunk_build.py).
+preempt one ~60 lines above; the flush_cache hunk is ~130 lines below the preempt is_fully_idle hunk), so the two apply in
+either order with --fuzz=0 to the same bytes (tests/test_layerchunk_build.py).  Revised 2026-12-20 for review r1 (M1, m2, m4,
+N1, N3); sync_engine_tree.sh applies it with --fuzz=0 (m3).
 OPT-IN RUNTIME on a patched tree: PDMUX_LAYERCHUNK=1.  Otherwise maybe_create_layerchunk_controller returns None and each hook
 below is a single `self._pdmux_lc is not None` test (invariant I1).
 Not a performance or correctness claim: the GPU correctness gate (reports/layerchunk/DESIGN_*.html sec 6) has NOT been run.
 
-Hunks (scheduler.py only; Scheduler methods):
+Hunks (scheduler.py only; Scheduler class body + methods):
+  class body             `_pdmux_lc = None` next to `holb_probe = None` (review r1 m4: hooks safe before __init__ assigns it)
   __init__               construct the controller after the holb probe (every attribute it validates exists by then)
+  process_input_requests before dispatch, only while a chunk is in flight: weight / LoRA updates get a failure response
+                         (review r1 N3; controller.refuse_inflight, INFLIGHT_REFUSED_REQS)
+  handle_generate_request before the grammar / waiting queue: a request the split path does not serve becomes the stock
+                         invalid-request abort (set_finish_with_abort -> 400 to that client), never an exception in the
+                         loop (review r1 M1 / m2)
   get_next_batch_to_run  head: while a chunk is in flight, return the next cell or one decode iteration and skip the body
                          (I2 / I6: no stash_chunked_request, no last_batch filter / merge, no admission, no preempt hook)
                          tail: a new EXTEND batch becomes SPLIT_PREFILL with the plan's first cell
   run_batch              SPLIT_PREFILL dispatch without --enable-pdmux (holb probe bracketed as on the pdmux branch)
   process_batch_result   head: a non-final cell returns before any processing (I5)
   abort_request          end: requests of the in-flight chunk get to_finish (I4; cur_batch may be a decode batch)
-  pause_generation       head: a non-in_place pause with a chunk in flight is refused (I4)
-Lines inserted mid-file: every scheduler.py line citation after line 457 moves on a PATCHED tree only.
+  flush_cache            head: returns False while a chunk is in flight (explicit; review r1 N1)
+  pause_generation       head: a non-in_place pause with a chunk in flight is done as in_place (I4; review r1 m2, no raise)
+Lines inserted mid-file: every scheduler.py line citation after line 291 moves on a PATCHED tree only.
 Idempotent: grep guard "maybe_create_layerchunk_controller".
 
 --- a/sglang/srt/managers/scheduler.py
 +++ b/sglang/srt/managers/scheduler.py
-@@ -457,6 +457,12 @@
+@@ -290,6 +290,8 @@
+     # default so `run_batch` can read it unconditionally even on code paths
+     # that construct a Scheduler-like object without the full __init__.
+     holb_probe = None
++    # PDMUX layerchunk: class-level default so every hook is safe before __init__ assigns it.
++    _pdmux_lc = None
+ 
+     def __init__(
+         self,
+@@ -457,6 +459,12 @@
          # See sglang/srt/multiplex/holb_probe.py.
          self.holb_probe = maybe_create_holb_probe(self)
  
@@ -36,7 +54,34 @@ Idempotent: grep guard "maybe_create_layerchunk_controller".
          self.is_initializing = False
  
      def init_model_config(self):
-@@ -2200,6 +2206,13 @@
+@@ -1624,6 +1632,13 @@
+                 )
+                 continue
+ 
++            # PDMUX layerchunk: a weight / LoRA update between two cells of a chunk gets a failure response
++            if self._pdmux_lc is not None and self._pdmux_lc.active is not None:
++                output = self._pdmux_lc.refuse_inflight(recv_req)
++                if output is not None:
++                    self.send_to_tokenizer.send_output(output, recv_req)
++                    continue
++
+             output = self._request_dispatcher(recv_req)
+             if output is not None:
+                 if not isinstance(output, RpcReqOutput):
+@@ -1921,6 +1936,12 @@
+             self._add_request_to_queue(req)
+             return
+ 
++        # PDMUX layerchunk: a request the split path does not serve is aborted here (stock invalid-request path),
++        # before it can join a chunk
++        if self._pdmux_lc is not None and self._pdmux_lc.refuse_request(req):
++            self._add_request_to_queue(req)
++            return
++
+         added_to_grammar_queue = self.grammar_manager.process_req_with_grammar(req)
+         if not added_to_grammar_queue:
+             self._add_request_to_queue(req)
+@@ -2200,6 +2221,13 @@
          return batch
  
      def get_next_batch_to_run(self) -> Optional[ScheduleBatch]:
@@ -50,7 +95,7 @@ Idempotent: grep guard "maybe_create_layerchunk_controller".
          self._abort_on_waiting_timeout()
          self._abort_on_running_timeout()
          if self.dllm_config is not None:
-@@ -2301,6 +2314,10 @@
+@@ -2301,6 +2329,10 @@
          # Handle ngram embedding
          ret = self._maybe_prepare_ngram_embedding(ret)
  
@@ -61,7 +106,7 @@ Idempotent: grep guard "maybe_create_layerchunk_controller".
          if ret:
              set_schedule_time_batch(ret)
  
-@@ -2743,6 +2760,17 @@
+@@ -2743,6 +2775,17 @@
                      # The future value, usually for next batch preparation
                      # Current implementation strictly synchronizes the seq_lens
                      batch.seq_lens = batch_result.next_draft_input.new_seq_lens
@@ -79,7 +124,7 @@ Idempotent: grep guard "maybe_create_layerchunk_controller".
              elif self.enable_pdmux and batch.forward_mode.is_split_prefill():
                  _holb = (
                      self.holb_probe.begin(batch, self.running_batch)
-@@ -2859,6 +2887,9 @@
+@@ -2859,6 +2902,9 @@
          batch: ScheduleBatch,
          result: Union[GenerationBatchResult, EmbeddingBatchResult],
      ):
@@ -89,7 +134,17 @@ Idempotent: grep guard "maybe_create_layerchunk_controller".
          if batch.forward_mode.is_decode():
              self.process_batch_result_decode(batch, result)
          elif batch.forward_mode.is_extend():
-@@ -3301,10 +3332,17 @@
+@@ -3086,6 +3132,9 @@
+ 
+     def flush_cache(self):
+         """Flush the memory pool and cache."""
++        # PDMUX layerchunk: never flush while a chunk is in flight (explicit, not via is_fully_idle)
++        if self._pdmux_lc is not None and self._pdmux_lc.active is not None:
++            return self._pdmux_lc.refuse_flush()
+         if self.is_fully_idle():
+             self.cur_batch = None
+             self.last_batch = None
+@@ -3301,10 +3350,18 @@
                  logger.debug(f"Abort running request. {req.rid=}")
                  req.to_finish = FINISH_ABORT()
  
@@ -101,9 +156,10 @@ Idempotent: grep guard "maybe_create_layerchunk_controller".
          raise NotImplementedError()
  
      def pause_generation(self, recv_req: PauseGenerationReqInput):
-+        # PDMUX layerchunk: only an in_place pause leaves an in-flight chunk intact
-+        if self._pdmux_lc is not None:
-+            self._pdmux_lc.on_pause(recv_req)
++        # PDMUX layerchunk: only an in_place pause leaves an in-flight chunk intact (other modes are done as in_place)
++        if self._pdmux_lc is not None and self._pdmux_lc.on_pause(recv_req):
++            self._engine_paused = True
++            return
          self._engine_paused = True
  
          if recv_req.mode == "in_place":
