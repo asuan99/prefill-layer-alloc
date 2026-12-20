@@ -20,7 +20,8 @@ layer span × token chunk 2차원 격자로 prefill을 실행하는 엔진과, �
 2. GPU 정확성 게이트 Job(launch.sh dry-run → 사용자 승인).
 3. 갈래 1(Nano PD-mux 출력 일치 게이트)은 이 트랙 우선순위 뒤.
 ## 사용자 결정 대기
-- env 이름 가칭(`PDMUX_LAYERCHUNK_*`) 확정 · E3 판단식(θ_g 상수 / preempt_pb cost 식 / 새 식) · 2a "다른 prefill 끼움" 경우 포함 여부(E4와 함께).
+- 없음(아래 결정 반영 중).
+- **결정(2026-12-20, 사용자) 2차**: ① env 이름 `PDMUX_LAYERCHUNK_*` 그대로 확정. ② E3 판단식 수정 필요 — 끊을 수 없는 단위가 층 구간 하나만이 아니라 chunk도 포함되는 2차원 격자이므로 식을 그에 맞게 고친다. ③ 다른 prefill 끼움(E4) 검토 — 여러 요청을 배치 처리하므로 일부 요청은 옮기고 일부는 계속 실행해야 하는데, 둘이 한 배치에 있으면 동기화·재구성 문제가 생길 수 있음 → 확인. ④ 설계·구현 리뷰 진행 + GPU 정확성 게이트 PREREG 작성.
 - **결정(2026-12-20, 사용자)**: "새로운 워크트리를 기반으로 엔진 수정 진행 … 본 트랙에서는 2차원 격자에 대한 설계 및 엔진 수정을 최우선 사항으로" · 이름 `layerchunk` · 기준 preempt-sim HEAD. G6 봉인 파일(`preempt_pb.py`·`preempt_pb_scheduler.patch`)은 이 branch에서도 고치지 않음.
 ## 실행 중·미회수 Job
 - 없음.
