@@ -1,0 +1,362 @@
+{
+ "label_note": "투자 관문 · 서빙 이득 인용 금지 · Q7 재설계 (PREREG_Q7_REDESIGN)",
+ "analyzer_sha256": "b556d3827cfd4734523bc13dfe529056fed04aea5e228b9a68111f1814b7a9e6",
+ "prereg": "results/preempt_engine/PREREG_Q7_REDESIGN_rev1_2026-12-20.html",
+ "prereg_sha256": "a9655d58a336dee3fe053e2e631c7017e56c580bdbed74c1594ad36d9d9d35f5",
+ "prereg_sealed": true,
+ "programs": {
+  "c1c_fl": {
+   "program": "c1c_fl",
+   "arm": "FP1",
+   "cell_state": "DONE",
+   "label": "PASS",
+   "selected_variant": 0,
+   "why": "first realized variant in the registered order: 3 of 3 trials (R2)",
+   "contradictions": [],
+   "variants": [
+    {
+     "variant": 0,
+     "name": "V0",
+     "L_FL": 28672,
+     "trials": [
+      {
+       "tid": "c1c_fl-v0-0",
+       "excluded": false,
+       "problems": [],
+       "realized": true,
+       "realizing_iters": 2,
+       "realizing_undeterminable": 0,
+       "hold_new_iters": null,
+       "parks": 2,
+       "contradictions": [],
+       "q7_gate_gate_on_iterations": 22,
+       "q7_gate_undeterminable": 0
+      },
+      {
+       "tid": "c1c_fl-v0-1",
+       "excluded": false,
+       "problems": [],
+       "realized": true,
+       "realizing_iters": 2,
+       "realizing_undeterminable": 0,
+       "hold_new_iters": null,
+       "parks": 2,
+       "contradictions": [],
+       "q7_gate_gate_on_iterations": 21,
+       "q7_gate_undeterminable": 0
+      },
+      {
+       "tid": "c1c_fl-v0-2",
+       "excluded": false,
+       "problems": [],
+       "realized": true,
+       "realizing_iters": 2,
+       "realizing_undeterminable": 0,
+       "hold_new_iters": null,
+       "parks": 2,
+       "contradictions": [],
+       "q7_gate_gate_on_iterations": 21,
+       "q7_gate_undeterminable": 0
+      }
+     ],
+     "realized_trials": 3
+    },
+    {
+     "variant": 1,
+     "name": "V1",
+     "L_FL": 45056,
+     "trials": [
+      {
+       "tid": "c1c_fl-v1-0",
+       "excluded": false,
+       "problems": [],
+       "realized": true,
+       "realizing_iters": 4,
+       "realizing_undeterminable": 0,
+       "hold_new_iters": null,
+       "parks": 4,
+       "contradictions": [],
+       "q7_gate_gate_on_iterations": 59,
+       "q7_gate_undeterminable": 0
+      },
+      {
+       "tid": "c1c_fl-v1-1",
+       "excluded": false,
+       "problems": [],
+       "realized": true,
+       "realizing_iters": 4,
+       "realizing_undeterminable": 0,
+       "hold_new_iters": null,
+       "parks": 4,
+       "contradictions": [],
+       "q7_gate_gate_on_iterations": 61,
+       "q7_gate_undeterminable": 0
+      },
+      {
+       "tid": "c1c_fl-v1-2",
+       "excluded": false,
+       "problems": [],
+       "realized": true,
+       "realizing_iters": 4,
+       "realizing_undeterminable": 0,
+       "hold_new_iters": null,
+       "parks": 4,
+       "contradictions": [],
+       "q7_gate_gate_on_iterations": 57,
+       "q7_gate_undeterminable": 0
+      }
+     ],
+     "realized_trials": 3
+    },
+    {
+     "variant": 2,
+     "name": "V2",
+     "L_FL": 61440,
+     "trials": [
+      {
+       "tid": "c1c_fl-v2-0",
+       "excluded": false,
+       "problems": [],
+       "realized": true,
+       "realizing_iters": 6,
+       "realizing_undeterminable": 0,
+       "hold_new_iters": null,
+       "parks": 6,
+       "contradictions": [],
+       "q7_gate_gate_on_iterations": 100,
+       "q7_gate_undeterminable": 0
+      },
+      {
+       "tid": "c1c_fl-v2-1",
+       "excluded": false,
+       "problems": [],
+       "realized": true,
+       "realizing_iters": 6,
+       "realizing_undeterminable": 0,
+       "hold_new_iters": null,
+       "parks": 6,
+       "contradictions": [],
+       "q7_gate_gate_on_iterations": 101,
+       "q7_gate_undeterminable": 0
+      },
+      {
+       "tid": "c1c_fl-v2-2",
+       "excluded": false,
+       "problems": [],
+       "realized": true,
+       "realizing_iters": 6,
+       "realizing_undeterminable": 0,
+       "hold_new_iters": null,
+       "parks": 6,
+       "contradictions": [],
+       "q7_gate_gate_on_iterations": 102,
+       "q7_gate_undeterminable": 0
+      }
+     ],
+     "realized_trials": 3
+    }
+   ]
+  },
+  "c2a_fl": {
+   "program": "c2a_fl",
+   "arm": "FN",
+   "cell_state": "DONE",
+   "label": "PASS",
+   "selected_variant": 0,
+   "why": "first realized variant in the registered order: 3 of 3 trials (R2)",
+   "contradictions": [],
+   "variants": [
+    {
+     "variant": 0,
+     "name": "V0",
+     "L_FL": 28672,
+     "trials": [
+      {
+       "tid": "c2a_fl-v0-0",
+       "excluded": false,
+       "problems": [],
+       "realized": true,
+       "realizing_iters": 19,
+       "realizing_undeterminable": 0,
+       "hold_new_iters": 1,
+       "parks": 0,
+       "contradictions": [],
+       "q7_gate_gate_on_iterations": 22,
+       "q7_gate_undeterminable": 0
+      },
+      {
+       "tid": "c2a_fl-v0-1",
+       "excluded": false,
+       "problems": [],
+       "realized": true,
+       "realizing_iters": 19,
+       "realizing_undeterminable": 0,
+       "hold_new_iters": 1,
+       "parks": 0,
+       "contradictions": [],
+       "q7_gate_gate_on_iterations": 22,
+       "q7_gate_undeterminable": 0
+      },
+      {
+       "tid": "c2a_fl-v0-2",
+       "excluded": false,
+       "problems": [],
+       "realized": true,
+       "realizing_iters": 18,
+       "realizing_undeterminable": 0,
+       "hold_new_iters": 1,
+       "parks": 0,
+       "contradictions": [],
+       "q7_gate_gate_on_iterations": 22,
+       "q7_gate_undeterminable": 0
+      }
+     ],
+     "realized_trials": 3
+    },
+    {
+     "variant": 1,
+     "name": "V1",
+     "L_FL": 45056,
+     "trials": [
+      {
+       "tid": "c2a_fl-v1-0",
+       "excluded": false,
+       "problems": [],
+       "realized": true,
+       "realizing_iters": 58,
+       "realizing_undeterminable": 0,
+       "hold_new_iters": 0,
+       "parks": 0,
+       "contradictions": [],
+       "q7_gate_gate_on_iterations": 58,
+       "q7_gate_undeterminable": 0
+      },
+      {
+       "tid": "c2a_fl-v1-1",
+       "excluded": false,
+       "problems": [],
+       "realized": true,
+       "realizing_iters": 58,
+       "realizing_undeterminable": 0,
+       "hold_new_iters": 0,
+       "parks": 0,
+       "contradictions": [],
+       "q7_gate_gate_on_iterations": 58,
+       "q7_gate_undeterminable": 0
+      },
+      {
+       "tid": "c2a_fl-v1-2",
+       "excluded": false,
+       "problems": [],
+       "realized": true,
+       "realizing_iters": 58,
+       "realizing_undeterminable": 0,
+       "hold_new_iters": 0,
+       "parks": 0,
+       "contradictions": [],
+       "q7_gate_gate_on_iterations": 58,
+       "q7_gate_undeterminable": 0
+      }
+     ],
+     "realized_trials": 3
+    },
+    {
+     "variant": 2,
+     "name": "V2",
+     "L_FL": 61440,
+     "trials": [
+      {
+       "tid": "c2a_fl-v2-0",
+       "excluded": false,
+       "problems": [],
+       "realized": true,
+       "realizing_iters": 112,
+       "realizing_undeterminable": 0,
+       "hold_new_iters": 0,
+       "parks": 0,
+       "contradictions": [],
+       "q7_gate_gate_on_iterations": 112,
+       "q7_gate_undeterminable": 0
+      },
+      {
+       "tid": "c2a_fl-v2-1",
+       "excluded": false,
+       "problems": [],
+       "realized": true,
+       "realizing_iters": 112,
+       "realizing_undeterminable": 0,
+       "hold_new_iters": 0,
+       "parks": 0,
+       "contradictions": [],
+       "q7_gate_gate_on_iterations": 112,
+       "q7_gate_undeterminable": 0
+      },
+      {
+       "tid": "c2a_fl-v2-2",
+       "excluded": false,
+       "problems": [],
+       "realized": true,
+       "realizing_iters": 112,
+       "realizing_undeterminable": 0,
+       "hold_new_iters": 0,
+       "parks": 0,
+       "contradictions": [],
+       "q7_gate_gate_on_iterations": 112,
+       "q7_gate_undeterminable": 0
+      }
+     ],
+     "realized_trials": 3
+    }
+   ]
+  }
+ },
+ "Q7": {
+  "label": "PASS",
+  "parts": {
+   "C1b": "PASS",
+   "C3_vs_C4": "PASS",
+   "R": "PASS",
+   "C1c_fl": "PASS",
+   "C2a_fl": "PASS"
+  },
+  "g5_result": "/home/wonho/Experiments/KISTI/prefill-layer-alloc-preemptsim/workspace/engine-port/results/preempt_engine/cg_runs/pdmux-preempt-engine-180cd92-20261219160505/analysis/CG_RESULT.json",
+  "g5_result_sha256": "a0342ab75be8374b8a93084118c88b8a8e96f9a1df5adc1bd74f59916f048759",
+  "sec_8_4": "Q7 조건 해제"
+ },
+ "Q9": {
+  "label": "PASS",
+  "boot_runs": 2,
+  "failed": [],
+  "r14": {
+   "C1.r1": {
+    "iterations": 105427,
+    "parked_iterations": 565,
+    "premise_a_iterations": 0,
+    "undeterminable_no_next_sync": 1,
+    "violations_a": 0,
+    "violations_b": 0
+   }
+  },
+  "r14_not_judgeable": [
+   {
+    "dir": "C2.r1",
+    "id": "C2",
+    "why": "no iter_sync in the boot echo (no iter_sync / iter_comp records)"
+   }
+  ],
+  "r14_scope": "R14 judged on boots with iter_sync (R, C1, L, M1, M0); C2 / C3 / C4 / AB_OFF have no iteration records -> not judgeable (disclosed)",
+  "r14_premise_a_iterations": 0,
+  "r14_disclosure": "analyzer audit r2 N-5: (a) ⊆ (b) — (a) 위반은 언제나 (b) 위반이라 (a)는 독립 힘이 없다(전제 실현 반복 수 = r14_premise_a_iterations). \"1토큰 이상 진행\"은 iter_comp(k) comp 소속만 보며, extend > 0은 검사하지 않는다."
+ },
+ "caveats": [
+  "C1. \"Q7-C2a_fl PASS는 FN 기한문이 기다리는 요청의 입장을 막는 분기만 확인한다. 진행 중 덩어리를 혼자 계속시키는 분기(hold_new)의 일치는 이 구도에서 드물게만 실현된다(실현 횟수는 기술값).\"",
+  "C2. \"Q7-C1c_fl PASS는 '자리 빔 → 경계 정지' 분기만 확인한다. '자리 없음 → decode_park_refused' 분기는 이 구도에서 실현되지 않는다(FS 4×1024는 한 배치로 끝나 FL 정지 중에 다른 진행 중 덩어리가 생기지 않는다).\"",
+  "C3. \"닫힌 배치·한 노드·decoder 4개·FL 하나의 구도다. 기한문이 서빙 부하에서 맞게 켜진다는 근거가 아니다.\"",
+  "C4. \"Q7-C1c_fl PASS는 FS 기한을 30 s로 덮어써 urgent 정지 경로를 닫은 조건에서의 gate 정지 일치다. urgent 정지와 gate 정지가 경쟁하는 구도의 일치는 아니다.\""
+ ],
+ "disclosures": [
+  "C2 boot은 ITER_SYNC 0: FN 진행 중 마지막 덩어리 기술값(hold_new)은 '동기화 없음'.",
+  "C3 대 C4의 c1c 짝은 새 구도로 다시 재지 않았다(G5 옛 구도 PASS 1짝)."
+ ],
+ "cells_not_done": []
+}
