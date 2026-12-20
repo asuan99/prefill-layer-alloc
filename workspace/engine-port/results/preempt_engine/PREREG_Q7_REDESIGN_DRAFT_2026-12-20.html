@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8"><title>사전등록 초안: Q7 기한문 칸(C1c·C2a) 재설계</title>
 <style>body{font-family:system-ui,sans-serif;max-width:980px;margin:2em auto;line-height:1.6;padding:0 1em}table{border-collapse:collapse;margin:.6em 0}td,th{border:1px solid #bbb;padding:.3em .6em;vertical-align:top}th{background:#f2f2f2}code{background:#f5f5f5;padding:0 .2em}.tag{color:#a33;font-weight:600}.reg{background:#fffbe6;border-left:4px solid #d9a400;padding:.4em .8em}</style></head><body>
-<p class="tag">DRAFT rev0.2 · 미봉인 · 설계 감사 r2(마지막) GO-with-repairs 수리 반영 · 사용자 확인 대기 · 투자 관문 · 서빙 이득 인용 금지 · 예보는 [유도]</p>
+<p class="tag">DRAFT rev0.2(+12-20 구현 문구 정정) · 미봉인 · 설계 감사 r2(마지막) GO-with-repairs 수리 반영 · 사용자 확인 대기 · 투자 관문 · 서빙 이득 인용 금지 · 예보는 [유도]</p>
 <h1>사전등록 초안: Q7 기한문 칸(C1c·C2a) 재설계</h1>
 <p>작성 2026-12-20, preemptsim 트랙. 상위 등록 = <code>PREREG_COSTGATE_GATE_rev1_2026-12-19.html</code>(rev1.1) §8-4.
 근거 = G5 결과 <code>cg_runs/pdmux-preempt-engine-180cd92-20261219160505/analysis/CG_RESULT.json</code>, 결과 감사 r1 <code>VERDICT_costgate_result_r1_2026-12-20.md</code> 2절.
@@ -14,7 +14,7 @@ trial 안의 비용 기록은 2–3개뿐이었고, 모두 decoder 여유 1.49�
 
 <h2>2. 바꾸는 것과 바꾸지 않는 것</h2>
 <table>
-<tr><th>바꾸는 것</th><td>새 닫힌 프로그램 두 개 <code>c1c_fl</code>(C1 boot)·<code>c2a_fl</code>(C2 boot)를 <b>추가</b>한다. 옛 <code>c1c</code>·<code>c2a</code> 정의와 G5 분석기 경로는 그대로 둔다(G5 재현 보존, 감사 r1 MAJOR-6). 분석기는 프로그램 이름으로 갈라 새 실현 판정(4절)과 라벨 결합(5절)을 쓴다. 새 Job은 이 두 프로그램만 돈다.</td></tr>
+<tr><th>바꾸는 것</th><td>새 닫힌 프로그램 두 개 <code>c1c_fl</code>(C1 boot)·<code>c2a_fl</code>(C2 boot)를 <b>추가</b>한다. 옛 <code>c1c</code>·<code>c2a</code> 정의와 G5 분석기 경로는 그대로 둔다(G5 재현 보존, 감사 r1 MAJOR-6). <b>구현(2026-12-20 문구 정정, 등록 내용 불변)</b>: 두 프로그램과 판정·결합은 봉인된 G5 파일(cg_spec·cg_runner·cg_job.sh·cg_analyze·그 시험·CG_HARNESS_SHA256)을 고치지 않고 <i>새 파일</i>(<code>q7r_spec.py</code>·<code>q7r_runner.py</code>·<code>q7r_job.sh</code>·<code>q7r_analyze.py</code>·시험 2개)에 두며, G5 파일은 import만 한다 — G5 봉인이 계속 검증된다. 분석기는 프로그램 이름으로 갈라 새 실현 판정(4절)과 라벨 결합(5절)을 쓴다. 새 Job은 이 두 프로그램만 돈다.</td></tr>
 <tr><th>바꾸지 않는 것</th><td>엔진 바이트(preempt_pb 90d06dad), config(<code>preempt_config_nano_costgate_2026-12-18.json</code>, θ는 식이 만든 값 그대로, 여유 배수 1.1), boot env(C1 = PB+GATE+COST+MAX_PARKED 1+ITER_SYNC 1, C2 = GATE+COST+ITER_SYNC 0), decode-log 간격 1, 모순 검사(rev1.1 §3-4 C1c/C2a 문단, 분석기 <code>q7_gate</code>의 모순 목록), Q9 FAIL 계수 규칙(모든 Job의 모든 boot run).</td></tr>
 <tr><th>다시 돌리지 않는 것</th><td>C1a·C1b·C3/C4·M·L·R 칸. G5 라벨을 그대로 쓴다. C3 대 C4의 c1c 짝(옛 구도, PASS 1짝)은 새 구도로 다시 재지 않는다 — 새 구도는 K=1 동치의 근거가 아니다(공시).</td></tr>
 </table>
