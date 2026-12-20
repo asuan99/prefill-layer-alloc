@@ -41,7 +41,8 @@ layer span × token chunk 2차원 격자로 prefill을 실행하는 엔진과, �
 - **결정(2026-12-20, 사용자) 2차**: ① env 이름 `PDMUX_LAYERCHUNK_*` 그대로 확정. ② E3 판단식 수정 필요 — 끊을 수 없는 단위가 층 구간 하나만이 아니라 chunk도 포함되는 2차원 격자이므로 식을 그에 맞게 고친다. ③ 다른 prefill 끼움(E4) 검토 — 여러 요청을 배치 처리하므로 일부 요청은 옮기고 일부는 계속 실행해야 하는데, 둘이 한 배치에 있으면 동기화·재구성 문제가 생길 수 있음 → 확인. ④ 설계·구현 리뷰 진행 + GPU 정확성 게이트 PREREG 작성.
 - **결정(2026-12-20, 사용자)**: "새로운 워크트리를 기반으로 엔진 수정 진행 … 본 트랙에서는 2차원 격자에 대한 설계 및 엔진 수정을 최우선 사항으로" · 이름 `layerchunk` · 기준 preempt-sim HEAD. G6 봉인 파일(`preempt_pb.py`·`preempt_pb_scheduler.patch`)은 이 branch에서도 고치지 않음.
 ## 실행 중·미회수 Job
-- `pdmux-layerchunk-gate-8d5b014-20261220185902`(slug `job-2vxz7qq2slsd`, 커밋 `8d5b014c`, 봉인 바이트 = `4e33b4a0`, A100×1, 봉인 모드; 사용자 사전 지시로 감사 GO 뒤 재제출). boot 19, 약 2.3–3.8 h [유도]. 회수 전 `lcg_analyze.py` 커밋·감사(C1). 1차 Job `…a806f36-20261220183420` = 실패·회수(rc 16, boot 0, 경로 수리 `4e33b4a0`).
+- `pdmux-layerchunk-gate-0a0800c-20261220190243`(slug `job-v4o6i1fwbqz6`, 커밋 `0a0800ce`, 봉인 바이트 = `4e33b4a0`, image sglang-py312-runtime@4414b5f9 = preempt-engine Job과 같음, launch는 `PDMUX_VESSL_ENV=…/vessl.sg312.env` 필수). boot 19, 약 2.3–3.8 h [유도]. 회수 전 `lcg_analyze.py` 커밋·감사(C1).
+- 실패·회수: 1차 `…a806f36-20261220183420` rc 16(경로 resolve, 수리 `4e33b4a0`) · 2차 `…8d5b014-20261220185902` rc 13(py3.14 image로 제출한 운영 실수, 하네스 image 확인이 boot 전에 막음). 둘 다 boot 0·측정 0.
 ## 금지 서술 (링크만)
 범위 감사 r1 F1–F5(`results/preempt_sim/VERDICT_2d_grid_scope_r1_2026-12-20.md`) · 층 시간 M-a 인용 불가 · 식·[유도] 값 서빙 이득 인용 금지.
 ## 최근 로그
