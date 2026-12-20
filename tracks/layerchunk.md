@@ -22,12 +22,12 @@ layer span × token chunk 2차원 격자로 prefill을 실행하는 엔진과, �
 - 리뷰 수리 커밋 `4f94a494`(CPU): 출력 token logprob 분할 경로 통과(입력 logprob 등은 요청 단위 400 거부), boot 거부(piecewise·비flashinfer·preempt 런타임 동시), fuzz 0, flush_cache·가중치 갱신 칸 사이 거부, 카운터·boot 줄·summary·wall 기록. ENGINE_DIGEST A `8102d7cb`, A+preempt `16496f15`, off `8d8f6720`·preempt `8a1443fc` 불변. 회귀: 기준 5404fdee와 실패 집합 동일(67), 새 시험 56 OK. 미수리 공시: chunk 중 release_memory_occupation, handle_rpc_request.
 - **감사 판정(2026-12-20)**: 게이트 PREREG rev1 재감사 r2(상한) = 쓰인 그대로 NO-GO, 기계적 결함 4(D1 /health가 1-token 생성으로 순번 소비 · D2 AR FORCE 순번이 decode 요청에 걸림 · D3 server.log 초 해상도 · D4 거부 요청 abort prefill이 stock_fallback로 A3 boot INVALID), 수리 문언 R1–R10(`.../AUDIT_lcgate_prereg_r2_2026-12-20.md`). promote 필요: 예.
 ## 다음 행동
-1. 사용자 결정(아래) 뒤 PREREG rev1.1 → 하네스 → 하네스 감사 → 봉인 → dry-run.
+1. PREREG rev1.1(`results/layerchunk_gate/PREREG_LCGATE_rev1.1_DRAFT_2026-12-20.html`) → 하네스 → 하네스 감사 → 봉인 → dry-run → 사용자 승인.
 2. GPU 정확성 게이트 Job(launch.sh dry-run → 사용자 승인).
 3. 갈래 1(Nano PD-mux 출력 일치 게이트)은 이 트랙 우선순위 뒤.
 ## 사용자 결정 대기
-- 재감사 r2 처리: (A, 권고) R1–R10 문언 그대로 반영, 하네스 감사가 확인 / (B) 3차 규칙 감사(상한 위반) / (C) G8·G9를 빼고 따로 등록.
-- E3 chunk 축 식 위치: (가) chunk 축 고정 임계값 유지 + 층 축만 새 식 / (나) layerchunk 안에 chunk 축 판단 별도 사본 · 계수 측정을 게이트 Job에 붙일지(권고: PASS 뒤 별도).
+- E3 chunk 축 판단 위치 (가)/(나): 선택지별 차이 설명 요청됨(2026-12-20), 결정 대기.
+- **결정(2026-12-20, 사용자) 3차**: 계수 측정 = 게이트 PASS 뒤 별도 Job · 재감사 r2 = 권고 (A) R1–R10 문언 그대로 반영(PREREG rev1.1, 3차 규칙 감사 없음, 하네스 감사가 확인). promote 필요: 예.
 - **결정(2026-12-20, 사용자) 2차**: ① env 이름 `PDMUX_LAYERCHUNK_*` 그대로 확정. ② E3 판단식 수정 필요 — 끊을 수 없는 단위가 층 구간 하나만이 아니라 chunk도 포함되는 2차원 격자이므로 식을 그에 맞게 고친다. ③ 다른 prefill 끼움(E4) 검토 — 여러 요청을 배치 처리하므로 일부 요청은 옮기고 일부는 계속 실행해야 하는데, 둘이 한 배치에 있으면 동기화·재구성 문제가 생길 수 있음 → 확인. ④ 설계·구현 리뷰 진행 + GPU 정확성 게이트 PREREG 작성.
 - **결정(2026-12-20, 사용자)**: "새로운 워크트리를 기반으로 엔진 수정 진행 … 본 트랙에서는 2차원 격자에 대한 설계 및 엔진 수정을 최우선 사항으로" · 이름 `layerchunk` · 기준 preempt-sim HEAD. G6 봉인 파일(`preempt_pb.py`·`preempt_pb_scheduler.patch`)은 이 branch에서도 고치지 않음.
 ## 실행 중·미회수 Job
