@@ -30,7 +30,7 @@ layer span × token chunk 2차원 격자로 prefill을 실행하는 엔진과, �
 2. GPU 정확성 게이트 Job(launch.sh dry-run → 사용자 승인).
 3. 갈래 1(Nano PD-mux 출력 일치 게이트)은 이 트랙 우선순위 뒤.
 ## 사용자 결정 대기
-- 하네스 감사 R-1(F1) 처리: (A, 감사 권고) PREREG rev1.3에 V1 사망 경로 증거 규칙(조건 4개) + 하네스가 스트림 사건마다 (wall, completion_tokens) 기록 / (B) 엔진이 forward 전에 기록(E2 바이트 변경·리뷰·재봉인) / (C) 그대로, 예상 GATE INCOMPLETE 승인.
+- **결정(2026-12-21, 사용자) 7차**: 하네스 감사 R-1 = (A) 권고 — 엔진 불변, 하네스가 스트림 사건마다 (wall, completion_tokens) 기록 + PREREG rev1.3에 V1 사망 경로 증거 규칙(조건 4개). R-2–R-4 함께 수리 → 재감사 r2(마지막, 수리 diff만). promote 필요: 예.
 - E3 (가) 구현이 남긴 결정(급하지 않음, E3 GPU 측정 PREREG 때): `lost` 집합을 GATE와 공유(현재) vs 분리 · E1+preempt 조합 허용(현재, 끼움 없는 대조군) · 계수 측정 전 E3 실행 시 자리값 0 대신 보수값 · 경계당 끼움 횟수 상한 · E3 + no-reinit 변이 조합.
 - **결정(2026-12-21, 사용자) 6차**: G8 = (1) 게이트 판정에서 뺌. 근거 공시 = 입장 예약 구조 논증[유도](하네스 노트 §2)·CPU 시험 C5·I4, GPU 확인 주장 없음. AR boot 일정에서 제외(기술값 boot도 두지 않음 — 기본값). E3·E4 GPU 게이트에서 retract 항목 재등록(끼움 횟수 상한 없음·다른 prefill 입장으로 KV 압박이 실제로 생길 수 있음). 등록 변경은 하네스 감사가 확인(3차 결정 규칙). promote 필요: 예.
 - **결정(2026-12-21, 사용자) 5차**: (가) 엔진 코드는 별도 branch `layerchunk-e3`(worktree `../prefill-layer-alloc-layerchunk-e3`, 기준 `bcbb2721`)에서 지금 CPU로. E2 게이트는 `layerchunk` branch 바이트(`4f94a494`, 지문 `8102d7cb`)로 진행, PASS 뒤 병합. promote 필요: 예.
