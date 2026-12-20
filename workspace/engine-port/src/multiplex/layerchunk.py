@@ -1,6 +1,9 @@
-"""Chunk x layer grid prefill ("layerchunk") for the SGLang v0.5.10 standard scheduler loop -- stages E0-E2.
+"""Chunk x layer grid prefill ("layerchunk") for the SGLang v0.5.10 standard scheduler loop -- stages E0-E2 + E3 option (A).
 
 Design: reports/layerchunk/DESIGN_layerchunk_engine_2026-12-20.html rev0 (sections 2-6).  2026-12-20, engine-porter, CPU only.
+E3 option (A): reports/layerchunk/DESIGN_E3a_2026-12-21.html (2026-12-21, engine-porter, CPU only; user decision 2026-12-21:
+chunk-boundary decisions stay with the SEALED preempt_pb, constant theta; this module decides only at interior layer
+boundaries with the revised formula of DESIGN_E3_formula_E4_batch_split_2026-12-20.html sec 2.3 (A) / 2.4).
 Nothing here is a performance claim.  The GPU correctness gate (design sec 6) has NOT been run.
 
 OPT-IN, TWO LEVELS (same convention as preempt_pb.py)
@@ -16,7 +19,7 @@ WHAT IT DOES
   TpModelWorker.forward_batch_split_prefill -> ModelRunner.forward_split_prefill -> model.forward_split_prefill), one cell
   per scheduler iteration.  Between two cells of the same chunk the stock iteration body is NOT run (I2): no stash of the
   chunked request, no last_batch filter / merge, no admission, no preempt_pb hook.  The only thing that may run between
-  cells is a decode iteration of the running batch (E2 forced interleave here; E3 policy later, hook = `_interleave_wanted`).
+  cells is a decode iteration of the running batch (E2 forced interleave, or the E3 decode gate below).
   E1  fixed plan (PDMUX_LAYERCHUNK_PLAN) for every chunk, cells back to back.  Control arm = plan "56" (or "full"): ONE
       cell [0, L) through the same split path (no piecewise prefill graph on either arm).
       PDMUX_LAYERCHUNK_LEAD=k: a CUDA event is recorded after each non-final cell and the host waits on the event k cells
@@ -27,6 +30,24 @@ WHAT IT DOES
       `last` = a batch that continues no chunked request (batch.chunked_req is None).  <ordinal> counts split batches since
       boot from 0, GLOBALLY (not per request): the server's warmup request is the first split batch and consumes ordinal 0
       (and more if its prompt is chunked), so a harness must count warmup batches before choosing an ordinal.
+  E3  PDMUX_LAYERCHUNK_DECODE_GATE=1 + PDMUX_LAYERCHUNK_E3_CONFIG=<json> (option (A), DESIGN_E3a_2026-12-21.html): at every
+      INTERIOR layer boundary k (1 <= k <= K-1; a plan with one cell has none, so plan 56 never stops) the pure function
+      decide_layer_boundary evaluates
+          B_L(k)  = Q + delta * rho(X) + T_k(X) + omega
+          theta_L = m * (B_L(k) + s + [k == K-1] * (a1 J + a2 Jctx))      (= preempt_pb.cost_theta_g, imported)
+          urgent  = preempt_pb.decode_urgent(cfg, running views, now, lost, theta_g=theta_L)   (imported, unchanged)
+      urgent and the running batch non-empty -> ONE decode iteration, then the same boundary is decided again (the resumed
+      cell gets reinit, I3); otherwise the next cell.  Coefficients come ONLY from the config file (no default; a missing /
+      unknown / non-finite key refuses the boot); a config with "_status": "prior" holds [derived] FLOP-prior placeholders
+      (scripts/layerchunk/make_e3_prior_config.py) until the coefficient Job.  LEAD must be 0 or 1 (Q is bounded by it);
+      FORCE, the mutation switches and E3 are mutually exclusive.  E3 imports preempt_pb.py (sibling module): it needs the
+      build with BOTH opt-ins (PDMUX_PREEMPT_ENGINE=1 PDMUX_LAYERCHUNK_ENGINE=1), refused otherwise.
+  preempt_pb combination (DESIGN_E3a sec 4; review r1 m5 lifted ONLY here): PDMUX_PREEMPT_PB and/or PDMUX_PREEMPT_GATE
+      (constant theta arms Pb / N6 / Pd) with E1 or E3.  Refused: any preempt flag with E2 FORCE (measurement contamination);
+      PDMUX_PREEMPT_COST / _COST_LOG / _ITER_SYNC with PDMUX_LAYERCHUNK=1 at all (their K = 1 block time / per-iteration sync
+      are not what the grid runs; option (B) territory).  The preempt hooks run only at chunk boundaries (I2); the only
+      preempt state this module touches is the gate's `lost` set, which E3 updates through decode_urgent exactly as the
+      gate would at that instant (GATE on; with PB alone E3 keeps its own set).  preempt_pb.py is not modified.
 
 RECORDS (PDMUX_LAYERCHUNK_LOG, JSONL; nothing is written without it)
   every record: ev, t (perf_counter), wall (time.time(), to join with server.log).
@@ -40,8 +61,11 @@ RECORDS (PDMUX_LAYERCHUNK_LOG, JSONL; nothing is written without it)
             SUMMARY_MIN_S seconds; and once at interpreter exit (atexit) if anything changed since the last one.
   stock_fallback / reject_request / refuse_inflight / refuse_flush / pause_downgraded / abort_inflight: per event, with
             reason and rids.
-  preempt_pb  ANY preempt_pb runtime flag (PDMUX_PREEMPT_PB / _GATE / _COST / _COST_LOG / _ITER_SYNC) together with
-      PDMUX_LAYERCHUNK=1 is refused at boot until E3 (review r1 m5: the combination is untested), also a live controller.
+  e3        (DECODE_GATE only) one record per decision at an interior boundary: every input of the formula (Q, delta,
+            rho, T_k, omega, B_L, s, joins, jctx, theta_L), n_running, ctx, min_slack, lost before / after, lost_shared,
+            urgent, outcome (decode | cell | decode_empty | no_running) and the counters.  The boot record carries the E3
+            config echo (incl. _status / _source) and the preempt combination (mode, lost_shared).  With DECODE_GATE unset
+            every record, counter and echo key is the E0-E2 one (no new key).
 
 INVARIANTS (design sec 3) and where they hold
   I1  runtime off: maybe_create_layerchunk_controller -> None; hooks are `self._pdmux_lc is not None and ...`.
@@ -70,8 +94,9 @@ UNSUPPORTED
     --enable-pdmux, schedule policy other than fcfs, mamba extra_buffer, SGLANG_TEST_RETRACT) plus attention CP / DP attention,
     ngram embedding, non-generation models, a model without forward_split_prefill, SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY,
     piecewise CUDA graph enabled (pass --disable-piecewise-cuda-graph on EVERY arm), a prefill or decode attention backend
-    other than flashinfer (reinit sufficiency was read for flashinfer + Mamba2 only), any preempt_pb runtime flag,
-    PDMUX_LAYERCHUNK_DECODE_GATE (E3, not in this build).
+    other than flashinfer (reinit sufficiency was read for flashinfer + Mamba2 only), preempt_pb flags outside the combination
+    above, E3 with: FORCE / a mutation switch / LEAD unset or > 1 / a config whose layer_types differ from the model's
+    hybrid_override_pattern / tpot_s different from the live preempt config / largest decode step >= tpot.
   per request (handle_generate_request, BEFORE the request can join a chunk; the stock invalid-request path:
     req.set_finish_with_abort(msg) -> 400 BadRequestError to that client, the server keeps running): input-token logprobs
     (return_logprob with 0 <= logprob_start_len < prompt length), prefill-only (max_new_tokens = 0), grammar (json_schema /
@@ -93,6 +118,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import sys
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -106,7 +132,8 @@ ENV_ON = "PDMUX_LAYERCHUNK"                      # runtime opt-in
 ENV_PLAN = "PDMUX_LAYERCHUNK_PLAN"               # "full" | "56" | "14,28,42" | "every:K"
 ENV_LEAD = "PDMUX_LAYERCHUNK_LEAD"               # issue-lead limit in cells (int >= 0), unset = none
 ENV_FORCE = "PDMUX_LAYERCHUNK_FORCE"             # E2: SEL:LAYER:D
-ENV_DECODE_GATE = "PDMUX_LAYERCHUNK_DECODE_GATE"  # E3: refused in this build
+ENV_DECODE_GATE = "PDMUX_LAYERCHUNK_DECODE_GATE"  # E3 (A): 1 = decode-urgent interleave at interior layer boundaries
+ENV_E3_CONFIG = "PDMUX_LAYERCHUNK_E3_CONFIG"      # E3: coefficient JSON (required with DECODE_GATE=1, refused without)
 ENV_LOG = "PDMUX_LAYERCHUNK_LOG"                 # JSONL path (per-cell records only when set)
 ENV_LOG_GPU = "PDMUX_LAYERCHUNK_LOG_GPU"         # 1 = timed CUDA event pair per cell (needs LOG)
 ENV_MUT_NO_REINIT = "PDMUX_LAYERCHUNK_MUT_NO_REINIT"
@@ -114,12 +141,15 @@ ENV_MUT_NO_STASH_SKIP = "PDMUX_LAYERCHUNK_MUT_NO_STASH_SKIP"
 ENV_MUT_GATE = "PDMUX_LAYERCHUNK_MUTATION_GATE"
 ENV_PREFIX = "PDMUX_LAYERCHUNK_"
 SUMMARY_MIN_S = 1.0                              # rate limit of the idle summary record (seconds, perf_counter)
-RUNTIME_ENVS = (ENV_PLAN, ENV_LEAD, ENV_FORCE, ENV_DECODE_GATE, ENV_LOG, ENV_LOG_GPU, ENV_MUT_NO_REINIT,
+RUNTIME_ENVS = (ENV_PLAN, ENV_LEAD, ENV_FORCE, ENV_DECODE_GATE, ENV_E3_CONFIG, ENV_LOG, ENV_LOG_GPU, ENV_MUT_NO_REINIT,
                 ENV_MUT_NO_STASH_SKIP, ENV_MUT_GATE)
-# == preempt_pb.ENV_PB / ENV_GATE / ENV_COST / ENV_COST_LOG / ENV_ITER_SYNC (pinned by a test).  Any of them on + PDMUX_LAYERCHUNK=1
-# is refused until E3 (review r1 m5).
+# == preempt_pb.ENV_PB / ENV_GATE / ENV_COST / ENV_COST_LOG / ENV_ITER_SYNC (pinned by a test).  DESIGN_E3a sec 4: PB / GATE
+# (constant theta) may be combined with E1 / E3; COST / COST_LOG / ITER_SYNC never; any of them with E2 FORCE never.
 PREEMPT_RUNTIME_ENVS = ("PDMUX_PREEMPT_PB", "PDMUX_PREEMPT_GATE", "PDMUX_PREEMPT_COST", "PDMUX_PREEMPT_COST_LOG",
                         "PDMUX_PREEMPT_ITER_SYNC")
+PREEMPT_COMBINABLE_ENVS = PREEMPT_RUNTIME_ENVS[:2]
+PREEMPT_REFUSED_ENVS = PREEMPT_RUNTIME_ENVS[2:]
+E3_COUNTERS = ("e3_evals", "e3_decode", "e3_decode_empty", "e3_no_running", "e3_lost_added")
 # Scheduler request types refused with a failure response while a chunk is in flight (review r1 N3): input class name ->
 # (output class name in sglang.srt.managers.io_struct, keyword for the message).
 INFLIGHT_REFUSED_REQS = {
@@ -214,6 +244,254 @@ class ForceSpec:
         return ordinal == int(self.sel)
 
 
+# ------------------------------------------------------------------ E3 option (A): coefficients + pure decision function
+# DESIGN_E3a_2026-12-21.html sec 2-3; formula DESIGN_E3_formula_E4_batch_split_2026-12-20.html sec 2.2-2.4.  Everything below
+# up to LayerChunkConfig is PURE (no engine object, no clock, no env): the controller gathers the inputs per boundary and
+# calls decide_layer_boundary.  Option (B) (chunk-boundary decisions owned here) adds a second boundary kind to the same
+# inputs; nothing below assumes the boundary is interior except decide_layer_boundary's argument check.
+E3_SCHEMA = "layerchunk_e3_config/v1"
+E3_STATUSES = ("prior", "measured")
+E3_Q_MODES = ("bound", "query")
+E3_ATTN = "*"                                   # hybrid_override_pattern symbol of an attention layer (the only quadratic one)
+E3_KEYS = ("schema", "layer_types", "cell_model", "omega_s", "rho", "q_mode", "decode_model", "cost_margin", "tpot_s")
+E3_CELL_KEYS = ("kappa_s_per_tok", "lambda_A_s_per_tok2", "eta_s")
+E3_RHO_KEYS = ("r0_s", "r1_s_per_prefix_tok")
+E3_DECODE_KEYS = ("a0_s", "a1_s_per_req", "a2_s_per_tok")
+
+
+def _num(x, what: str, positive: bool = False) -> float:
+    if isinstance(x, bool) or not isinstance(x, (int, float)):
+        raise ValueError(f"{ENV_E3_CONFIG}: {what} must be a number (got {x!r})")
+    v = float(x)
+    if v != v or v in (float("inf"), float("-inf")):
+        raise ValueError(f"{ENV_E3_CONFIG}: {what} must be finite (got {x!r})")
+    if v < 0 or (positive and v == 0):
+        raise ValueError(f"{ENV_E3_CONFIG}: {what} must be {'> 0' if positive else '>= 0'} (got {x!r})")
+    return v
+
+
+def _exact_keys(d: Any, keys: Tuple[str, ...], what: str) -> Dict[str, Any]:
+    """Every key present, no unknown key ('_'-prefixed keys are comments).  Never a default."""
+    if not isinstance(d, dict):
+        raise ValueError(f"{ENV_E3_CONFIG}: {what} must be an object")
+    have = {k for k in d if not str(k).startswith("_")}
+    missing, unknown = sorted(set(keys) - have), sorted(have - set(keys))
+    if missing or unknown:
+        raise ValueError(f"{ENV_E3_CONFIG}: {what}: missing key(s) {missing}, unknown key(s) {unknown} (no defaults)")
+    return d
+
+
+@dataclass(frozen=True)
+class E3Model:
+    """Coefficients of the revised formula (all seconds).  Per layer l of type t = layer_types[l]:
+         time_l(X) = eta[t] + sum_r kappa[t] * c_r + [t == '*'] * lambda_A * ((o_r + c_r)^2 - o_r^2)
+       rho(X) = r0 + r1 * sum_r o_r ; s = a0 + a1 b + a2 ctx ; theta = cost_margin * (...).  Attribute names a0 / a1 / a2 /
+       cost_margin are the ones preempt_pb.cost_step / cost_theta_g read (duck-typed config)."""
+    layer_types: str
+    kappa: Tuple[Tuple[str, float], ...]
+    lambda_A: float
+    eta: Tuple[Tuple[str, float], ...]
+    omega: float
+    r0: float
+    r1: float
+    q_mode: str
+    a0: float
+    a1: float
+    a2: float
+    cost_margin: float
+    tpot: float
+    status: str
+    source: Tuple[Tuple[str, str], ...] = ()
+    path: Optional[str] = None
+    sha256: Optional[str] = None
+
+    @classmethod
+    def from_json(cls, js: Any, path: Optional[str] = None, sha256: Optional[str] = None) -> "E3Model":
+        _exact_keys(js, E3_KEYS, "top level")
+        if js["schema"] != E3_SCHEMA:
+            raise ValueError(f"{ENV_E3_CONFIG}: schema must be {E3_SCHEMA!r} (got {js['schema']!r})")
+        st = js.get("_status")
+        if st not in E3_STATUSES:
+            raise ValueError(f"{ENV_E3_CONFIG}: _status must be one of {E3_STATUSES} (got {st!r}); 'prior' = [derived] "
+                             "placeholders until the coefficient Job")
+        lt = js["layer_types"]
+        if not isinstance(lt, str) or not lt:
+            raise ValueError(f"{ENV_E3_CONFIG}: layer_types must be a non-empty pattern string")
+        cm = _exact_keys(js["cell_model"], E3_CELL_KEYS, "cell_model")
+        types = sorted(set(lt))
+        kap = _exact_keys(cm["kappa_s_per_tok"], tuple(types), "cell_model.kappa_s_per_tok (one key per layer type)")
+        eta = _exact_keys(cm["eta_s"], tuple(types), "cell_model.eta_s (one key per layer type)")
+        rho = _exact_keys(js["rho"], E3_RHO_KEYS, "rho")
+        dm = _exact_keys(js["decode_model"], E3_DECODE_KEYS, "decode_model")
+        q = js["q_mode"]
+        if q not in E3_Q_MODES:
+            raise ValueError(f"{ENV_E3_CONFIG}: q_mode must be one of {E3_Q_MODES} (got {q!r})")
+        src = js.get("_source", {})
+        return cls(layer_types=lt,
+                   kappa=tuple((t, _num(kap[t], f"kappa_s_per_tok[{t!r}]")) for t in types),
+                   lambda_A=_num(cm["lambda_A_s_per_tok2"], "lambda_A_s_per_tok2"),
+                   eta=tuple((t, _num(eta[t], f"eta_s[{t!r}]")) for t in types),
+                   omega=_num(js["omega_s"], "omega_s"), r0=_num(rho["r0_s"], "rho.r0_s"),
+                   r1=_num(rho["r1_s_per_prefix_tok"], "rho.r1_s_per_prefix_tok"), q_mode=q,
+                   a0=_num(dm["a0_s"], "decode_model.a0_s"), a1=_num(dm["a1_s_per_req"], "decode_model.a1_s_per_req"),
+                   a2=_num(dm["a2_s_per_tok"], "decode_model.a2_s_per_tok"),
+                   cost_margin=_num(js["cost_margin"], "cost_margin", positive=True),
+                   tpot=_num(js["tpot_s"], "tpot_s", positive=True), status=st,
+                   source=tuple(sorted((str(k), str(v)) for k, v in (src.items() if isinstance(src, dict) else ()))),
+                   path=path, sha256=sha256)
+
+    @classmethod
+    def load(cls, path: str) -> "E3Model":
+        import hashlib
+
+        with open(path, "rb") as fh:
+            raw = fh.read()
+        try:
+            js = json.loads(raw.decode("utf-8"))
+        except ValueError as e:
+            raise ValueError(f"{ENV_E3_CONFIG}={path!r}: not JSON ({e})")
+        return cls.from_json(js, path=path, sha256=hashlib.sha256(raw).hexdigest())
+
+    def echo(self) -> Dict[str, Any]:
+        return {"status": self.status, "path": self.path, "sha256": self.sha256, "layer_types": self.layer_types,
+                "kappa_s_per_tok": dict(self.kappa), "lambda_A_s_per_tok2": self.lambda_A, "eta_s": dict(self.eta),
+                "omega_s": self.omega, "rho": {"r0_s": self.r0, "r1_s_per_prefix_tok": self.r1}, "q_mode": self.q_mode,
+                "decode_model": {"a0_s": self.a0, "a1_s_per_req": self.a1, "a2_s_per_tok": self.a2},
+                "cost_margin": self.cost_margin, "tpot_s": self.tpot, "source": dict(self.source)}
+
+
+@dataclass(frozen=True)
+class CellCoef:
+    """Per-cell sums of the per-layer coefficients: T(X; a, b) = eta + kappa * sum c + lam * sum((o + c)^2 - o^2)."""
+    a: int
+    b: int
+    eta: float
+    kappa: float
+    n_attn: int
+    lam: float
+
+
+def cell_coefs(model: E3Model, cells: Tuple[Tuple[int, int], ...]) -> Tuple[CellCoef, ...]:
+    kap, eta = dict(model.kappa), dict(model.eta)
+    out = []
+    for a, b in cells:
+        lt = model.layer_types[a:b]
+        if len(lt) != b - a:
+            raise ValueError(f"layer_types has {len(model.layer_types)} layers, cell [{a},{b}) is outside")
+        n_attn = lt.count(E3_ATTN)
+        out.append(CellCoef(a=a, b=b, eta=sum(eta[t] for t in lt), kappa=sum(kap[t] for t in lt), n_attn=n_attn,
+                            lam=model.lambda_A * n_attn))
+    return tuple(out)
+
+
+def interior_boundaries(cells: Tuple[Tuple[int, int], ...]) -> Tuple[int, ...]:
+    """Indices k of the cells that start at an interior layer boundary (decision points): 1..K-1.  Empty for one cell."""
+    return tuple(range(1, len(cells)))
+
+
+def cell_time(cc: CellCoef, reqs: Tuple[Tuple[int, int], ...]) -> float:
+    """G(X; a, b): reqs = ((o_r prefix, c_r chunk tokens), ...)."""
+    lin = sum(c for _, c in reqs)
+    quad = sum((o + c) * (o + c) - o * o for o, c in reqs)
+    return cc.eta + cc.kappa * lin + cc.lam * quad
+
+
+def rho_time(model: E3Model, reqs: Tuple[Tuple[int, int], ...]) -> float:
+    return model.r0 + model.r1 * sum(o for o, _ in reqs)
+
+
+@dataclass(frozen=True)
+class LayerBoundaryInputs:
+    """Everything decide_layer_boundary reads, explicit (logged as is).  k = index of the NEXT cell, K = cells per chunk."""
+    k: int
+    K: int
+    reqs: Tuple[Tuple[int, int], ...]           # X: (prefix o_r, chunk tokens c_r) per request
+    joins: int                                   # requests of X whose prefill ends with this chunk (J)
+    jctx: int                                    # sum of their prompt lengths (Jctx)
+    dirty: bool                                  # delta: another forward ran since the last cell (resume needs rho, I3)
+    q_s: float                                   # Q: issued, unfinished cell time at the decision (controller: q_backlog)
+    running: Tuple[Tuple[int, int], ...]         # (prompt length, output tokens) per running request
+
+
+def q_backlog(lead: int, q_mode: str, dirty: bool, prev_cell_s: float, prev_done: Optional[bool]) -> float:
+    """Q bound.  LEAD 0: the host waited on the cell it issued -> 0.  After an interleaved decode its result processing
+    synchronized the stream (next_token_ids.tolist()) -> 0.  LEAD 1: at most the previous cell is outstanding -> its time
+    T_{k-1} ('bound'), or 0 if its event already completed ('query')."""
+    if lead == 0 or dirty:
+        return 0.0
+    if lead != 1:
+        raise ValueError("E3 needs LEAD 0 or 1")
+    if q_mode == "query" and prev_done:
+        return 0.0
+    return prev_cell_s
+
+
+def layer_boundary_terms(model: E3Model, coefs: Tuple[CellCoef, ...], inp: LayerBoundaryInputs, pp: Any) -> Dict[str, Any]:
+    """theta_L(k) and its terms.  pp = the preempt_pb module (cost_step / cost_theta_g, imported pure functions)."""
+    T_k = cell_time(coefs[inp.k], inp.reqs)
+    rho = rho_time(model, inp.reqs) if inp.dirty else 0.0
+    B = inp.q_s + rho + T_k + model.omega
+    s = pp.cost_step(model, inp.running)
+    final_next = inp.k == inp.K - 1
+    J, Jc = (inp.joins, inp.jctx) if final_next else (0, 0)
+    theta = pp.cost_theta_g(model, B, s, J, Jc)
+    return {"k": inp.k, "K": inp.K, "a": coefs[inp.k].a, "b": coefs[inp.k].b, "Q": inp.q_s, "dirty": inp.dirty, "rho": rho,
+            "T_k": T_k, "omega": model.omega, "B_L": B, "s": s, "final_next": final_next, "joins": J, "jctx": Jc,
+            "join_s": model.a1 * J + model.a2 * Jc, "theta_L": theta}
+
+
+def decide_layer_boundary(model: E3Model, coefs: Tuple[CellCoef, ...], inp: LayerBoundaryInputs, views: List[Any],
+                          now: float, lost: set, slack_cfg: Any, pp: Any) -> Tuple[bool, Dict[str, Any]]:
+    """(urgent, terms).  urgent = preempt_pb.decode_urgent(slack_cfg, views, now, lost, theta_g=theta_L) -- the sealed
+    function, unchanged: a view with slack < 0 is added to `lost` (mutated), exactly as the N6 gate does."""
+    if not 1 <= inp.k <= inp.K - 1:
+        raise ValueError(f"E3 option (A) decides at interior boundaries only (k={inp.k}, K={inp.K})")
+    terms = layer_boundary_terms(model, coefs, inp, pp)
+    n0 = len(lost)
+    urgent = pp.decode_urgent(slack_cfg, views, now, lost, theta_g=terms["theta_L"])
+    ms = None
+    for v in views:
+        if v.rid in lost:
+            continue
+        x = pp.slack(slack_cfg, v, now)
+        if x >= 0 and (ms is None or x < ms):
+            ms = x
+    terms.update(urgent=urgent, min_slack=ms, lost_before=n0, lost_after=len(lost))
+    return urgent, terms
+
+
+@dataclass(frozen=True)
+class SlackCfg:
+    """What preempt_pb.slack reads for a request WITH a first token (first_token + g * tpot - now).  Used only without a live
+    preempt controller; views without a first token are not scored there (counted, see _e3_views)."""
+    tpot: float
+    theta_g: Optional[float] = None
+
+
+def _preempt_module():
+    """The sealed preempt_pb module (pure functions only): the installed package, else the sibling file (src mirror / CPU)."""
+    try:
+        from sglang.srt.multiplex import preempt_pb as pp   # type: ignore
+
+        return pp
+    except Exception:
+        pass
+    import importlib.util
+
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "preempt_pb.py")
+    if not os.path.exists(path):
+        raise ValueError(f"{ENV_DECODE_GATE}=1 imports preempt_pb.decode_urgent, but preempt_pb.py is not installed: build "
+                         "with PDMUX_PREEMPT_ENGINE=1 and PDMUX_LAYERCHUNK_ENGINE=1")
+    name = "_layerchunk_preempt_pb"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod              # dataclasses resolve annotations through sys.modules
+    spec.loader.exec_module(mod)
+    return mod
+
+
 @dataclass
 class LayerChunkConfig:
     plan: LayerPlan
@@ -223,6 +501,8 @@ class LayerChunkConfig:
     log_gpu: bool = False
     mut_no_reinit: bool = False
     mut_no_stash_skip: bool = False
+    e3: Optional[E3Model] = None                 # DECODE_GATE=1 (option (A)); None = E0-E2 behaviour byte for byte
+    preempt_envs: Tuple[str, ...] = ()           # combinable preempt_pb runtime flags that are on (PB / GATE)
 
     @classmethod
     def from_env(cls, env: Optional[Dict[str, str]] = None) -> Optional["LayerChunkConfig"]:
@@ -237,8 +517,6 @@ class LayerChunkConfig:
         unknown = [k for k in set_names if k not in RUNTIME_ENVS]
         if unknown:
             raise ValueError(f"unknown {ENV_PREFIX}* variable(s): {', '.join(unknown)}")
-        if env.get(ENV_DECODE_GATE, "").strip():
-            raise ValueError(f"{ENV_DECODE_GATE} (E3 decode-urgent layer stop) is not in this build")
         plan = LayerPlan.parse(env.get(ENV_PLAN))
         lead_s = env.get(ENV_LEAD, "").strip()
         lead = None
@@ -261,17 +539,43 @@ class LayerChunkConfig:
             raise ValueError(f"{ENV_MUT_GATE}=1 without a mutation switch")
         if mnr and force is None:
             raise ValueError(f"{ENV_MUT_NO_REINIT}=1 needs {ENV_FORCE} (no interleave = nothing to mutate)")
-        pe = [n for n in PREEMPT_RUNTIME_ENVS if env.get(n, "").strip() not in ("", "0")]
-        if pe:
-            raise ValueError(f"{ENV_ON}=1 together with preempt_pb runtime flag(s) {', '.join(pe)}: the combination is "
-                             "refused until E3 (untested; review r1 m5)")
+        e3 = None
+        dg = _flag(env, ENV_DECODE_GATE)
+        e3_path = env.get(ENV_E3_CONFIG, "").strip()
+        if dg:
+            if not e3_path:
+                raise ValueError(f"{ENV_DECODE_GATE}=1 needs {ENV_E3_CONFIG} (coefficient JSON; there are no defaults)")
+            if force is not None:
+                raise ValueError(f"{ENV_DECODE_GATE}=1 and {ENV_FORCE} are exclusive (policy vs fixed-order measurement)")
+            if mnr or mns:
+                raise ValueError(f"{ENV_DECODE_GATE}=1 with a mutation switch: mutations are E2 gate arms only")
+            if lead is None or lead > 1:
+                raise ValueError(f"{ENV_DECODE_GATE}=1 needs {ENV_LEAD}=0 or 1 (got {lead}): the issue backlog Q enters B_L")
+            e3 = E3Model.load(e3_path)
+        elif e3_path:
+            raise ValueError(f"{ENV_E3_CONFIG} set but {ENV_DECODE_GATE} is not 1")
+        on_pe = [n for n in PREEMPT_RUNTIME_ENVS if env.get(n, "").strip() not in ("", "0")]
+        bad_pe = [n for n in on_pe if n in PREEMPT_REFUSED_ENVS]
+        if bad_pe:
+            raise ValueError(f"{ENV_ON}=1 together with preempt_pb runtime flag(s) {', '.join(bad_pe)}: refused (K = 1 block "
+                             "time / per-iteration sync; DESIGN_E3a sec 4)")
+        if on_pe and force is not None:
+            raise ValueError(f"{ENV_FORCE} together with preempt_pb runtime flag(s) {', '.join(on_pe)}: refused (E2 is a "
+                             "fixed-order measurement; DESIGN_E3a sec 4)")
+        if on_pe and (mnr or mns):
+            raise ValueError(f"a mutation switch together with preempt_pb runtime flag(s) {', '.join(on_pe)}: refused")
         return cls(plan=plan, lead=lead, force=force, log_path=log_path, log_gpu=log_gpu, mut_no_reinit=mnr,
-                   mut_no_stash_skip=mns)
+                   mut_no_stash_skip=mns, e3=e3, preempt_envs=tuple(on_pe))
 
     def echo(self) -> Dict[str, Any]:
-        return {"plan": self.plan.spec, "lead": self.lead,
-                "force": (None if self.force is None else f"{self.force.sel}:{self.force.layer}:{self.force.n_decode}"),
-                "log_gpu": self.log_gpu, "mut_no_reinit": self.mut_no_reinit, "mut_no_stash_skip": self.mut_no_stash_skip}
+        out = {"plan": self.plan.spec, "lead": self.lead,
+               "force": (None if self.force is None else f"{self.force.sel}:{self.force.layer}:{self.force.n_decode}"),
+               "log_gpu": self.log_gpu, "mut_no_reinit": self.mut_no_reinit, "mut_no_stash_skip": self.mut_no_stash_skip}
+        if self.e3 is not None:                  # keys exist only with DECODE_GATE=1 (E0-E2 boot records unchanged)
+            out["e3"] = self.e3.echo()
+        if self.preempt_envs:
+            out["preempt_envs"] = list(self.preempt_envs)
+        return out
 
 
 # ------------------------------------------------------------------ CUDA events behind a tiny interface (CPU tests inject a fake)
@@ -327,6 +631,9 @@ class Active:
     reinits: int = 0
     lead_q: Deque[Any] = field(default_factory=deque)
     cell: Optional[Dict[str, Any]] = None
+    e3_x: Tuple[Tuple[int, int], ...] = ()      # E3: (prefix, chunk tokens) per request of the batch, fixed at formation
+    e3_joins: int = 0
+    e3_jctx: int = 0
 
 
 def _nbytes(t) -> int:
@@ -366,6 +673,20 @@ class LayerChunkController:
             raise ValueError(f"{ENV_MUT_NO_STASH_SKIP}=1 needs a plan with >= 2 cells (got {cfg.plan.spec!r})")
         if (cfg.lead is not None or cfg.log_gpu) and self.events is None:
             raise ValueError("lead limit / GPU log need an event backend")
+        self.e3 = cfg.e3
+        self.pb = None                      # live preempt_pb controller (validate), read-only except the gate's `lost` set
+        if self.e3 is not None:
+            if len(self.e3.layer_types) != self.L:
+                raise ValueError(f"{ENV_E3_CONFIG}: layer_types has {len(self.e3.layer_types)} layers, model has {self.L}")
+            self._e3_coefs = cell_coefs(self.e3, self.cells)
+            self._e3_points = frozenset(interior_boundaries(self.cells))
+            self.pp = _preempt_module()
+            self._lost_own: set = set()
+            self._lost_shared = False
+            self._slack_cfg: Any = SlackCfg(tpot=self.e3.tpot)
+            self.e3_clock: Callable[[], float] = clock
+            for k in E3_COUNTERS:
+                self.c[k] = 0
 
     # ---- validation (construction: every attribute exists after Scheduler.__init__ reached the hook)
     def validate(self, s) -> None:
@@ -411,11 +732,61 @@ class LayerChunkController:
         backends = _attention_backends(s)
         chk(any(b != "flashinfer" for b in backends),
             f"attention backend(s) {backends} (prefill, decode): only flashinfer (reinit read for flashinfer + Mamba2)")
-        chk(getattr(s, "_pdmux_pb", None) is not None, "an active preempt_pb controller (refused until E3)")
+        pb = getattr(s, "_pdmux_pb", None)
+        self._validate_preempt(s, pb, chk)
+        if self.e3 is not None:
+            self._validate_e3(s, pb, chk)
         if bad:
             raise RuntimeError("PDMUX layerchunk unsupported with: " + ", ".join(bad))
+        extra: Dict[str, Any] = {}
+        if pb is not None:
+            self.pb = pb
+            extra["preempt"] = {"mode": pb.cfg.mode, "theta_g": pb.cfg.theta_g, "theta_p": pb.cfg.theta_p,
+                                "max_parked": pb.cfg.max_parked}
+        if self.e3 is not None:
+            if pb is not None:
+                self._slack_cfg = pb.cfg
+                self.e3_clock = pb.clock
+                self._lost_shared = bool(pb.cfg.gate)
+            extra["e3"] = {"lost_shared": self._lost_shared, "interior_boundaries": sorted(self._e3_points),
+                           "status": self.e3.status}
+            if self.e3.status == "prior":
+                logger.warning("PDMUX layerchunk E3: coefficients are [derived] FLOP-prior PLACEHOLDERS (%s); no decision of "
+                               "this run is a measured-coefficient decision", self.e3.path)
         self._emit("boot", plan=self.cfg.plan.spec, config=self.cfg.echo(), n_layers=self.L,
-                   cells=[list(c) for c in self.cells])
+                   cells=[list(c) for c in self.cells], **extra)
+
+    def _validate_preempt(self, s, pb, chk) -> None:
+        """DESIGN_E3a sec 4: a live preempt controller only as the constant-theta Pb / N6 / Pd arm, with E1 or E3."""
+        envs = self.cfg.preempt_envs
+        if pb is None:
+            chk(bool(envs), f"preempt_pb flag(s) {list(envs)} set but no preempt controller exists (tree built without "
+                            "PDMUX_PREEMPT_ENGINE=1: the flags would be read by nothing)")
+            return
+        pc = getattr(pb, "cfg", None)
+        chk(not envs, "a live preempt_pb controller while no PDMUX_PREEMPT_PB / _GATE flag is visible to layerchunk")
+        chk(pc is None or bool(getattr(pc, "cost", False) or getattr(pc, "cost_log", False) or getattr(pc, "iter_sync", False)),
+            "preempt_pb COST / COST_LOG / ITER_SYNC (refused with layerchunk, DESIGN_E3a sec 4)")
+        chk(self.cfg.force is not None, "preempt_pb with E2 FORCE")
+        chk(self.cfg.mut_no_reinit or self.cfg.mut_no_stash_skip, "preempt_pb with a mutation switch")
+
+    def _validate_e3(self, s, pb, chk) -> None:
+        e3 = self.e3
+        hf = getattr(getattr(s, "model_config", None), "hf_config", None)
+        try:
+            pat = getattr(hf, "hybrid_override_pattern", None)
+        except Exception:
+            pat = None
+        chk(not isinstance(pat, str), "E3: the model's hybrid_override_pattern is not readable (layer_types unverifiable)")
+        chk(isinstance(pat, str) and pat != e3.layer_types,
+            f"E3: config layer_types {e3.layer_types!r} != model hybrid_override_pattern {pat!r}")
+        if pb is not None:
+            chk(float(pb.cfg.tpot) != e3.tpot, f"E3: tpot_s {e3.tpot} != live preempt config tpot {pb.cfg.tpot}")
+        mrr, mtt = getattr(s, "max_running_requests", None), getattr(s, "max_total_num_tokens", None)
+        chk(mrr is None or mtt is None, "E3: scheduler max_running_requests / max_total_num_tokens unknown")
+        if mrr is not None and mtt is not None:
+            s_max = e3.a0 + e3.a1 * int(mrr) + e3.a2 * int(mtt)
+            chk(not s_max < e3.tpot, f"E3: largest modelled decode step {s_max:.6f} s >= tpot {e3.tpot:.6f} s")
 
     # ---- records
     def _emit(self, ev: str, **kw) -> None:
@@ -476,6 +847,8 @@ class LayerChunkController:
         f = self.cfg.force
         stop = f.layer if (f is not None and f.selects(ordinal, batch)) else None
         self.active = Active(batch=batch, cells=self.cells, ordinal=ordinal, t_formed=self.clock(), stop_after=stop)
+        if self.e3 is not None:
+            self._e3_formed(self.active, batch)
         batch.split_forward_count = self.cells[0][1] - self.cells[0][0]
         self.c["chunks"] += 1
         return batch
@@ -568,6 +941,8 @@ class LayerChunkController:
         if self.cfg.mut_no_stash_skip and s.chunked_req is not None:     # MUTATION: breaks I2
             s.stash_chunked_request(s.chunked_req)
             self.c["mut_stash"] += 1
+        if self.e3 is not None:
+            return self._e3_between(s, a)
         if self._interleave_wanted(s, a) > 0:
             rb = s.running_batch
             if not rb.is_empty() and not rb.is_prefill_only:
@@ -584,9 +959,88 @@ class LayerChunkController:
         return a.batch
 
     def _interleave_wanted(self, s, a: Active) -> int:
-        """Decode iterations wanted before the next cell.  E2: the forced count set at the stop.  E3 hook point (not in
-        this build): a policy would decide here, at a cell boundary, e.g. with preempt_pb.decode_urgent."""
+        """Decode iterations wanted before the next cell (E2: the forced count set at the stop; E3 decides in _e3_between)."""
         return a.pending
+
+    # ---- E3 option (A): decision at an interior layer boundary (DESIGN_E3a sec 2-3)
+    def _e3_formed(self, a: Active, batch) -> None:
+        reqs = list(batch.reqs)
+        pl, el = getattr(batch, "prefix_lens", None), getattr(batch, "extend_lens", None)
+        if isinstance(pl, (list, tuple)) and isinstance(el, (list, tuple)) and len(pl) == len(el) == len(reqs):
+            x = tuple((int(o), int(c)) for o, c in zip(pl, el))
+        else:
+            x = tuple((len(getattr(r, "prefix_indices", ()) or ()), int(r.extend_input_len)) for r in reqs)
+        ch = getattr(batch, "chunked_req", None)
+        fin = [r for r in reqs if r is not ch]
+        a.e3_x = x
+        a.e3_joins = len(fin)
+        a.e3_jctx = sum(len(r.origin_input_ids) for r in fin)
+
+    def _e3_views(self, running) -> List[Any]:
+        """Running-request views for preempt_pb.slack.  With a live preempt controller: its side-effect-free _peek_view
+        (the view its own gate would build at this instant).  Without: first-token views built here; a request without a
+        first-token time is not scored (counted in the record as unscored)."""
+        pb = self.pb
+        if pb is not None:
+            return [pb._peek_view(r) for r in running]
+        View = self.pp.View
+        out = []
+        for r in running:
+            g = len(r.output_ids)
+            ts = getattr(r, "time_stats", None)
+            ft = getattr(ts, "prefill_finished_time", 0.0) or 0.0
+            if g <= 0 or ft <= 0:
+                continue
+            out.append(View(rid=r.rid, arrival=(getattr(ts, "scheduler_recv_time", 0.0) or 0.0),
+                            input_len=len(r.origin_input_ids), prefilled=0, generated=g, deadline=float("inf"),
+                            first_token=ft))
+        return out
+
+    def _e3_lost(self) -> set:
+        return self.pb.lost if self._lost_shared else self._lost_own
+
+    def _e3_between(self, s, a: Active):
+        k = a.idx
+        if k not in self._e3_points:            # unreachable: between_cells runs only between two cells of one chunk
+            raise RuntimeError(f"PDMUX layerchunk E3: boundary {k} of {len(a.cells)} cells is not interior")
+        rb = s.running_batch
+        running = [r for r in rb.reqs if not r.finished()] if (not rb.is_empty() and not rb.is_prefill_only) else []
+        if not running:
+            self.c["e3_no_running"] += 1
+            self._emit("e3", ord=a.ordinal, k=k, K=len(a.cells), n_running=0, urgent=False, outcome="no_running",
+                       c=self.summary())
+            return a.batch
+        prev = self._e3_coefs[k - 1]
+        prev_done = None
+        if self.e3.q_mode == "query" and self.cfg.lead == 1 and a.lead_q:
+            prev_done = bool(self.events.done(a.lead_q[-1]))
+        q = q_backlog(self.cfg.lead, self.e3.q_mode, a.dirty, cell_time(prev, a.e3_x), prev_done)
+        inp = LayerBoundaryInputs(k=k, K=len(a.cells), reqs=a.e3_x, joins=a.e3_joins, jctx=a.e3_jctx, dirty=a.dirty,
+                                  q_s=q, running=tuple((len(r.origin_input_ids), len(r.output_ids)) for r in running))
+        views = self._e3_views(running)
+        now = self.e3_clock()
+        urgent, terms = decide_layer_boundary(self.e3, self._e3_coefs, inp, views, now, self._e3_lost(), self._slack_cfg,
+                                              self.pp)
+        self.c["e3_evals"] += 1
+        self.c["e3_lost_added"] += terms["lost_after"] - terms["lost_before"]
+        outcome, ret = "cell", a.batch
+        if urgent:
+            s.running_batch = s.update_running_batch(rb)
+            if not s.running_batch.is_empty():
+                a.dirty = True
+                a.interleaved_since += 1
+                a.interleaved += 1
+                self.c["interleaves"] += 1
+                self.c["e3_decode"] += 1
+                outcome, ret = "decode", s.running_batch
+            else:
+                self.c["e3_decode_empty"] += 1
+                self.c["interleave_skipped_empty"] += 1
+                outcome = "decode_empty"
+        self._emit("e3", ord=a.ordinal, now=now, n_running=len(running), n_views=len(views),
+                   ctx=sum(L + g for L, g in inp.running), lost_shared=self._lost_shared, outcome=outcome, c=self.summary(),
+                   **terms)
+        return ret
 
     # ---- hook C: run_batch for a SPLIT_PREFILL batch (one cell)
     def run_cell(self, s, batch):

@@ -3,7 +3,8 @@
 NO GPU.  Nothing here says the grid is numerically neutral or that it helps (design sec 6 = GPU gate, NOT RUN).  What is pinned:
 
   A. Configuration: runtime off -> no controller; every knob without PDMUX_LAYERCHUNK=1 raises; plan / force / lead parsing;
-     E3 refused; mutation switches refused without the gate env; ANY preempt_pb runtime flag refused (review r1 m5).
+     mutation switches refused without the gate env; preempt_pb runtime flags only as DESIGN_E3a sec 4 allows (review r1
+     m5, lifted 2026-12-21; E3 itself and the combined sequences: tests/test_layerchunk_e3.py).
   B. Boot refusals (validate, incl. piecewise CUDA graph and non-flashinfer backends, review r1 m1); per-request refusal at
      entry through the REAL Req.set_finish_with_abort (review r1 M1 / m2); per-batch backstop = stock fallback, no raise.
   C. The engine's own Scheduler.get_next_batch_to_run / run_batch / process_batch_result / abort_request / pause_generation
@@ -139,12 +140,18 @@ class TestConfig(unittest.TestCase):
                 on_env(plan="56", mut_no_stash_skip="1", mutation_gate="1")), 56)
 
     def test_any_preempt_runtime_flag_refused(self):
-        # review r1 m5: E1 and E2 alike, any of the five preempt_pb runtime flags (until E3)
+        # review r1 m5, lifted 2026-12-21 ONLY as DESIGN_E3a sec 4 proves (tests/test_layerchunk_e3.py has the combined
+        # sequences): PB / GATE (constant theta) combine with E1 (and E3); COST / COST_LOG / ITER_SYNC never; any preempt
+        # flag with E2 FORCE never
         for pe in lc.PREEMPT_RUNTIME_ENVS:
+            combinable = pe in lc.PREEMPT_COMBINABLE_ENVS
             for extra in ({}, {"force": "last:28:1"}):
                 env = on_env(plan="28", **extra)
                 env[pe] = "1"
-                with self.assertRaises(ValueError, msg=pe):
+                if combinable and not extra:
+                    self.assertEqual(lc.LayerChunkConfig.from_env(env).preempt_envs, (pe,))
+                    continue
+                with self.assertRaises(ValueError, msg=(pe, extra)):
                     lc.LayerChunkConfig.from_env(env)
             for off in ("0", ""):                  # off / empty is not "on"
                 env = on_env(plan="28")
@@ -159,7 +166,7 @@ class TestConfig(unittest.TestCase):
         # every PDMUX_PREEMPT_* switch preempt_pb reads as an on/off flag is covered (the others are its own parameters)
         flags = set(re.findall(r"_flag\(env, (ENV_[A-Z_]+)\)", PB_PY.read_text()))
         self.assertEqual({getattr(pb, n) for n in flags}, set(lc.PREEMPT_RUNTIME_ENVS))
-        self.assertTrue(callable(pb.decode_urgent))      # the E3 import target exists (E3 itself is not in this build)
+        self.assertTrue(callable(pb.decode_urgent))      # the E3 import target (tests/test_layerchunk_e3.py)
 
     def test_force_layer_must_be_interior_cut(self):
         for force in ("all:20:1", "all:56:1"):
@@ -270,6 +277,7 @@ class TestRefusals(unittest.TestCase):
                           "        ) = self.server_args.get_attention_backends()", MR_PY.read_text())
 
     def test_live_preempt_controller_refused(self):
+        # a live preempt controller whose runtime flag layerchunk cannot see (or with FORCE) is refused (DESIGN_E3a sec 4)
         for env in (on_env(plan="28", force="all:28:1"), on_env(plan="28")):
             with self.assertRaises(RuntimeError):
                 maybe_create(server(_pdmux_pb=object()), env)

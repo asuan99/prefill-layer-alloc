@@ -909,3 +909,23 @@ by `results/stock_baseline/HARNESS_DIGEST.txt`); the variable reaches sync throu
   `PDMUX_LAYERCHUNK_ENGINE=1` -> `8102d7cb22a947b68c97f121a6cfb1a8532968fa2dc37be7cf5ce64b89424bfb`; `=1` with
   `PDMUX_PREEMPT_ENGINE=1` -> `16496f15b7e0b155ed0add19a3cb4cb243e1b8eadd96e33ebe78d283f71c1038` (the two flag-on values
   above in this item are superseded).  GPU correctness gate: NOT RUN.
+
+## layerchunk E3 option (A): layer-boundary decode gate, OPT-IN at runtime (2026-12-21, GPU 0, user decision 2026-12-21 in `tracks/layerchunk.md` "4차")
+
+46. **MODIFIED tracked source** `src/multiplex/layerchunk.py` sha256 `8202f2b0179182a08be4b81dcd80bcf1750bf62421563a5ea654d81c39a7ebe5`
+  (branch `layerchunk-e3`, parent `bcbb2721`; design `reports/layerchunk/DESIGN_E3a_2026-12-21.html`).  No dev-tree edit, no
+  patch change (`layerchunk_scheduler.patch`, `layerchunk_tp_worker.patch`, `preempt_pb.py`, `preempt_pb_scheduler.patch`
+  byte-identical), no sync change.  New runtime knobs `PDMUX_LAYERCHUNK_DECODE_GATE=1` + `PDMUX_LAYERCHUNK_E3_CONFIG=<json>`
+  (schema `layerchunk_e3_config/v1`, every key required, `_status` prior | measured; placeholder file
+  `results/layerchunk_e3/layerchunk_e3_config_nano_prior_2026-12-21.json` from `scripts/layerchunk/make_e3_prior_config.py`,
+  [derived] FLOP prior, eta = omega = rho = 0).  E3 decides only at interior layer boundaries with the pure
+  `decide_layer_boundary` (imports `preempt_pb.decode_urgent` / `cost_step` / `cost_theta_g` unchanged); needs LEAD 0 or 1;
+  exclusive with FORCE and the mutation switches; needs `preempt_pb.py` in the tree (build with both opt-ins).  Review r1 m5
+  lifted ONLY for PB / GATE (constant theta) with E1 or E3; COST / COST_LOG / ITER_SYNC with layerchunk and any preempt flag
+  with FORCE stay refused; a preempt flag without a controller (tree without the preempt opt-in) is refused.  With GATE on, E3
+  updates the gate's `lost` set through `decode_urgent` (shared); with PB alone it keeps its own.
+  ENGINE_DIGEST unchanged for all four builds: off `8d8f6720...`, preempt `8a1443fc...`, layerchunk `8102d7cb...`,
+  layerchunk + preempt `16496f15...` (manifest has no layerchunk.py entry) -> E2 bytes (`4f94a494`) and E3 bytes differ ONLY in the
+  sidecar label `layerchunk_sha256` (`8202f2b0...` here); a harness must pin that value, not only the label's presence.
+  CPU regression: `tests/test_layerchunk_e3.py` (25 tests incl. a mutant table; combined world = test_preempt_pb's real
+  admission + preempt patch + the real controller).  GPU correctness gate: NOT RUN.
