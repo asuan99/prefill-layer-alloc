@@ -8,7 +8,7 @@
 ## cost model 기여
 - 채우는 칸: CM-7(대화 상태 재사용) 후보, 선점 처분 비용은 칸 없음. 이번 Job이 채울 후보: 재개 덩어리 시간 분포·섞인 반복 고정비 f(칸 번호 미지정, promote 때 제안).
 - 알게 된 것: 정지 +1.0 ms·재개 중앙값 0 ms[측정, 닫힌 배치]. "재개 덩어리 1.13"은 분모 결함으로 해석 철회(시뮬레이터 단위 중앙 1.07). 기준선 재생 라벨은 섞인 반복 고정비 가정에 의존(판정 불가).
-- promote 필요: 예 (감사: G6 설계 감사 r1 NO-GO → r2 GO-with-repairs) · 예 (결정: 12-20 G6 전 세 결정) · 예 (결과 분석·감사: Q7 재설계 Job PASS·결과 감사 r1 CONFIRMED → §8-4 해제; 하네스 감사 r1 → r2 GO) · 예 (결정·감사·결과 분석·감사: G5 재개 덩어리 시간 분포·f의 decoder 수 의존[측정, ITER_SYNC 직렬화]) — 12-14~12-19 결정(12-19 실행 단위 2차원 격자 포함)·감사 원문은 아래 링크와 `results/preempt_{sim,engine}/AUDIT_*`·`VERDICT_*`. claim 등급 변경 없음. 메모리 색인 `no-job-time-limit.md` 한 줄 추가 필요.
+- promote 필요: 예 (감사: G6 설계 감사 r1 NO-GO → r2 GO-with-repairs; G6 하네스 감사 r1·r2 GO-with-repairs) · 예 (결정: 12-20 G6 전 세 결정) · 예 (결과 분석·감사: Q7 재설계 Job PASS·결과 감사 r1 CONFIRMED → §8-4 해제; 하네스 감사 r1 → r2 GO) · 예 (결정·감사·결과 분석·감사: G5 재개 덩어리 시간 분포·f의 decoder 수 의존[측정, ITER_SYNC 직렬화]) — 12-14~12-19 결정(12-19 실행 단위 2차원 격자 포함)·감사 원문은 아래 링크와 `results/preempt_{sim,engine}/AUDIT_*`·`VERDICT_*`. claim 등급 변경 없음. 메모리 색인 `no-job-time-limit.md` 한 줄 추가 필요.
 ## 현재 상태 (2026-12-20)
 - 이전 결과 요약(12-14~12-18): 1대 재생 관문 통과[유도] · 엔진 GPU 정확성 시험 · 1대 서빙 P−N6 UNRESOLVED(+4.78 [−0.65, 10.20]) · 2대 CPU 5건 GAIN 0 · 비용 식 재생 Q1 GAIN(결함 수리 뒤 +5.1 [4.1, 6.1]) · 단일 구간 재판정. 세부와 링크는 `workspace/engine-port/results/preempt_sim/MAP_techniques_engine_experiments_verdicts_2026-12-19.html`(기법·엔진·실험·판정서 대조표).
 - **arm 이름 = 기존 기법 기준(12-19 결정)**: FCFS(F0)·SEDF(N3)·SEDF+고정보호(N6)·SEDF+고정보호+경계선점(P)·SEDF+기한문(FN)·SEDF+기한문+경계정지1(FP1), 기준선 Sarathi@b·적응덩어리. 대응 기존 연구 = MAP 1-2절(Niyama·Medha·FlowPrefill·SCORPIO·SLOWEAVE 본문 확인).
@@ -23,6 +23,7 @@
 ## 다음 행동
 1. G6 PREREG rev1.1(`results/preempt_engine/PREREG_G6_SERVE_DRAFT_2026-12-20.html`; 설계 감사 r1 NO-GO → r2 GO-with-repairs; arm F0·N3 기술값 + FN·FP1 판정, 8 Job × 1 라운드 × 4칸, Job당 약 62.8분·합계 약 8.4 h) → G6 하네스(`g6_spec/runner/job/analyze/mkseal`, 12-20 사용자 "G6 하네스 작성 진행") → 하네스 감사 r1 GO-with-repairs(`AUDIT_g6_harness_r1_2026-12-20.md`, MAJOR 3·MINOR 5) **수리 완료**(사본 규칙·TERMINATED·버린 사본 결함 승계·`--final`, raw별 출처 검사, 등록 추가 표시·분위·seed, replay_entered, 같은 8창 재생 기준 `g6_replay_ref.py`, TZ=UTC, chunk 토큰 계수) → 하네스 감사 r2(마지막, 수리 diff만) → 사용자 봉인 확인 → `PREREG_G6_SERVE_rev1_*.html` + `g6_mkseal.sh` → dry-run → 제출 승인.
 ## 사용자 결정 대기
+- **G6 하네스 감사 r2(최종) GO-with-repairs**(`results/preempt_engine/AUDIT_g6_harness_r2_2026-12-20.md`): 무엇 = 손실 Job index 재실행 예산(권고 1회) + 강제 종료 사본 검사 불가를 PREREG에 사실로 적기 / 왜 = 없으면 `--final`이 재량 중단 규칙 / 그 뒤 R1–R3 수리·봉인 모의 0 FAIL → 봉인 확인.
 - 없음(G6 설계). U1 = Sarathi arm 제거로 해소(`results/preempt_sim/DECISION_2026-12-20_G6_preconditions.md` 추가 결정). 다음 사용자 확인 = G6 봉인·dry-run·제출 승인.
 - 층 축·layer span 엔진 작업은 다른 세션 할당(프롬프트 `results/preempt_sim/HANDOFF_PROMPT_engine_layer_axis_2026-12-20.md`). 12-20 G6 전 세 결정 원문 `results/preempt_sim/DECISION_2026-12-20_G6_preconditions.md`.
 - f 분해 측정 → **별도 세션**(12-20 지시, 프롬프트 `results/preempt_sim/HANDOFF_PROMPT_f_decomposition_2026-12-20.md`, 1단계 의미 정리 → 감사 → 인가 → 측정).
