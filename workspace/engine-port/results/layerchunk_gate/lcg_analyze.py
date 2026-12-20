@@ -694,6 +694,9 @@ def q_g0(ctx: Ctx) -> Q:
         unpaired_m = {k for rep in range(S.M_REPS) if rep not in paired_reps for k in m_keys(rep)}
         for k in u_keys():
             if k in unpaired_m:
+                pu = [request_problem(x) for x in u2.recs_of(k) + u1.recs_of(k)]   # audit r2: a U request error is FAIL evidence even on an unpaired rep (PREREG §4)
+                if any(pu):
+                    q.block(UNRESOLVED, f"{k}: U request problem {next(x for x in pu if x)} (unpaired rep)")
                 compare_pair(q, u2, k, u1, k, judged=False)
                 continue
             a, r = u2.recs_of(k), u1.recs_of(k)

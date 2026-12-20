@@ -366,6 +366,29 @@ class TestBaseline(Base):
         flip_lp(self.raw, "U2", "M:1:3", j=1)                                             # rep 1 signatures are equal -> judged
         self.assertEqual(self.L(self.verdict(), "G0"), "BASELINE_UNSTABLE")
 
+    def test_u_request_error_on_unpaired_rep_is_not_hidden(self):
+        """Audit r2 (2026-12-21): an error on U2 M:0:3 must block G0 (UNRESOLVED) even when rep 0's signatures differ (unpaired) -> GATE not PASS."""
+        p = bdir(self.raw, "U2") / "server.log"
+        recs = [json.loads(x) for x in (bdir(self.raw, "U2") / "requests.jsonl").read_text().splitlines() if x.strip()]
+        rs = [r for r in recs if r.get("key", "").startswith("M:0:")]
+        lo, hi = min(r["t_send_wall"] for r in rs) - 0.001, max(r["t_end_wall"] for r in rs) + 0.001
+        out, n = [], 0
+        for ln in p.read_text().splitlines(True):
+            m = A.PREFILL_RX.match(ln)
+            if m and lo <= A.parse_log_stamp(m.group(1), m.group(2)) <= hi:
+                ln = ln.replace("#new-seq: 1,", "#new-seq: 2,")
+                n += 1
+            out.append(ln)
+        self.assertGreater(n, 0)
+        p.write_text("".join(out))
+
+        def err(r):
+            r["error"] = "injected"
+        edit_key(self.raw, "U2", "M:0:3", err)
+        v = self.verdict()
+        self.assertEqual(self.L(v, "G0"), "UNRESOLVED", v["questions"]["G0"])
+        self.assertEqual(v["gate"]["label"], "INCOMPLETE")
+
     def test_u2_missing_keeps_fails(self):
         shutil.rmtree(bdir(self.raw, "U2"))
         v = self.verdict()
