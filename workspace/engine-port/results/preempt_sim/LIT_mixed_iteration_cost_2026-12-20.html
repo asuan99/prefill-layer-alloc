@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>문헌 대조: 섞은 반복 비용과 반복마다 덩어리 크기 조절</title>
+<style>body{font-family:sans-serif;max-width:62em;margin:2em auto;line-height:1.55}table{border-collapse:collapse;margin:.6em 0}td,th{border:1px solid #bbb;padding:.35em .6em;vertical-align:top}th{background:#f2f2f2}.tag{color:#555;font-size:.9em}.box{background:#fff6dd;border:1px solid #e0c060;padding:.6em 1em}</style></head><body>
+<p class="tag">2026-12-20 · 문헌 조사(venue-strategist) + 코드 대조(이 세션 확인) · 새 측정 0 · 미감사 · 서빙 이득 인용 금지 · 표기: [전문] PDF 본문 직접 · [HTML/요약] arXiv HTML 요약기 경유(그림 속 수치 못 읽음) · [초록] 초록·2차 자료</p>
+<h1>문헌 대조: 섞은 반복 비용과 반복마다 덩어리 크기 조절</h1>
+<p>질문: G5 Q11에서 잰 섞은 반복 고정비 f(running decoder 1·8·16·32·56에서 a0 = 12.79 ms의 2.2·4.1·6.1·11.0·20.0배 ≈ +28·53·78·141·255 ms; ITER_SYNC 닫힌 배치)가 기존 연구가 보고한 값과 맞는가. 근거 결정: <code>DECISION_2026-12-20_G6_preconditions.md</code> 셋째 추가 결정 3.</p>
+<div class="box"><b>결론</b>: 같은 꼴의 측정은 문헌에 없다. 같은 A100에서 Sarathi-Serve가 잰 섞기 추가 시간은 decode 배치가 커져도 거의 늘지 않는다(대략 덩어리 계산분 ≈ 10 ms). 우리 f는 꼴(decoder 수에 선형 증가)과 크기 모두 그 밖이다. 따라서 f는 "섞기의 본질"보다 SGLang MIXED 경로·hybrid(SSM) 경로의 성질일 가능성이 크다 — <b>가설, 미측정</b>.</div>
+
+<h2>1. 논문별</h2>
+<table><tr><th>논문</th><th>기판</th><th>반복 시간 모형</th><th>섞기 대 decode만 보고</th><th>덩어리 규칙</th><th>우리 f와 대조</th></tr>
+<tr><td>Sarathi-Serve (OSDI'24, 2403.02310) [전문]</td><td>vLLM 위, FlashAttention v2. Mistral-7B 1×A100, Yi-34B TP2, LLaMA2-70B, Falcon-180B (전부 dense). 섞은 배치 CUDA graph 여부 본문에 없음</td><td>해석 모형 없음, budget은 Vidur 프로파일 고정값(§4.3). 고정비는 정성적 언급만</td><td>Fig 9: Mistral-7B budget 256, ctx 1024에서 bs 1/32/64 = 1.8×/1.4×/1.2×(ctx 4096 2.0×/1.3×/1.2×); LLaMA2-70B TP4 budget 512 3.6×/3.1×/2.5×. 막대 근사 추가 시간 bs1 ≈ +12 ms, bs64 ≈ +8–10 ms. chunking 자체 prefill 부담 512에서 최대 ≈25%, 2048 무시(§5.4.1)</td><td>고정("동적 변경은 future work", §5.1)</td><td>같은 A100·같은 단위에서 bs 1→64 대략 일정 ≈10 ms vs 우리 n=56 255 ms — 크기·꼴 모두 어긋남</td></tr>
+<tr><td>Niyama / QoServe (2503.22562) [HTML/요약]</td><td>Sarathi/vLLM 확장. Llama3-8B 1×A100, Qwen-7B TP2 (dense)</td><td>Vidur 프로파일 random forest, 함수형·고정비 항 미공개</td><td>보고 없음(작은 chunk throughput −28% 문장만)</td><td>decode 다음 토큰 기한 여유 안에서 chunk 최대화(§3.3)</td><td>비교 가능한 ms 수치 없음</td></tr>
+<tr><td>Medha (2409.17264 v5) [HTML/요약]</td><td>Sarathi 확장, FlashInfer. Llama-3 8B/70B, A100/H100, 문맥 최대 10M</td><td>Vidur 예측기(오차 &lt;5%), 고정비 항 미명시</td><td>1M 문맥 chunk 32 부담 2048 대비 11%; 1M+chunk 512 섞으면 decode 지연 ≈250 ms(긴 문맥 attention 비용)</td><td>이진 탐색 chunk ≤ t_target·(1−ρ) − 예측 배치 시간</td><td>장문 영역이라 비교 불가</td></tr>
+<tr><td>SLOWEAVE "Deadline-Aware Adaptive Prefill Chunking" (2609.07883v1) [전문]</td><td>엔진 미공개("vLLM-style"), 8B·70B dense, A100/H100</td><td>시뮬레이터 가정 T(n,c) = 0.35 + 1[n&gt;0](0.90 + 0.055n) + 1[c&gt;0](0.40 + 0.006c) ms — 섞기 추가 0.40 + 0.006c, n과 교호항 없음(측정 아님). GPU는 (n, 문맥, c) P99 표</td><td>보고 없음</td><td>c* = max{c : T̂(|A|,c) + δ ≤ min_i d_i − s_t}, 이진 탐색, Cmax 4096</td><td>신뢰 낮음(엔진 미공개, 분산 없음) — 규칙 정식화로만 인용</td></tr>
+<tr><td>FlowPrefill (2602.16603) [HTML/요약]</td><td>vLLM 0.11.2, A800/A100, dense+MoE</td><td>—</td><td>수치는 Fig 3만(못 읽음)</td><td>chunk 적응 없음(연산자 단위 선점)</td><td>—</td></tr>
+<tr><td>SCORPIO v2 (2505.23022) [전문 텍스트]</td><td>vLLM, Llama-3.1-8B 1×A100, Gemma-2-27B TP4</td><td>ITL 모형 F(|R|, L), R² 0.90–0.99</td><td>없음</td><td>없음</td><td>이 질문과 무관</td></tr>
+<tr><td>POD-Attention (2410.18038) [HTML/요약]</td><td>Sarathi 위, A100, dense 6–8B</td><td>—</td><td>hybrid 배치 attention을 fuse하면 attention 평균 28%·최대 59% 빨라짐(attention 단위 상대값)</td><td>—</td><td>—</td></tr></table>
+
+<h2>2. 코드 대조 (이 세션이 dev 트리에서 직접 확인, 측정 아님)</h2>
+<ul>
+<li><code>sglang_engine_dev/python/sglang/srt/model_executor/forward_batch_info.py:167-173</code> <code>is_cuda_graph()</code> = DECODE·TARGET_VERIFY·IDLE·DLLM_EXTEND — <b>MIXED 없음</b> → 섞은 배치는 eager 실행.</li>
+<li>같은 파일 <code>is_extend()</code>에 MIXED 포함 → <code>layers/attention/hybrid_linear_attn_backend.py:173, 905–918</code>에서 섞은 배치의 decode 요청도 forward_extend(linear attention의 extend 경로)로 감. decode만 할 때는 forward_decode 경로.</li>
+<li>따라서 hybrid 모델에서 decoder 하나당 비용이 dense보다 클 개연성 — <b>가설</b>. eager 발행 비용만으로 255 ms를 설명하기는 어렵다(Sarathi도 섞은 배치가 eager였을 가능성이 있는데 ≈10 ms; 미확인).</li>
+<li>dev 트리가 G5 측정 때 설치 트리와 바이트가 같은지는 이 문서에서 확인하지 않았다(G5 엔진 다이제스트로 확인 가능).</li></ul>
+
+<h2>3. 우리 기판의 Sarathi·적응덩어리 기준선에 대한 뜻</h2>
+<ul>
+<li>SGLang <code>--enable-mixed-chunk</code> 위의 기준선은 f를 그대로 물려받는다. SLOWEAVE·Niyama 규칙에 우리 f 표를 넣으면 n=16에서 고정분만 78 ms &gt; TPOT 69 ms → n ≳ 16에서 c*=0(decode 우선으로 퇴화) [유도].</li>
+<li>그러므로 "Sarathi식은 69 ms를 못 맞춘다"는 <b>SGLang MIXED 경로 + Nemotron-Nano-9B-v2 + A100 + 반복 sync 계측</b> 조건부 예보다. G6에서 Sarathi arm을 뺀 근거도 "이 Job에서 정보를 주지 못한다"이지 기법 판단이 아니다.</li>
+<li>공정한 기준선이 되려면 f를 분해한 뒤 경로 수정판(그래프에 태운 섞기, 또는 decode 분리 실행)과 원판을 함께 보여야 한다 — 리뷰어 질문 "vLLM V1이나 graph 탄 섞기 경로라면?"에 대한 답.</li></ul>
+
+<h2>4. 쓸 수 있는 문장 / 쓰면 안 되는 문장</h2>
+<p><b>쓸 수 있음</b>: "이 기판(SGLang v0.5.10 MIXED 경로, Nemotron-Nano-9B-v2, A100, 닫힌 배치, 반복마다 sync)에서 섞은 반복 추가 시간은 running decoder 수에 따라 증가했다(f ≈ 2.2→20.0)." · "이는 dense 모델 + vLLM 계열에서 Sarathi-Serve가 보고한 배치 크기 비증가 추세(Fig 9)와 다르며, 원인은 분해하지 않았다." · "SGLang dev 트리에서 MIXED는 CUDA graph 대상이 아니고, hybrid backend는 MIXED를 extend 경로로 처리한다(코드 확인, 비용 기여 미측정)."</p>
+<p><b>쓰면 안 됨</b>: "stall-free·Sarathi식 batching은 hybrid 모델에서 원리적으로 TPOT를 못 맞춘다" · "섞기 비용은 SSM 구조 때문이다" · "f는 문헌 대비 N배 크다"(측정 조건 다름) · 재생·예보 값을 서빙 결과로 인용(게이트 1) · SLOWEAVE GPU 수치를 강한 선행 증거로.</p>
+
+<h2>5. f가 SGLang 경로 산물인지 가르는 측정 (제안, A100 한 Job·여러 arm)</h2>
+<ol>
+<li>(n, c) 격자 n ∈ {1, 8, 16, 32, 56} × c ∈ {1, 16, 256, 1024}, decode만과 MIXED를 같은 배치로. T = a + b·n + g·c + h·n·1[mixed] + k·1[mixed] 적합 — c = 1에서도 h &gt; 0이면 덩어리 계산이 아니라 경로 비용.</li>
+<li>dense 대조: 같은 SGLang 빌드에서 Llama-3.1-8B(Base)로 같은 격자 — dense에서 h ≈ 0이면 hybrid 경로 산물.</li>
+<li>nsys 커널 시간(VESSL에서 가능): h를 Mamba 커널·attention·커널 사이 CPU 공백으로 분해.</li>
+<li>sync 효과: 반복 sync 계측 대 CUDA event 비동기 계측.</li>
+<li>(선택, 보조) 같은 모델 vLLM V1 — 엔진 간 대조라 confound 큼.</li></ol>
+<p>이 측정은 G6와 독립이다. 착수 여부·트랙 배정은 사용자 결정(엔진 작업 분리 세션 프롬프트 <code>HANDOFF_PROMPT_engine_layer_axis_2026-12-20.md</code>와 별개 항목).</p>
+
+<h2>출처</h2>
+<ul><li>Sarathi-Serve — https://arxiv.org/abs/2403.02310</li><li>Niyama(QoServe) — https://arxiv.org/abs/2503.22562</li><li>Medha — https://arxiv.org/abs/2409.17264</li><li>SLOWEAVE — https://arxiv.org/abs/2609.07883</li><li>FlowPrefill — https://arxiv.org/abs/2602.16603</li><li>SCORPIO v2 — https://arxiv.org/abs/2505.23022</li><li>POD-Attention — https://arxiv.org/abs/2410.18038</li></ul>
+</body></html>
