@@ -1,0 +1,63 @@
+NOTE: harness-time CPU decisions of the layerchunk correctness gate (PREREG_LCGATE rev1.1 sec 12), 2026-12-21.  CPU only, nothing run on a GPU.  Every [유도] line is a code reading or a
+CPU build, not a measurement.  This note changes no PREREG text; items that need the PREREG owner are listed in section 6 and block sealing (lcg_spec.seal_problems()).
+
+1. Tree build, reproduced on CPU [유도]
+   The shared dev tree (read only) has ENGINE_DIGEST 8d8f6720...c858 = tree U (engine_digest.py digest --runtime).  A scratch copy of it + sync_engine_tree.sh with
+   PDMUX_LAYERCHUNK_ENGINE=1 (commit files as of 4f94a494) gives ENGINE_DIGEST 8102d7cb...4bfb = tree A, and the sidecar label
+     layerchunk_engine=1
+     scheduler_patch_sha256=7d11a2ba...ea63   (== sha256 of src/patches/layerchunk_scheduler.patch)
+     tp_worker_patch_sha256=878fd75e...352c   (== sha256 of src/patches/layerchunk_tp_worker.patch)
+     layerchunk_sha256=a83e270a...f757        (== sha256 of src/multiplex/layerchunk.py)
+     tp_worker_sha256=0ecc016d...f68e         (the installed, patched tp_worker.py; no manifest entry hashes it)
+   lcg_spec.SIDECAR_A pins all four; a test compares the three tracked ones with the files.  In the Job tree A is built from the preserved pristine tree by install_runtime.sh
+   (PDMUX_LAYERCHUNK_ENGINE=1, preempt build unset) into its own directory; tree U is the in-place tree job_entry.sh installs.  The Job must NOT pass PDMUX_LAYERCHUNK_ENGINE.
+
+2. AR boot: do the registered m candidates realize a retraction inside B's stop window?  [유도: schedule_policy.py:403-477, :732-757; scheduler.py:955-975; environ.py:223]
+   Registered: max_total_tokens P = 32768 + 8*4096 + m, m in {1024, 4096, 16384}; 8 decoders (4096 in, 2048 out, sequential), B = 32768 in / 64 out, FORCE 10:14:64 (B's chunk 1).
+   (a) Admission of B (PrefillAdder.add_one_req, radix ON so the ignore_eos shortcut does not apply): total_tokens = extend_input_len (the FULL 32768, before chunk truncation) +
+       min(64, 4096) = 32832 must be < rem_total_tokens = available + evictable - rem_total_token_offset, offset = sum over running decoders of min(2048 - generated, 4096) * new_token_ratio,
+       new_token_ratio = 0.7 (SGLANG_INIT_NEW_TOKEN_RATIO 0.7 x schedule_conservativeness 1.0).
+       With 8 decoders: available + evictable = P - 8*4096 - G (G = tokens generated so far), offset = 0.7 * (8*2048 - G):
+         rem_total_tokens = P - 32768 - G - 11468.8 + 0.7 G = P - 44236.8 - 0.3 G  > 32832   <=>   m > 11532.8 + 0.3 G.
+       m = 1024 and m = 4096 can never admit B while the decoders run (G >= 0): B waits until the decoders finish (~2048 decode steps), then runs with an EMPTY running batch
+       -> the forced stop interleaves nothing and no retraction can occur.  m = 16384 admits B (needs G < 16170, always true at B's arrival).
+   (b) m = 16384: at B's chunk 1 stop, KV in use = decoders 8*4096 + G + B's chunks 0-1 (16384) -> free = P - 32768 - G - 16384 = 32768 - G tokens >> the ~8 tokens decode needs
+       (check_decode_mem).  B's chunks 2-3 are allocated only when they are formed.  Even at B's LAST chunk (all 32768 held) free = 16384 - G, i.e. still only after
+       ~1700 more tokens per decoder (~17-20 s) - far outside any cell window.
+   (c) Structural bound, independent of m: admission needs P - 32768 - G - offset > 32832 with offset >= 0, i.e. P > 65600 + G.  A retraction while B holds the KV of its chunks 0..k
+       needs free = P - 32768 - G - 8192*(k+1) <= ~8, i.e. P <= ~32776 + G + 8192*(k+1) <= ~65544 + G (k = 3, the last chunk).  65544 + G < 65600 + G: the two conditions exclude each other
+       for every k, even at new_token_ratio 0.  (Page-size rounding and the mamba pool do not change the sign.)
+   Result [유도]: all three registered candidates are expected NOT_REALIZED for G8 (3 AR boots, then GATE INCOMPLETE on G8).  The harness implements the registered ladder exactly;
+   lcg_spec.G8_KV_SQUEEZE_DECISION stays None (blocks sealing) until the PREREG owner either accepts "NOT_REALIZED by construction" (set "KEEP_REGISTERED_CANDIDATES") or re-registers
+   the pressure mechanism (e.g. schedule-conservativeness / a different decoder count or m).  Not decided here.
+   Boots implied: AR up to 3 boots (PREREG sec 8 counts "AR 2" retries: consistent).
+
+3. Prompt token rule [CPU]
+   ids = [random.Random(f"20261220:{tag}:{n}").randrange(1000, 131072) for _ in range(n)]; one tag per distinct use (lcg_spec.PROMPTS), so no two prompts share a prefix and cached_tokens = 0
+   where the registration expects 0.  The tokenizer's 1000 special tokens are ids 0..999 (tokenizer.json added_tokens, all special=true, vocab_size 131072, hybrid_override_pattern
+   'M-M-M-MM-M-M-M*-M-M-M*-M-M-M-M*-M-M-M-M*-M-MM-M-M-M-M-M-' read from the local snapshot dc0661c8...): no special id is generated.  lcg_runner.py preflight re-checks pattern, layer count,
+   vocab and special ids against the Job's own snapshot (rc 13).  Requests carry ignore_eos=true so every output has its registered token count (random ids may otherwise hit EOS).
+
+4. Weight-update request [CPU, code reading]
+   POST /update_weights_from_disk takes tokenizer_manager.model_update_lock.writer_lock unless the engine is paused (tokenizer_manager.py:1419-1425), and every /generate holds the reader
+   lock for its whole life (:513).  Sent while the 32768 request is in flight, the HTTP update would WAIT until that request ends and would then reach the scheduler with no chunk in flight
+   (success), so the engine's in-flight refusal (refuse_inflight) could not be exercised.  /flush_cache takes no such lock.  The harness therefore sends the update inside a pause bracket:
+   POST /pause_generation {"mode": "in_place"} (scheduler.py:3307-3318: flag only; process_input_requests still runs before the paused-continue at :1334, so refuse_inflight fires and the
+   chunk stays between cells), then POST /update_weights_from_disk {"model_path": <the server's own model_path from /server_info>} (flush_cache default true, abort_all_requests false),
+   then POST /continue_generation, always (finally).  Order inside the scene: first cell record of the supported request -> /flush_cache (expected 400) -> pause -> update (expected 400) -> continue.
+   lcg_spec.G9_WEIGHT_UPDATE_PAUSE_BRACKET = True is the switch.  This is an unregistered step: listed in the report as ambiguity A-3.
+
+5. Other harness-time choices (no PREREG value changed)
+   - JSONL follower polls every 2 ms; engine cell periods are ~16 ms (plan every:1) and ~200 ms (plan 14,28,42), so the registered abort points are reached inside the window in the fake test.
+   - abort (a) fires on the FIRST cell record (i = 0) of the request's second chunk; ordinal = number of chunk_end records seen at idle + 1.
+   - server env TZ=UTC (R3 converts the log stamp with "the server process's TZ"); ms stamp from SGLANG_LOG_MS=1; the retract line regex is lcg_spec.RETRACT_RX.
+   - /health is the only readiness probe (no /health_generate); no client warm-up request exists (the server's own is ordinal 0; R1's count of 2 / 9 prior chunk_end records checks it).
+   - M = ONE /generate call with input_ids list-of-lists and a rid list, non-stream (a streamed batch interleaves member events); the batch signature is read later from chunk_end.rids.
+   - idle waits (/get_load == 0, then 1 s) are also placed between the requests of S / REF / G6 so the engine's idle leak check runs after each (it can only strengthen the registered scenes).
+   - VR realization: a MUT_NO_REINIT boot cannot show reinit = true on the resumed cell (the engine records reinit = dirty and not mut_no_reinit); the counter mut_reinit_skipped rising stands for it.
+
+6. Open items (lcg_spec.seal_problems() is non-empty until both are closed; lcg_mkseal.sh and a sealed Job refuse)
+   - G8_KV_SQUEEZE_DECISION (section 2): PREREG owner decision.
+   - PREREG_LCGATE_rev1.1_*.html is still named DRAFT: the seal list needs the final (non-DRAFT) file name; exactly one match.
+   Harness choices that go beyond the printed PREREG text and need the harness audit's eyes: weight-update pause bracket (section 4), ignore_eos on every request, per-n_A A prompts and the extra U reference
+   requests (ABA, PA, PB, G9S_*, G9F), M as one batch call, TZ=UTC, abort (a) on the first cell record of the second chunk, covariates (max_total_num_tokens) recorded but not compared.
