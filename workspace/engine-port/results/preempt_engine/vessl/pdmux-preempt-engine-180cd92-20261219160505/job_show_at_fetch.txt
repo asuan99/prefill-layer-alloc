@@ -1,0 +1,17 @@
+=== Job ===
+Name:                 pdmux-preempt-engine-180cd92-20261219160505
+Slug:                 job-8qe5fva6ftq6
+State:                succeeded
+Image:                ghcr.io/asuan99/sglang-py312-runtime@sha256:4414b5f98e43325848f3e15cfe40f05ba3d95d30463c3f30b9a8a557ded94a82
+Command:              bash /io/code/180cd92bca165bf248d84324ed25460ac0006b7a/job_entry.sh
+Cluster:              cluster-betelgeuse
+Resource Spec:        resourcespec-a100x1
+Job Type:             k8s-job
+Created:              2026-12-19T16:05:16Z
+Started At:           2026-12-19T16:05:20Z
+Completed At:         2026-12-19T20:52:36Z
+Duration:             4h47m16s
+Image Pull Policy:    IfNotPresent
+Env Vars:             PDMUX_COMMIT=180cd92bca165bf248d84324ed25460ac0006b7a, PDMUX_JOB_NAME=pdmux-preempt-engine-180cd92-20261219160505, PDMUX_CAMPAIGN=preempt_engine, PDMUX_TARGET=workspace/engine-port/results/preempt_engine/cg_job.sh, PDMUX_IMAGE=ghcr.io/asuan99/sglang-py312-runtime@sha256:4414b5f98e43325848f3e15cfe40f05ba3d95d30463c3f30b9a8a557ded94a82, PDMUX_SPEC=resourcespec-a100x1, PDMUX_PREEMPT_ENGINE=1, PDMUX_CG_SEALED=1
+Object Volumes:       objvol-9vgmwmerzwd3:/io
+Cluster Volumes:      clustervol-havdzigstmv7:/data
