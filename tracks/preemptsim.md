@@ -25,7 +25,7 @@
 ## 사용자 결정 대기
 - 없음(G6 설계). U1 = Sarathi arm 제거로 해소(`results/preempt_sim/DECISION_2026-12-20_G6_preconditions.md` 추가 결정). 다음 사용자 확인 = G6 봉인·dry-run·제출 승인.
 - 층 축·layer span 엔진 작업은 다른 세션 할당(프롬프트 `results/preempt_sim/HANDOFF_PROMPT_engine_layer_axis_2026-12-20.md`). 12-20 G6 전 세 결정 원문 `results/preempt_sim/DECISION_2026-12-20_G6_preconditions.md`.
-- **f 분해 측정 착수 여부**(문헌 대조 `results/preempt_sim/LIT_mixed_iteration_cost_2026-12-20.html`, 미감사): 무엇 = 섞은 반복 고정비 f가 SGLang MIXED 경로(cudagraph 밖·hybrid extend 경로) 산물인지 (n, c) 격자 + dense 대조 + nsys로 가름 / 왜 = Sarathi-Serve Fig 9는 같은 A100에서 bs 무관 ≈10 ms, 우리 f는 n에 선형 28→255 ms — 기존 기법 기준선 공정성의 전제 / 선택: G6와 독립 Job으로 착수 · 엔진 작업 세션에 넘김 · 보류. G6 차단 아님.
+- f 분해 측정 → 엔진 작업 세션으로 이관(12-20 결정, 프롬프트 갈래 3).
 ## 실행 중·미회수 Job
 - 없음. Q7 재설계 원자료 = `results/preempt_engine/q7r_runs/pdmux-preempt-engine-276ec34-20261220095000/raw.tar.gz`(+.sha256). G5 원자료 = `results/preempt_engine/cg_runs/pdmux-preempt-engine-180cd92-20261219160505/raw.tar.gz`(+.sha256, raw/는 git 밖).
 ## 금지 서술 (링크만)

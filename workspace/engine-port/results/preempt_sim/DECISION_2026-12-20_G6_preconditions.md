@@ -32,3 +32,11 @@
 2. 감사 r2 수리(N1 예보 a0 이중 계산 수리·재커밋, N2 headline 구간 3분, N3 재실행 조건, N5 금지 문장, 97.5% 단일 판정 수준) 반영해 rev1 마무리.
 3. 문헌 확인(Niyama·Medha·FlowPrefill·SCORPIO v2·SLOWEAVE·Sarathi-Serve: 기판, 반복 시간 모형의 고정비 항, 섞기 오버헤드 보고, 평가 조건, 우리 f와 같은 단위 대조) — venue-strategist.
 4. 정정: "섞기보다 멈추기가 자연스럽다"는 세션 해석·미감사, 인용 금지. 적응덩어리도 섞은 반복 고정비 f를 받으므로 비교 공백을 채우는 수단으로 단정하지 않는다.
+
+---
+# 추가 결정 2026-12-20 (문헌 대조 뒤) — `results/preempt_sim/LIT_mixed_iteration_cost_2026-12-20.html`
+## 사용자 문장 (그대로)
+> G6 하네스 작성 진행, f 분해 측정은 엔진 작업 세션으로 넘김
+## 해석
+1. G6 하네스 작성 → 하네스 감사(최대 2회) → 봉인 → dry-run → 제출 별도 승인. 기준 = `PREREG_G6_SERVE_DRAFT_2026-12-20.html` rev1.1(b0810b38).
+2. 섞은 반복 고정비 f 분해 측정은 엔진 작업 세션 범위로 이관 — 프롬프트 `HANDOFF_PROMPT_engine_layer_axis_2026-12-20.md`에 갈래 3으로 추가.
