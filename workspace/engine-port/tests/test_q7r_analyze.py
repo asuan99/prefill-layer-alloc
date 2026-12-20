@@ -294,6 +294,7 @@ class TestOverall(Base):
         on_disk = json.loads((self.tmp / "out" / "Q7R_RESULT.json").read_text())
         self.assertEqual(on_disk["caveats"], list(Q.CAVEATS))
         self.assertIn(on_disk["Q9"]["label"], ("PASS", "FAIL"))                  # harness audit r1 #1: Q9 reported, separate from R4
+        self.assertEqual(on_disk["Q9"], json.loads(json.dumps(QA.A.q9(QA.A.Raw(Path(raw))), ensure_ascii=False, default=str)))  # harness audit r2 N-a: exactly the sealed q9
         self.assertNotIn("Q9", res["Q7"]["parts"])
         self.assertEqual(on_disk["prereg"], Q.prereg_path())
         self.assertEqual(len(on_disk["prereg_sha256"]), 64)
@@ -310,6 +311,17 @@ class TestRegistered(unittest.TestCase):
             self.assertIn(c[4:], t)      # "Cn. " prefix aside, the sentence is the PREREG's
         self.assertIn("0.9·F(L_FL)", t)
 
+
+
+class TestPreregAmbiguity(unittest.TestCase):
+    def test_two_rev1_matches_refuse(self):                                    # harness audit r2 N-b
+        old = Q.Q7R_SEAL_PREREG_GLOB
+        try:
+            Q.Q7R_SEAL_PREREG_GLOB = "results/preempt_engine/q7r_*.py"          # matches several files
+            with self.assertRaises(SystemExit):
+                QA.analyze("/nonexistent-raw", tempfile.mkdtemp())
+        finally:
+            Q.Q7R_SEAL_PREREG_GLOB = old
 
 if __name__ == "__main__":
     unittest.main()

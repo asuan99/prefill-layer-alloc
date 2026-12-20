@@ -169,6 +169,9 @@ def q7_overall(labels_here: dict, g5_path) -> dict:
 
 
 def analyze(raw_dir, out_dir, g5_path=None) -> dict:
+    n_rev1 = len(list(ENG.glob(Q.Q7R_SEAL_PREREG_GLOB)))
+    if n_rev1 > 1:                                                      # harness audit r2 N-b: never fall back to the DRAFT silently after seal
+        raise SystemExit(f"q7r_analyze: {n_rev1} files match {Q.Q7R_SEAL_PREREG_GLOB}; exactly one sealed rev1 is required")
     raw = A.Raw(Path(raw_dir))
     cfg = raw.cfg
     out = Path(out_dir)
