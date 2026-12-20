@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>G6 전 사용자 결정 세 가지 — 선택지 정리</title>
+<style>body{font-family:sans-serif;max-width:60em;margin:2em auto;line-height:1.55}table{border-collapse:collapse;margin:.6em 0}td,th{border:1px solid #bbb;padding:.35em .6em;vertical-align:top}th{background:#f2f2f2}.tag{color:#555;font-size:.9em}.rec{background:#eef6ee}</style></head><body>
+<p class="tag">2026-12-20 · 정리 문서(새 판정 0) · 투자 관문 단계 · 서빙 이득 인용 금지 · 권고는 권고일 뿐 결정은 사용자</p>
+<h1>G6 전 사용자 결정 세 가지</h1>
+<p>Q7 재설계 PASS(결과 감사 r1 CONFIRMED, <code>preempt_engine/VERDICT_q7redesign_result_r1_2026-12-20.md</code>)로 G6 제출 차단(§8-4)은 풀렸다. G6 PREREG를 쓰려면 아래 셋이 먼저 정해져야 한다. 근거: G5 PREREG rev1 §8-1·§8-3, G5 결과 감사 r1, 2차원 격자 범위 감사 r1, <code>RESULT_METRIC_RELATIONS_2026-12-18.html</code> 6절, <code>BASELINE_RULES_2026-12-19.html</code>.</p>
+
+<h2>결정 1 — 기존 기법 기준선(Sarathi@b·적응덩어리)을 G6에 어떻게 둘까</h2>
+<p><b>왜 지금</b>: G5 §8-3 분기표는 Q12가 PASS/MIXED_WORSE이거나 FAIL/INCONCLUSIVE일 때만 행동을 정해 두었다. 실제 결과 Q11 F_IMPRECISE(f ≈ a0의 2.2–20배)·Q12 UNRESOLVED는 표가 덮지 않아 사용자 결정으로 넘어왔다. 감사 예상: 등록 모형대로 재생을 다시 등록하면 f 격자 [2.19, 20.02] 전체에서 라벨이 같아야 하므로 결과는 UNRESOLVED.</p>
+<table><tr><th>선택지</th><th>하는 일</th><th>얻는 것</th><th>잃는 것·위험</th></tr>
+<tr><td>A. 재생 재등록만(§8-3 그대로)</td><td>CPU 재생, f 격자 [2.19, 20.02] 0.1 간격</td><td>등록 절차 이행, 비용 작음</td><td>예상 UNRESOLVED → 기존 기법 대비 문장 0. G6에 기준선 arm 없음</td></tr>
+<tr><td>B. f를 decoder 수의 함수로 새 등록</td><td>f(nr) 모형으로 재생 재등록</td><td>라벨이 설 가능성</td><td>사후 모형 변경 공시 필수, 새 PREREG·감사 1–2회. 여전히 재생(게이트 1: 서빙 이득 아님)</td></tr>
+<tr class="rec"><td>C. G6에 Sarathi@b를 엔진 arm으로 직접 측정 <b>(권고)</b></td><td>표준 스케줄러 + <code>--enable-mixed-chunk</code> + 덩어리 b(실행 전 등록: Sarathi-Serve 규칙 또는 32 간격 격자를 튜닝 창에서, FN·FP1과 같은 튜닝 예산)</td><td>기존 기법 대비를 재생이 아닌 서빙 측정으로. G5 M1 boot가 이미 같은 플래그로 돌았으므로 엔진 패치가 필요 없다</td><td>Q12 UNRESOLVED(섞인 반복 출력 일치 미확정) 공시 필요. arm 1–2개만큼 Job이 길어짐. 적응덩어리는 엔진 패치가 필요해 빠짐</td></tr>
+<tr><td>D. 기준선 없이 G6</td><td>FCFS·SEDF 계열만</td><td>가장 단순</td><td>"기존 기법을 넘는다" 류 문장 전부 불가 — 논문 비교 공백</td></tr></table>
+<p>권고 근거: A·B는 어느 쪽이든 재생값이라 서빙 문장을 못 만들고, A는 결과가 거의 정해져 있다. C는 추가 엔진 작업 없이 측정으로 공백을 닫는다. A를 C에 덧붙여 등록 절차로만 이행하는 것도 가능(값 낮음). 적응덩어리 엔진 작업 착수는 C 결과 뒤로 미룬다(12-19 순서 결정 유지).</p>
+
+<h2>결정 2 — G6에 layer span(공개 SGLang PD-mux, MuxWise·Bullet형) arm을 넣을까</h2>
+<p><b>왜 지금</b>: 12-19 실행 단위 (나) 2차원 격자(chunk × 층) 결정 뒤, 범위 감사 r1이 "넣든 빼든 결과"를 정리했다. G6 arm 목록에 들어가야 할지 정해야 한다.</p>
+<table><tr><th>선택지</th><th>쓸 수 있게 되는 것</th><th>못 쓰는 것·비용</th></tr>
+<tr><td>A. 포함(같은 Job, cudagraph-ON)</td><td>"이 셀에서 chunk 축 선점 vs 공개 PD-mux layer span" 시스템 대 시스템 비교 한 줄</td><td>기전 귀속 불가(두 루프가 다름) · "MuxWise·Bullet과 같다" 금지 · 정적 분할은 decode-heavy 기본값(Nano에서 재결정 전), 동적 분할은 기존 死因과 섞임 · 56층 선발행이라 (나)의 층 축 칸은 여전히 미측정 · PD-mux 루프를 Nano·이 Job 하네스에 올리는 확인 작업과 boot 추가</td></tr>
+<tr class="rec"><td>B. 이번 G6에서 제외, 별도 Job으로 미룸 <b>(권고)</b></td><td>G6가 주 짝 판정에 집중, 하네스·감사 범위 작음</td><td>금지 F5("layer span보다 낫다") 계속 유지 · (나) 층 축은 측정도 기준선도 없는 설계 공간으로 남음 — 논문에서 "평가는 chunk 축 사례" 범위 문구 필수</td></tr>
+<tr><td>C. 영구 제외</td><td>—</td><td>B와 같고, 리뷰어가 물을 비교를 끝내 비워 둠</td></tr></table>
+<p>권고 근거: 포함해도 얻는 문장이 시스템 대 시스템 한 줄이고 층 축 칸은 닫지 못한다. 반면 PD-mux 루프를 이 하네스에 올리는 일은 새 확인 작업이다. 주 짝 판정과 섞지 않고 뒤에 따로 재는 편이 값 ÷ 비용이 높다.</p>
+
+<h2>결정 3 — G6 주 지표와 주 짝</h2>
+<p><b>왜 지금</b>: G6 PREREG의 판정량이다. 지표 선택은 결과를 뒤집을 수 있는 자유 표면이라(감사 2026-12-18) 실행 전에 고정해야 한다.</p>
+<h3>3-a 주 지표</h3>
+<table><tr><th>선택지</th><th>내용</th><th>장단</th></tr>
+<tr class="rec"><td>A. "둘 다" 주 + 첫 토큰 기한은 별도 라벨 <b>(분석 권고)</b></td><td>"둘 다" = 첫 토큰 기한 AND 모든 토큰 ≤ 첫 토큰 + g·TPOT. 채점 TPOT 고정, 첫 토큰 달성을 전체·S·XL 가드레일로, 허용 지각 곡선 기술값 병기</td><td>정지 자리 확장 이득에 가장 견고(재생 기준). 단 "둘 다"는 한 번 주 지표에서 내렸다 다시 올린 이력이 있어 공시 필요</td></tr>
+<tr><td>B. 첫 토큰 기한 단독</td><td>PREREG_SERVE(12-15 결정)와 같은 범위</td><td>이전 서빙 Job과 이어짐. decode 쪽 손해를 가림(FP 계열 차이가 덜 드러남)</td></tr>
+<tr><td>C. 두 지표 각자 라벨, 주 지정 없음</td><td>현재 BASELINE_RULES 방식</td><td>선택 자유 없음. 대신 두 라벨이 갈리면 결론 문장이 서지 않음</td></tr>
+<tr><td>D. goodput(게이트 4)</td><td>TTFT ∧ ITL p95</td><td>이 트랙에서 "둘 다"와 상충, 서빙 전이 최악(P−N6 방향 틀림) — 기술값 열에만</td></tr></table>
+<h3>3-b 주 짝</h3>
+<table><tr><th>선택지</th><th>내용</th><th>장단</th></tr>
+<tr class="rec"><td>A. FP1 − FN 주 + 기준선 짝(결정 1의 C면 FN − Sarathi@b) <b>(권고)</b></td><td>§8-1 FP1_ABOVE 행 그대로</td><td>등록대로. 단 Q10 FP1_ABOVE의 뜻은 PLAUSIBLE(재개 꼬리 ≲1.1×일 때만), 처치 셋 동시 변경(설계 감사 C5) 공시</td></tr>
+<tr><td>B. FN − N3 주, FP1 − FN 부</td><td>§8-1 UNRESOLVED 행의 보수적 배치를 자발적으로 택함</td><td>Q10의 조건부성을 피함. 등록 분기와 다르므로 이유 공시</td></tr>
+<tr><td>C. FP1 − FN 단독</td><td>기준선 짝 없음</td><td>결정 1의 D와 같은 공백</td></tr></table>
+<h3>3-c (선택이 아닌 필수) 동기화 없는 재개 꼬리</h3>
+<p>G6 PREREG는 FP1 arm의 동기화 없는(ITER_SYNC 0) 재개 덩어리 꼬리 측정(노드 n≥4, r_sim>1.10 비율 문턱)을 넣거나, 미측정 위험으로 명시해야 한다(G5 결과 감사 r1 (b)). 재개 꼬리가 ×1.2면 Q10 부호가 −7.0 %p로 뒤집히는 기술값이 있으므로 <b>넣는 쪽을 권고</b>한다(주 짝 A를 고르면 사실상 필요).</p>
+
+<h2>권고 묶음 (한 줄)</h2>
+<p>결정 1 = C(Sarathi@b 엔진 arm 직접 측정) · 결정 2 = B(layer span은 별도 Job) · 결정 3 = 주 지표 "둘 다" + 첫 토큰 별도 라벨, 주 짝 FP1 − FN + FN − Sarathi@b, 재개 꼬리 측정 포함.</p>
+</body></html>
