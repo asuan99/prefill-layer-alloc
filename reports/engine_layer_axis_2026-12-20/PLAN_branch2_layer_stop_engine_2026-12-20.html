@@ -1,0 +1,80 @@
+<!doctype html><html lang=ko><head><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>갈래 2 작업 계획 — (나) 층 축 정지 엔진 작업 (2026-12-20)</title><style>body{font-family:system-ui,sans-serif;max-width:1080px;margin:24px auto;padding:0 16px;line-height:1.6;color:#1b1b1b;background:#fff}
+h1{font-size:1.4rem}h2{font-size:1.15rem;margin-top:1.8em;border-bottom:1px solid #ccc;padding-bottom:4px}h3{font-size:1rem}.w{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.86rem;margin:8px 0}th,td{border:1px solid #bbb;padding:5px 8px;text-align:left;vertical-align:top}th{background:#eee}
+code{background:#f1f1f1;padding:1px 4px;border-radius:3px}.note{background:#fff6d8;border:1px solid #d9c36a;padding:8px 12px}
+@media(prefers-color-scheme:dark){body{background:#161616;color:#e6e6e6}th{background:#2a2a2a}td,th{border-color:#555}code{background:#2a2a2a}.note{background:#3a3210}}</style></head><body>
+<h1>갈래 2 작업 계획 — (나) 2차원 격자의 층 축 정지 엔진 작업 (2026-12-20)</h1>
+<p class=note>계획 문서. 새 측정 0·새 판정 0·성능 주장 0. 엔진 코드는 고치지 않았다. 코드 사실은 전부 코드 읽기 [유도](GPU 실행 확인 없음). D = <code>~/Experiments/KISTI/sglang_engine_dev/python/sglang/srt/</code>, E = preemptsim worktree <code>workspace/engine-port/</code>. 범위 감사 r1 3: 층 경계 SM 전환 死 계열의 재명명은 아니지만 死因 기전(층마다 호스트 조율 비용)을 공유한다 — <b>층 축 이득 주장은 엔진 측정 전 금지(F1–F4)</b>. 착수는 사용자 인가 뒤.</p>
+
+<h2>한 줄</h2>
+<p>층 단위 forward(<code>forward_split_prefill</code>)는 이미 있지만 <b>PD-mux 루프에서만</b> 닿는다. 표준 스케줄러에서 층 경계로 멈췄다 이어 가려면 디스패치를 열고, 재개 때 attention·Mamba metadata를 다시 세우고(지금 인자는 있으나 아무도 넘기지 않음), 결과 처리를 마지막 층까지 미루는 작업이 필요하다. <b>최소 측정(2a)과 상시 비용 arm(2b)은 <code>preempt_pb.py</code> 없이 표준 스케줄러 + 새 모듈·새 opt-in으로 할 수 있어 G6 봉인 바이트를 건드리지 않는다</b> — 이것을 권고한다. GPU는 Job 1개 약 1.5 h [유도].</p>
+
+<h2>1. 2c — 엔진 설계 사실 (코드 읽기 [유도])</h2>
+<div class=w><table><tr><th>질문<th>코드가 말하는 것<th>근거</tr>
+<tr><td>층 범위 forward<td><code>NemotronHForCausalLM.forward_split_prefill</code>이 [start, end) 층만 돌고 <code>fb.hidden_states</code>·<code>fb.residual</code>을 다음 호출로 넘긴다. start 0에서 embed, end = 56에서 norm·logits<td>D/models/nemotron_h.py:859–891 · 필드 D/model_executor/forward_batch_info.py:341–345 · ScheduleBatch 필드 D/managers/schedule_batch.py:1395–1399</tr>
+<tr><td>표준 경로에서 닿는가<td><b>아니다.</b> 디스패치가 <code>self.enable_pdmux and is_split_prefill()</code>로 묶여 있다. 선점 엔진은 <code>--enable-pdmux</code>를 거부한다<td>D/managers/scheduler.py:2746 · E/src/multiplex/preempt_pb.py:58–61</tr>
+<tr><td><code>reinit_attn_backend</code><td>인자는 있다(<code>split_index == 0 or reinit_attn_backend</code>일 때 metadata 초기화). <code>tp_worker.forward_batch_split_prefill</code>은 넘기지 않고, D·E 전체에서 넘기는 호출자 0건<td>D/model_executor/model_runner.py:2709–2716 · D/managers/tp_worker.py:545–547</tr>
+<tr><td>metadata가 덮이는가<td>backend마다 <code>self.forward_metadata</code> 하나를 매 초기화가 덮는다(Mamba 쪽 <code>hybrid_linear_attn_backend.py:234, 643</code>, graph replay <code>:383, 683</code>; flashinfer <code>:443–512, 593</code>, wrapper 공유). PD-mux는 prefill backend와 decode backend 묶음을 따로 둬서 decode가 끼어도 살아남는다(model_runner.py:1963–1968). <b>표준 경로는 backend 하나</b>(:1972)를 decode CUDA graph runner와 공유한다 → 정지 중 decode 1반복만 돌아도 재개 때 다시 세워야 한다<td>위 줄 · cuda_graph_runner.py:581, 929</tr>
+<tr><td>다시 세울 것<td>full attention 쪽 <code>init_forward_metadata(fb)</code>(flashinfer는 prefill wrapper 재계획 포함) + Mamba2 metadata(<code>has_initial_states, query_start_loc, seq_idx, chunk_indices</code>). <code>hybrid_linear_attn_backend.init_forward_metadata</code>는 두 쪽을 함께 도는 루프라(735–737) 같은 fb로 다시 부르면 된다 [유도]. <code>out_cache_loc</code>·<code>req_to_token</code>은 요청이 풀리지 않는 한 유효<td>model_runner.py:2715 · hybrid_linear_attn_backend.py:735–737</tr>
+<tr><td>Mamba 상태 인덱스<td>매 forward가 <code>req_pool_indices → mamba slot</code>을 다시 찾는다. conv·SSM 상태는 층별·slot별 제자리 갱신. 층 ℓ에서 멈추면 앞 층은 chunk 끝 상태, 뒤 층은 chunk 시작 상태 — 다른 요청의 prefill은 다른 slot이라 그 자체로는 해가 없다. 위험: (a) 덮인 metadata로 재개 → 두 요청 모두 오염 (b) 정지 중 retract·abort가 slot을 풂 (c) radix·mamba prefix 복사 경로(extra_buffer; preempt_pb는 이미 거부) (d) <code>process_batch_result</code>·<code>cache_unfinished_req</code>가 마지막 층 전에 돎<td>hybrid_linear_attn_backend.py:165–166 · memory_pool.py:577–584 · mamba/mamba.py:509–519, 562</tr>
+<tr><td>CUDA graph<td>SPLIT_PREFILL은 decode graph 대상이 아니다(forward_batch_info.py:167–173). 일반 EXTEND는 piecewise graph를 쓸 수 있으나 split 경로는 우회 → <b>같은 prefill을 갈라 돌리면 piecewise 조건이 대조와 달라진다</b>(2a 대조는 split 경로로 끝까지 한 번에 도는 판으로 맞춰야 함)<td>model_runner.py:2666–2674 · configs/model_config.py:1352–1358</tr>
+<tr><td>보유 메모리<td>정지 중 chunk의 hidden + residual 146.8 MB(17,920 B/토큰 × 8,192) [유도, CHECK 1절]. 이 텐서가 정지 중 누구 몫으로 잡히는지(KV pool 밖 할당) — 입장 계산에 안 들어간다 [유도, 2a에서 메모리 기록]<td>CHECK_2d_grid_layer_stop_2026-12-20.html 1절</tr>
+<tr><td>끼어드는 반복이 다른 prefill일 때<td>그 prefill의 metadata도 같은 backend를 덮는다 — 재개 쪽 재초기화로 막을 수 있다 [유도]. 단 끼어든 prefill이 표준 경로 piecewise graph로 돌면 graph 쪽 metadata 버퍼도 고려해야 한다 [미확인]. <b>2a의 "decode 1반복 끼움"만으로는 이 경우를 닫지 못한다</b>(범위 감사 r1 4(ii)) → 2a에 세 번째 경우 "다른 prefill 1반복 끼움"을 넣을지 결정 필요<td>위 줄</tr>
+</table></div>
+
+<h2>2. 단계</h2>
+<div class=w><table><tr><th>단계<th>내용<th>CPU로 먼저 할 것<th>GPU<th>선행 조건</tr>
+<tr><td><b>2c</b> 설계 사실 정리<td>위 1절(완료, 코드 읽기). engine-porter 검토 1회로 줄 번호·위험 (a)–(d) 확인<td>전부 CPU<td>0<td>—</tr>
+<tr><td><b>2-E</b> 엔진 변경<td>표준 스케줄러에서 "마지막 chunk를 층 ℓ에서 갈라 두 반복으로" 돌리는 측정 전용 경로 + "발행 앞섬 k층" 경로. 새 모듈 + 새 opt-in 패치(3절). 선점(<code>preempt_pb</code>)과 동시에 켜면 boot 거부<td>engine-porter: 구현 → CPU 단위 테스트(상태 기계·플래그 끔 = 바이트 동일·꺼진 트리 digest 불변) → 정확성 검사 설계(되돌린 변이 — reinit을 끈 판 — 에서 출력 일치가 <b>깨져야</b> 검사가 유효, 교훈 53)<td>0(GPU 확인은 2a Job 안 correctness 단계로)<td>사용자 인가(엔진 착수)</tr>
+<tr><td><b>2a</b> 최소 측정<td>Nano, 108 SM, decode 동거 없음, 닫힌 배치. 32k·64k prompt를 chunk 8,192로 prefill, 마지막 chunk만 층 ℓ ∈ {14, 28, 42}에서 갈라 두 반복으로 실행하는 변형과 가르지 않는 대조를 같은 boot 안에서 번갈아 각 n ≥ 10. 갈림 사이: 없음 / decode 1반복 (/ 다른 prefill 1반복 — 결정). 잰다: L prefill 전체 시간 차(정지 1회 추가 시간, metadata 다시 세우기 포함), 가른 반복 각각의 GPU 구간(CUDA event), 층 사이 GPU 빈 시간, 출력 토큰 일치, 정지 중 메모리<td>PREREG: 구간 방법(예: 짝 차의 중앙값 + 부트스트랩 95% 구간, 또는 TOST), 문턱, 출력 일치 규칙(바이트 동일 / 잡음 바닥), 무효 조건을 실행 전 등록 → 설계 감사 → 하네스(M-a <code>lt_runner.py</code>·<code>lt_job.sh</code> 틀 재사용) → 하네스 감사 → 봉인<td>아래 4절<td>2-E 완료, 사용자 인가</tr>
+<tr><td><b>2b</b> 상시 비용 arm<td>"발행 앞섬 1·2·4층, 정지 없음": 층 단위 판정을 켜 둔 채 정지 없이 끝까지 돌 때 prefill 전체 시간이 대조보다 얼마나 늘어나는가(미측정 칸 4). 8k·32k·64k, n ≥ 10. 2a와 같은 Job·같은 boot 계열<td>2a PREREG에 함께 등록. 발행 앞섬을 k층으로 묶는 방법(k층마다 CUDA event 기록 후 호스트가 앞선 event를 기다림)을 코드로 확정<td>2a와 같은 Job<td>2-E</tr>
+</table></div>
+
+<h2>3. 필요한 엔진 변경 파일 (코드 읽기로 확인)</h2>
+<div class=w><table><tr><th>파일<th>구분<th>이유<th>ENGINE_DIGEST</tr>
+<tr><td>D/models/nemotron_h.py:859–891<td>재사용(변경 없음)<td>층 범위 forward, hidden·residual 운반<td>manifest 항목(바꾸면 모든 트리 digest가 움직임 → 바꾸지 않는다)</tr>
+<tr><td>D/model_executor/model_runner.py:2709–2728<td>재사용<td><code>forward_split_prefill(reinit_attn_backend=…)</code><td>manifest 밖</tr>
+<tr><td>D/model_executor/forward_batch_info.py, D/managers/schedule_batch.py:1395–1399<td>재사용<td>SPLIT_PREFILL 모드·split 필드<td>manifest 밖(schedule_batch는 sidecar 선례 있음)</tr>
+<tr><td>D/managers/tp_worker.py:536–547<td><b>수정</b>(새 패치)<td>재개(split_index &gt; 0)이고 사이에 다른 반복이 돌았을 때 <code>reinit_attn_backend=True</code> 전달<td><b>manifest 밖 → 봉인 구멍</b>: 새 sidecar 표시에 sha를 넣어야 함(선점 엔진 표시 선례 <code>sync_engine_tree.sh:363–374</code>)</tr>
+<tr><td>D/managers/scheduler.py:2746 부근 + 반복 선택(get_next_batch_to_run)<td><b>수정</b>(새 패치)<td>enable_pdmux 없이 SPLIT_PREFILL 디스패치(새 opt-in일 때만), 결과 처리·<code>cache_unfinished_req</code>를 마지막 층까지 보류, 정지 중 decode/다른 prefill 반복 끼우기(측정용 강제 순서)<td>manifest 항목 10 → 새 opt-in 트리에서만 digest 이동(선점 패치와 같은 방식)</tr>
+<tr><td>E/src/multiplex/(새 모듈, 이름 미정)<td><b>새 코드</b><td>가른 batch 보유, 정지 층 선택(14·28·42 — 측정 전용 env), 끼우기 순서, retract·abort 가드(정지 중 요청은 retract 대상에서 제외), 발행 앞섬 k 제한, 측정 기록<td>sidecar 표시로 sha 기록</tr>
+<tr><td>E/src/patches/(새 패치 파일)<td><b>새 코드</b><td>위 scheduler·tp_worker 수정. 선점 패치 뒤에 적용될 수 있어도 문맥이 겹치지 않게(<code>get_new_batch_prefill</code>의 선점 hook 구역 피함)<td>sidecar</tr>
+<tr><td>E/scripts/bootstrap/sync_engine_tree.sh<td><b>수정</b><td>세 번째 opt-in 블록(새 env, 0/1, 꺼짐이면 그 조각을 가진 트리 거부 — 선점 블록 :230–261과 같은 규약). manifest 30개 고정(engine_digest.py K = 30)은 유지<td>—</tr>
+<tr><td>E/env/dev_tree_edits.md<td>수정<td>항목 추가(선점 = 42)<td>—</td></tr>
+<tr><td>E/tests/(새 테스트)<td>새 코드<td>CPU: 패치 적용·꺼짐 바이트 동일·상태 기계·변이 검사<td>—</td></tr>
+<tr><td>E/src/multiplex/preempt_pb.py<td><b>건드리지 않음</b><td>새 모듈이 선점 runtime 플래그(<code>PDMUX_PREEMPT_PB</code>/<code>GATE</code>)와 동시에 켜지면 boot 거부. 둘을 합치는 일(정지 요청이 chunk 경계에 있다는 preempt_pb 가정 <code>:17–22, 464, 845</code>을 고침)은 G6 뒤, 층 축을 논문 주장으로 올릴 때만<td>G6 봉인 바이트 불변</td></tr>
+</table></div>
+<p>env·모듈 이름은 새 용어라 사용자와 정한 뒤 쓴다(지금 계획에서는 "새 opt-in"·"새 모듈"로만 부른다).</p>
+
+<h2>4. GPU Job 크기 추정 (2a + 2b 한 Job, A100×1)</h2>
+<div class=w><table><tr><th>칸<th>수<th>칸 시간 근거<th>합 [유도]</tr>
+<tr><td>2a 64k: 층 3 × 끼움 2(또는 3) × (변형 + 대조) × n 10<td>120(180)<td>64k prefill 한 번 ≈ M-a 108 SM 층 시간 합(Mamba 27층·MLP·attention) 수 초대 [측정, 인용 불가 — 크기 가늠에만]<td>약 15–25 min</tr>
+<tr><td>2a 32k: 같은 격자<td>120(180)<td>64k의 절반 남짓<td>약 7–12 min</tr>
+<tr><td>2b: 길이 3 × 앞섬 3 + 대조 × n 10<td>120<td>위와 같음<td>약 15 min</tr>
+<tr><td>boot·capture·정확성 단계·digest·preflight<td>boot 2–3<td>선행 Job 기동 2–2.5 min, setup 8–10 min<td>약 20 min</tr>
+<tr><td colspan=3><b>계</b><td><b>약 1–1.5 h</b> (M-a 실행 47 min과 같은 규모)</tr>
+</table></div>
+<p>GPU 사용률: 닫힌 배치라 prefill 중 GPU는 차 있고 boot·setup 구간만 유휴 [유도]. 동시 GPU 1장 — right-size 1장 스펙. 노드는 고를 수 없어 공변량으로 기록, 전력 한도 클럭(SW power cap) 공시.</p>
+
+<h2>5. G6와 겹치는 파일 (충돌 위험)</h2>
+<div class=w><table><tr><th>파일<th>위험<th>대처</tr>
+<tr><td><code>preempt_pb.py</code>(G6 봉인 90d06dad)<td>없음 — 수정하지 않음<td>상호 배제는 새 모듈 쪽에서</tr>
+<tr><td><code>managers/scheduler.py</code>(manifest 10) · <code>preempt_pb_scheduler.patch</code><td>중간: 두 패치가 같은 파일. 선점 패치는 "다른 scheduler 패치 뒤에, offset만, 공유 문맥 없음" 규약(<code>sync_engine_tree.sh:237</code>)<td>새 패치는 run_batch 디스패치 구역에만 두고, 두 opt-in을 모두 켠 트리를 만들지 않는다(꺼짐 트리 digest 불변을 CPU 테스트로 확인)</tr>
+<tr><td><code>sync_engine_tree.sh</code><td>중간: preempt-sim branch와 같은 구역(:230–261, :363–374)을 고침 → 병합 때 문장 충돌<td>G6 Job은 preempt-sim 커밋에서 설치하므로 실행 영향 0. 병합은 G6 봉인 뒤 main에서</tr>
+<tr><td>branch 기준<td>높음: layerspan-xfer의 엔진 파일은 merge base 판이고 preempt-sim이 133커밋 앞섬. 2a를 선점 엔진 트리 위에서 할 필요는 없지만 <code>sync_engine_tree.sh</code>·engine_digest 규약은 최신판을 따라야 함<td>선택지: (i) G6 봉인 뒤 preempt-sim을 layerspan-xfer로 병합하고 그 위에서 (ii) 지금 main 기준으로 새 opt-in만(병합 때 정리) — 사용자 결정</tr>
+</table></div>
+
+<h2>6. 착수 순서 권고</h2>
+<ol>
+<li>2c 정리(이 문서) → engine-porter 줄 번호 확인 1회(CPU).</li>
+<li>2a·2b PREREG 초안(판정 규칙·문턱·출력 일치 규칙) → 설계 감사(claims-auditor). <b>엔진 착수(2-E)는 이 감사가 측정 설계를 통과한 뒤</b> — 측정이 무엇을 닫는지 먼저 고정해야 엔진 작업 범위가 정해진다(CHECK 5절 끝 문단).</li>
+<li>2-E 구현·CPU 테스트 → 하네스 → 하네스 감사 → 봉인 → dry-run → 제출 승인.</li>
+<li>2a·2b 결과가 나와도 서빙 효과(범위 감사 r1 4(v))·정지 위치 분포·146.8 MB의 입장 효과는 닫히지 않는다. 그다음(선점과 합치기, 서빙 비교)은 G6 결과와 "층 축을 논문 주장으로 올릴지" 사용자 결정 뒤.</li>
+</ol>
+
+<h2>쓰지 않는 문장</h2>
+<p>F1 "2차원 격자 선점이 정지 대기를 ~1 s에서 26–51 ms로 줄인다" · F2 "층 경계 정지 비용은 c0 수준 / 대기 이득보다 한 자릿수 작다" · F3 "(나)가 (가)·(다)보다 낫다", "우리 시스템은 chunk×층 격자에서 선점한다" · F4 "2차원 격자는 대가를 정지할 때만 낸다" — 2a·2b가 나와도 F1·F3은 서빙 측정 전 금지.</p>
+
+<h2>출처</h2>
+<p><code>prefill-layer-alloc-preemptsim/workspace/engine-port/results/preempt_sim/</code>: <code>DECISION_2026-12-19_prefill_unit.md</code> · <code>VERDICT_2d_grid_scope_r1_2026-12-20.md</code> 3·4 · <code>CHECK_2d_grid_layer_stop_2026-12-20.html</code> 1·5절 · layerspan <code>reports/layerspan_xfer_2026-12-16/REPORT_layerspan_2026-12-16.html</code> 1단계 · M-a <code>workspace/engine-port/results/layer_time/result_2026-12-17/RESULT_layer_time_2026-12-17.html</code>(인용 불가).</p>
+</body></html>

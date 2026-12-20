@@ -1,0 +1,68 @@
+<!doctype html><html lang=ko><head><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>갈래 1 작업 계획 — layer span(공개 PD-mux) 비교 준비 (2026-12-20)</title><style>body{font-family:system-ui,sans-serif;max-width:1080px;margin:24px auto;padding:0 16px;line-height:1.6;color:#1b1b1b;background:#fff}
+h1{font-size:1.4rem}h2{font-size:1.15rem;margin-top:1.8em;border-bottom:1px solid #ccc;padding-bottom:4px}h3{font-size:1rem}.w{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.86rem;margin:8px 0}th,td{border:1px solid #bbb;padding:5px 8px;text-align:left;vertical-align:top}th{background:#eee}
+code{background:#f1f1f1;padding:1px 4px;border-radius:3px}.note{background:#fff6d8;border:1px solid #d9c36a;padding:8px 12px}
+@media(prefers-color-scheme:dark){body{background:#161616;color:#e6e6e6}th{background:#2a2a2a}td,th{border-color:#555}code{background:#2a2a2a}.note{background:#3a3210}}</style></head><body>
+<h1>갈래 1 작업 계획 — layer span(공개 SGLang PD-mux) 비교 준비 (2026-12-20)</h1>
+<p class=note>계획 문서. 새 측정 0·새 판정 0·성능 주장 0. 엔진 코드는 고치지 않았다. 코드 줄 번호는 dev tree <code>~/Experiments/KISTI/sglang_engine_dev/python/sglang/srt/</code>(D)와 preemptsim worktree <code>workspace/engine-port/</code>(E) 기준이고, 코드 읽기 [유도]다. 시간 추정은 선행 Job 실측 칸 시간에서 낸 [유도]다. 착수는 단계별 사용자 인가 뒤.</p>
+
+<h2>한 줄</h2>
+<p>1a(Nano PD-mux 출력 일치 게이트)는 G6와 독립이라 <b>지금 시작할 수 있고 가장 싸다</b>(GPU 약 1–1.5 h, Job 1개). 1b(분할 고르기)는 G6 PREREG 봉인 뒤 규칙을 맞추고, 1c(비교 Job)는 G6 결과 뒤다. 엔진 변경은 필요 없다(PD-mux 루프는 이미 있음) — 새로 만드는 것은 하네스·채점기·분석기다.</p>
+
+<h2>1. 먼저 확인한 것 — main의 Nano PD-mux 정확성 기록</h2>
+<div class=w><table><tr><th>기록<th>무엇을 비교했나<th>이번 질문에 쓸 수 있나</tr>
+<tr><td>cp_baseline 정확성 게이트 (2026-09-03, KISTI, job 902407) — <code>prefill-layer-alloc/workspace/engine-port/results/cp_baseline/RESULT_CORRECTNESS_GATE_2026-09-03.md</code><td>greedy(arm) = greedy(plain). plain = <code>--chunked-prefill-size -1</code>·PD-mux 없음. <code>d44</code>(PD-mux [64,44]) <b>14/14 일치</b>(long8k·long16k 포함). 요청을 한 번에 하나씩, piecewise CUDA graph OFF<td>부분적. 동시성 0이라 <b>decode가 함께 도는 동안의 split prefill(SM 분할이 실제로 갈리는 상태)</b>은 시험되지 않았을 수 있다 [유도, 미확인]. D16·D24·D54 미시험. 옛 기판(KISTI)·옛 엔진 바이트(10-20 ENGINE_DIGEST 변경 전)</tr>
+<tr><td>impl-defects 게이트 (2026-10-30, VESSL, Nano) — 원자료 main <code>results/impl_defects_gate/pdmux-impl-defects-gate-077434a-20261030070305/</code>, 문서는 branch <code>impl-defects-e123</code><td>fused(PD-mux 없음) 대 PD-mux off(agnostic manual) <b>보고 전용</b>: 46키 중 44 일치, 2건은 PD-mux boot끼리도 달라지는 키(비결정성)<td>판정이 아닌 기술값. PD-mux 정확성 PASS로 쓰지 않는다</tr>
+<tr><td>engine gate G-α (2026-10-20) · M-a layer_time · motivation_cap<td>같은 arm 안 ON/OFF · 시간만 · 용량만<td>PD-mux 대 비PD-mux 비교 아님. G-α의 B1(agnostic OFF)·B3(fused_sym OFF) <code>s_pass.json</code>으로 CPU 교차 비교는 가능(아무도 안 돌림)</tr>
+</table></div>
+<p><b>판단:</b> "Nano에서 PD-mux가 정확하다"를 비교 arm 전제로 쓸 근거는 아직 없다. 순차 요청 1건 일치(09-03)만 있다. 1a는 그 빈칸(동시성·여러 분할·현 엔진 바이트·cudagraph-ON)을 메운다.</p>
+
+<h2>2. 단계</h2>
+<div class=w><table><tr><th>단계<th>내용<th>CPU로 먼저 할 것<th>GPU<th>선행 조건</tr>
+<tr><td><b>1a-0</b> CPU 교차 비교<td>G-α 원자료 B1(PD-mux agnostic OFF)·B3(fused_sym OFF)의 <code>s_pass.json</code>을 <code>engine_gate_checks.outputs_identical</code>로 맞대어 본다<td>전부 CPU. 기술값(같은 Job 다른 boot, 사전등록 없음) — PASS로 쓰지 않고 1a 설계 입력으로만<td>0<td>원자료가 로컬에 있는지 확인</tr>
+<tr><td><b>1a</b> Nano PD-mux 출력 일치 게이트<td>arm: plain(<code>cps -1</code>, PD-mux 없음) · 표준(G6 FN과 같은 chunk 8192, 선점 runtime 플래그 끔) · PD-mux 고정 분할 D16·D34·D44·D64(manual_divisions). cudagraph-ON(decode), 같은 엔진 바이트(G5/G6 ENGINE_DIGEST, 선점 runtime off). 두 층: (i) 순차 greedy — 09-03 프롬프트 14건 + 긴 prompt(32k·64k, G6 XL 등급 길이) (ii) 동시성 — decode 흐름 N개가 도는 중 긴 prefill을 넣어 split prefill이 실제로 SM 분할 아래 돌게 하고, 각 흐름의 greedy 출력을 같은 arm 순차 기준과 비교. 잡음 바닥 = plain 동시성 대 plain 순차(배치 모양 비결정성)<td>PREREG(판정 규칙: 순차층은 바이트 동일, 동시성층은 잡음 바닥 대비 문턱 — 실행 전 등록) · 퇴화 검사 먼저(09-03 교훈) · 채점기 재사용 <code>cp_baseline/correctness_check.py</code>, <code>scripts/vessl/engine_gate_checks.py:306 outputs_identical</code>, 동시성은 <code>scripts/multigpu/m2g_correctness_gate.py score_g1</code> · 하네스 CPU 테스트 · PD-mux arm의 split 실제 발생을 telemetry로 확인하는 검사(되돌린 변이에서 실패해야 — 교훈 53)<td>Job 1개, A100×1. boot 6개 × (기동 2–2.5 min + 요청) ≈ <b>1–1.5 h</b> [유도]<td>사용자 인가. G6와 독립</tr>
+<tr><td><b>1b</b> decode-heavy static 분할 고르기<td>G6 PREREG 봉인 뒤 같은 trace(Mooncake conversation, 0.6 λsat 0.4394 req/s)·SLO(T_i, TPOT 69.03 ms)·<b>같은 튜닝 예산</b>으로 분할 하나를 정한다. 아래 3절 선택지<td>선택지 A면 GPU 0(규칙을 CPU로 확정). 분할 후보별 용량 점검은 기존 Nano 자료(PROJECT_STATUS:12, :14257–14260) 재사용<td>A: 0 · B: 약 4.5 h [유도]<td>G6 PREREG rev1 봉인(trace 창·SLO·튜닝 예산 확정)</tr>
+<tr><td><b>1c</b> 비교 Job<td>같은 Job·같은 노드에서 G6 승자 arm 대 PD-mux 최적 static. 지표 = G6와 같은 "둘 다" + 첫 토큰 라벨, n·분산·창 규칙은 G6 PREREG를 따름. 판정 문장 범위 = "이 셀에서 chunk 축 선점 vs 공개 PD-mux layer span"(기전 귀속 불가, MuxWise·Bullet 동일시 금지). 게이트 5: <code>switch_count</code>·분할 체류 분포·TTFT/ITL p50/p95/p99 병기<td>PREREG → 설계 감사 → 하네스(PD-mux telemetry용 새 분석기 — 선점 엔진의 cost·park 기록이 없음) → 하네스 감사 → 봉인<td>Job 4개 × (2 arm × 2 라운드 ≈ 54 min + setup 10 min) ≈ <b>4.3 h</b> [유도, G6 칸 13.5 min 기준]<td>G6 결과(승자 arm 확정)·1a PASS·사용자 결정</tr>
+</table></div>
+
+<h2>3. 1b 설계 — 튜닝 예산을 맞추는 방법 (사용자 결정 필요, 지금 정하지 않음)</h2>
+<p>G6 초안(<code>PREREG_G6_SERVE_DRAFT_2026-12-20.html</code> 3절)은 FN·FP1을 <b>서빙 튜닝 없이</b> 등록값·측정 계수로 정하고, Sarathi@b도 같은 이유로 규칙값으로 정한다. 같은 예산이 되려면 PD-mux 분할도 서빙 튜닝 없이 정해야 한다.</p>
+<div class=w><table><tr><th>선택지<th>내용<th>장단</tr>
+<tr><td><b>A. 규칙값</b> (권고 후보)<td>기존 Nano 측정으로 실행 전 정한다: D44(이전 TUNE 값, PROJECT_STATUS:12) 또는 "D34 이상 구분 불가(slot 상한)"(:14260)에서 가장 decode-heavy가 아닌 쪽 등 규칙을 등록<td>G6와 예산 동일, GPU 0. 단 D44 TUNE은 다른 trace·SLO(HE0 계열)에서 나온 값이라 게이트 8 취지(새 SLO는 재튜닝)와 어긋남을 공시해야 한다. 라벨은 목표 D이지 실현 할당이 아니다(결정 49), 비sticky</tr>
+<tr><td>B. 튜닝 창 격자<td>홀수 창에서 D16·D24·D34·D44·D64를 서빙으로 돌려 고름<td>기준선이 FN·FP1보다 튜닝을 더 받는다(Sarathi 대안을 G6가 기각한 이유와 같음). "선점이 낫다" 쪽에는 보수적, "PD-mux가 낫다" 쪽에는 불공정. GPU 약 4.5 h</tr>
+<tr><td>C. A + B를 기술값으로<td>판정은 A, B는 민감도 기술값<td>비용 B와 같고 판정 규칙 두 개를 등록해야 함</tr>
+</table></div>
+<p><b>동적 분할은 넣지 않기를 권고한다.</b> 넣으면 단일 GPU 동적 제어 死因(positioning + entanglement)·층 경계 SM 전환 死 계열과 섞인다. 넣으려면 이유와 범위(어느 정책, 어느 死因과 구분되는지)를 PREREG에 등록하고 claims-auditor 설계 감사를 받는다.</p>
+
+<h2>4. 필요한 엔진 변경 파일</h2>
+<p><b>엔진 변경 없음.</b> PD-mux 루프(<code>multiplex/multiplexing_mixin.py</code>), split prefill(<code>models/nemotron_h.py:859–891</code>, <code>model_executor/model_runner.py:2709–2728</code>, <code>managers/tp_worker.py:536–547</code>), 디스패치(<code>managers/scheduler.py:2746–2752</code>)가 이미 있다. 선점 엔진 트리에서 runtime 플래그(<code>PDMUX_PREEMPT_PB</code>/<code>GATE</code>)를 끄면 controller가 생기지 않으므로(<code>preempt_pb.py:959–963</code>) 같은 엔진 바이트에서 <code>--enable-pdmux</code> boot가 가능할 것이다 [유도, 1a에서 확인 — preempt_pb는 controller가 있을 때 PD-mux를 거부한다: <code>preempt_pb.py:58–61</code>].</p>
+<p>새로 만드는 것(전부 새 파일, 이 worktree): <code>results/pdmux_nano_gate/</code>(1a 하네스·채점기·PREREG), <code>results/layerspan_compare/</code>(1c 하네스·분석기·PREREG). 기존 재사용: <code>scripts/vessl/launch.sh</code>·<code>fetch.sh</code>, <code>cp_baseline/correctness_check.py</code>, <code>engine_gate_checks.py</code>, G6 trace 창 선택(<code>pf_trace.select_window</code>, 읽기만).</p>
+
+<h2>5. 확인할 것 (1a PREREG 전, CPU)</h2>
+<ul>
+<li>PD-mux 루프가 G6 조건(radix ON)에서 Nano로 돈 적이 있는가 — <code>enable_pdmux</code> assert는 PP·chunked prefill·disaggregation·overlap만 막는다(<code>server_args.py:6125–6137</code>), radix는 막지 않지만 실제 실행 기록은 [미확인].</li>
+<li>chunked prefill 없이(<code>cps -1</code>) G6 trace의 XL(≥32k) 요청을 한 번에 prefill할 때 메모리·장문 한계(causal_conv1d int64 패치 이후) — 1a 긴 prompt 칸이 이것을 겸한다.</li>
+<li>piecewise CUDA graph: PD-mux prefill 경로는 <code>forward_split_prefill</code>을 타서 piecewise runner를 부르지 않는다(motivation S2 기록). G6 arm(표준 스케줄러)은 piecewise 설정이 G6 PREREG 값 — 두 arm의 graph 조건 차이를 공시 목록에 넣는다.</li>
+<li>G6 엔진 바이트에서 PD-mux를 돌리려면 이 worktree branch(<code>layerspan-xfer</code>)에 G6 봉인 커밋의 엔진 파일이 있어야 한다. 지금 이 branch의 <code>preempt_pb.py</code>는 merge base(<code>53bd8db3</code>) 판이고 preempt-sim이 133커밋 앞서 있다 → 1a 하네스 커밋 전 기준 커밋을 정해야 한다(아래 6절).</li>
+</ul>
+
+<h2>6. G6와 겹치는 파일 (충돌 위험)</h2>
+<div class=w><table><tr><th>파일<th>갈래 1이 하는 일<th>위험<th>대처</tr>
+<tr><td>엔진 바이트(ENGINE_DIGEST, <code>preempt_pb.py</code> 90d06dad, <code>sync_engine_tree.sh</code>, <code>src/patches/preempt_pb_scheduler.patch</code>)<td>읽기만(같은 바이트로 PD-mux boot)<td>낮음. 다른 판을 쓰면 1c "같은 엔진 바이트" 전제가 깨짐<td>1a·1c 하네스가 G6 기대 digest를 그대로 검사</tr>
+<tr><td>G6 trace 창·SLO·지표 코드(<code>sv_*</code>, G6 분석기)<td>읽기·import만<td>중간. G6 봉인 전 바뀔 수 있음<td>1b·1c 하네스는 G6 봉인 뒤 작성</tr>
+<tr><td>branch 기준<td>layerspan-xfer에서 작업<td>중간. preempt-sim 미병합 상태에서 G6 파일을 참조하면 경로가 어긋남<td>선택지: (i) G6 봉인 커밋을 layerspan-xfer로 병합(읽기 기준) (ii) G6 봉인 커밋에서 새 worktree (iii) 1a는 G5 digest로 지금 진행 — 사용자 결정</tr>
+</table></div>
+
+<h2>7. 착수 순서 권고</h2>
+<ol>
+<li><b>1a-0</b>(CPU, 즉시) → <b>1a PREREG</b> → 설계 감사 → 하네스 → 하네스 감사 → 봉인 → dry-run → 제출 승인. G6와 독립, 1c의 전제.</li>
+<li>1b는 G6 PREREG rev1 봉인 직후 선택지 A/B/C 결정(사용자).</li>
+<li>1c는 G6 결과 뒤. G6에서 선점 쪽 이득이 서지 않으면 질문이 "둘 중 무엇을 기본값으로"로 바뀌므로 그때 다시 정한다(OPTIONS 4-5).</li>
+</ol>
+
+<h2>쓰지 않는 문장</h2>
+<p>"layer span(MuxWise·Bullet형)보다 낫다"(F5, 1c 측정 전) · "Nano에서 PD-mux가 정확하다"(1a PASS 전) · "MuxWise·Bullet과 같다/낫다"(측정해도 금지) · 1c 차이를 "정지 때문"으로 귀속(confound 10).</p>
+
+<h2>출처</h2>
+<p>결정 <code>prefill-layer-alloc-preemptsim/workspace/engine-port/results/preempt_sim/DECISION_2026-12-20_G6_preconditions.md</code> · 상세 <code>OPTIONS_G6_decisions_2026-12-20.html</code> 4절 · 범위 감사 <code>VERDICT_2d_grid_scope_r1_2026-12-20.md</code> 5 · G6 초안 <code>results/preempt_engine/PREREG_G6_SERVE_DRAFT_2026-12-20.html</code> 3·4·11절 · Nano static 값 <code>prefill-layer-alloc/PROJECT_STATUS.md:9,12,14257–14260</code>, <code>reports/CONSENSUS.md:3729</code>.</p>
+</body></html>
