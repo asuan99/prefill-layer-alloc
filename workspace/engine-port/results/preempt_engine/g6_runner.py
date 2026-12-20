@@ -65,14 +65,16 @@ def cell_g6_window(cc) -> str:
     s0, smi0 = PFR.scrape(ctx), PFR.smi_snapshot(ctx)
     dm0 = SVR.dmesg_xids(ctx)
     rc_p, pci = ctx.run_cmd(["nvidia-smi", "--query-gpu=pci.bus_id", "--format=csv,noheader"], 30)
+    cc.extra.update({"replay_entered": True, "n_sent_planned": len(reqs)})   # harness audit r1 #4: set BEFORE the replay, so an exception inside it is a window finding, not a boot finding
     rp = SVR.sv_replay(ctx, reqs, f"{cc.boot['id']}.w{k}", G.CELL_S, G.DRAIN_S)
+    wr = rp["wall_ref"]
+    cc.records.extend(rp["records"])
+    cc.extra.update({"wall_ref_replay": wr, "t_load_start_wall": wr["wall_s"], "t_load_end_wall": wr["wall_s"] + G.CELL_S, "cell_s": G.CELL_S, "drain_s": G.DRAIN_S,
+                     "aborted_at_drain": rp["aborted"], "unjoined": rp["unjoined"]})       # recorded right after the replay returns
     ctx.sleep(1.0)
     s1, smi1 = SVR.probe_metrics(ctx), PFR.smi_snapshot(ctx)
     dm1 = SVR.dmesg_xids(ctx)
-    cc.records.extend(rp["records"])
-    wr = rp["wall_ref"]
-    cc.extra.update({"wall_ref_replay": wr, "t_load_start_wall": wr["wall_s"], "t_load_end_wall": wr["wall_s"] + G.CELL_S, "cell_s": G.CELL_S, "drain_s": G.DRAIN_S, "aborted_at_drain": rp["aborted"],
-                     "unjoined": rp["unjoined"], "n_sent_planned": len(reqs), "metrics0": s0, "metrics1": s1, "smi0": smi0, "smi1": smi1, "dmesg0": dm0, "dmesg1": dm1,
+    cc.extra.update({"metrics0": s0, "metrics1": s1, "smi0": smi0, "smi1": smi1, "dmesg0": dm0, "dmesg1": dm1,
                      "gpu_pci": pci.strip() if rc_p == 0 else None, "log_bytes1": R.log_size(cc.bdir), "events_bytes1": R.complete_size(cc.events_path)})
     if rp["unjoined"]:
         cc.problems.append(f"{rp['unjoined']} request threads still alive after the abort deadline")

@@ -147,13 +147,21 @@ class TestLabels(unittest.TestCase):
         self.assertEqual(A.branch_row("A_ABOVE", "NOT_HEADLINE"), A.branch_row("A_ABOVE", "HEADLINE_UNRESOLVED"))
 
     def test_duplicate_job_copies(self):
-        a = {"raw": "a", "job_index": 3, "run_done": None}
+        """harness audit r1 #1: extra copies only as infrastructure losses (no RUN_DONE / TERMINATED) next to EXACTLY ONE finished copy."""
+        a = {"raw": "a", "job_index": 3, "run_done": None, "problems": ["raw: x"]}
         b = {"raw": "b", "job_index": 3, "run_done": {"status": "DONE"}}
-        ch, rep, ref = A.select_jobs([a, b])
+        t = {"raw": "t", "job_index": 3, "run_done": {"status": "TERMINATED"}, "problems": ["raw: x"]}
+        ch, cp, ref, car, lost = A.select_jobs([a, b])
         self.assertIs(ch[3], b)
-        self.assertEqual((rep, ref), (["a"], []))
-        c = {"raw": "c", "job_index": 3, "run_done": {"status": "INCOMPLETE"}}            # two copies that both ran to the end: refused (no choosing between finished rounds)
+        self.assertEqual((ref, car, lost), ([], {}, []))
+        self.assertEqual({c["raw"]: (c["infra_loss"], c["chosen"]) for c in cp}, {"a": (True, False), "b": (False, True)})
+        ch, cp, ref, car, lost = A.select_jobs([t, b])                                       # failure scenario 1: a preempted copy wrote RUN_DONE status TERMINATED -> still an infrastructure loss
+        self.assertIs(ch[3], b)
+        self.assertEqual(ref, [])
+        c = {"raw": "c", "job_index": 3, "run_done": {"status": "INCOMPLETE"}}            # two finished copies: refused (no choosing between finished rounds)
         self.assertTrue(A.select_jobs([b, c])[2])
+        ch, cp, ref, car, lost = A.select_jobs([t])                                          # only a lost copy -> the index is lost (void with --final, else the comparison waits)
+        self.assertEqual((ch, lost), ({}, [3]))
         self.assertTrue(A.select_jobs([{"raw": "x", "job_index": 9}])[2])
 
     def test_caveats_and_first_lines_verbatim_in_the_prereg(self):
@@ -168,6 +176,28 @@ class TestLabels(unittest.TestCase):
 
 
 class TestDescriptive(unittest.TestCase):
+    def test_multi_token_chunk_counter(self):
+        import gzip
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        p = d / "requests.jsonl.gz"
+        with gzip.open(p, "wt") as fh:
+            fh.write(json.dumps({"chunks_ms": [[1.0, 1], [2.0, 2], [3.0, 3]]}) + "\n")         # one token per chunk
+            fh.write(json.dumps({"chunks_ms": [[1.0, 1], [2.0, 3]]}) + "\n")                   # a chunk with 2 tokens
+            fh.write(json.dumps({"chunks_ms": [[1.0, 2]]}) + "\n")                             # first chunk with 2 tokens
+            fh.write(json.dumps({"chunks_ms": [[1.0, -1], [2.0, 1]]}) + "\n")                  # unparsed count ignored
+        self.assertEqual(A.multi_token_chunks(p), 2)
+
+    def test_replay_reference_is_the_eight_window_file(self):
+        """harness audit r1 #5: REPLAY_REF = the same 8 windows (analysis_g6_replay_ref.json, sealed baseline_sim code)."""
+        d = json.loads((PE / "analysis_g6_replay_ref.json").read_text())
+        self.assertEqual(d["windows"], list(G.WINDOWS))
+        for a in G.ARMS:
+            self.assertEqual(G.REPLAY_REF[a], (round(d["arms"][a]["both_pct"], 2), round(d["arms"][a]["ttft_pct"], 2)), a)
+            self.assertEqual({int(w): v["n"] for w, v in d["arms"][a]["per_window"].items()}, {k: G.WINDOW_N[k] for k in G.WINDOWS})
+        for a, v in d["reproduces_16_window_eval"].items():
+            self.assertAlmostEqual(v["joint16"], v["registered"][0], places=9)
+
     def test_clock_trace_and_throttle_share(self):
         d = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, d, True)
@@ -199,8 +229,8 @@ class TestDescriptive(unittest.TestCase):
 
 @unittest.skipUnless(TH.HAVE_TRACE, "trace")
 class TestRounds(TGH.G6RunnerBase):
-    def job(self, j=2):
-        rc, out, w = self.run_one(j)
+    def job(self, j=2, tag=""):
+        rc, out, w = self.run_one(j, (self.tmp / f"raw{j}{tag}") if tag else None)
         self.assertEqual(rc, 0)
         rows = []
         for p in sorted(out.rglob("*")):                                                     # what g6_job.sh writes last: raw SHA256SUMS
@@ -261,6 +291,74 @@ class TestRounds(TGH.G6RunnerBase):
         self.assertEqual([R["status"] for R in res["rounds"] if R["job_index"] == 2], ["valid"])
         self.assertEqual(res["caveats"], list(G.CAVEATS))
         self.assertEqual(res["descriptive"]["n_nodes_gpu_uuid"], 1)
+
+    def test_replay_entered_without_wall_ref_is_a_window_fault(self):
+        """harness audit r1 #4."""
+        J = A.load_job(self.job(2))
+        J["arms"]["FP1"]["cell"]["wall_ref_replay"] = None
+        J["arms"]["FP1"]["cell"]["replay_entered"] = True
+        r = A.classify_round(J)
+        self.assertEqual((r["status"], r["fault_arm"]), ("fault", "FP1"))
+        J["arms"]["FP1"]["cell"]["replay_entered"] = False                                   # not entered: a boot finding -> void
+        self.assertEqual(A.classify_round(J)["status"], "void")
+
+    def test_dropped_copy_fault_is_carried(self):
+        """harness audit r1 #1 failure scenario 2: a TERMINATED copy whose FN window shows a fault (the boot after it was interrupted) -> the index is a fault round, not hidden by the re-run."""
+        J = A.load_job(self.job(2))
+        J["run_done"] = {"status": "TERMINATED"}
+        J["arms"]["FN"]["result"]["alive_at_end"] = False
+        ok = A.load_job(self.job(2, "b"))
+        ch, cp, ref, car, lost = A.select_jobs([J, ok])
+        self.assertIs(ch[2], ok)
+        self.assertEqual([f["arm"] for f in car[2][0]["faults"]], ["FN"])
+        J2 = A.load_job(self.job(2, "c"))
+        J2["run_done"] = {"status": "TERMINATED"}
+        J2["arms"]["FN"]["result"]["status"] = "TERMINATED"                                    # the interrupted boot itself: nothing carried
+        J2["arms"]["FN"]["result"]["alive_at_end"] = False
+        self.assertEqual(A.select_jobs([J2, ok])[3], {})
+
+    def test_provenance(self):
+        """harness audit r1 #2: seal sha / engine digest / pb sha per raw (sealed analyzer), plan_sha always; a seal that differs between Jobs refuses."""
+        out = self.job(2)
+        good_seal = "a" * 64
+        (out / "harness_seal_sha256.txt").write_text(good_seal + "\n")
+        (out / "engine_digest_patched.txt").write_text("sealed=x actual=x scheme=pathless-v1 match=True\n")
+        (out / "preempt_pb_sha256.txt").write_text(f"{G.S.EXPECT_PB_SHA256}  /opt/x/preempt_pb.py\n")
+        J = A.load_job(out)
+        self.assertEqual(A.provenance_problems(J, None), [])                                  # unsealed analyzer: byte checks not applied
+        self.assertEqual(A.provenance_problems(J, good_seal), [])
+
+        def bad(fn):
+            J2 = copy.deepcopy(J)
+            fn(J2["provenance"])
+            return A.provenance_problems(J2, good_seal)
+        self.assertTrue(bad(lambda p: p.__setitem__("harness_seal_sha256", "b" * 64)))
+        self.assertTrue(bad(lambda p: p.__setitem__("harness_seal_sha256", None)))
+        self.assertTrue(bad(lambda p: p.__setitem__("engine_digest", "sealed=x actual=y match=False")))
+        self.assertTrue(bad(lambda p: p.__setitem__("pb_sha256", "0" * 64)))
+        pl = json.loads((out / "PLAN.json").read_text())
+        pl["plan_sha"] = "0" * 64
+        (out / "PLAN.json").write_text(json.dumps(pl))
+        self.assertTrue(any(x.startswith("provenance: PLAN.json") for x in A.load_job(out)["problems"]))
+        pl = json.loads((out / "PLAN.json").read_text())
+        pl["plan_sha"] = G.plan_sha(G.make_plan(2))
+        pl["server_argv"] = pl["server_argv"] + ["--extra"]
+        (out / "PLAN.json").write_text(json.dumps(pl))
+        self.assertTrue(any(x.startswith("provenance: PLAN.json") for x in A.load_job(out)["problems"]))
+        o2 = self.job(3)
+        (o2 / "harness_seal_sha256.txt").write_text("c" * 64 + "\n")
+        res = A.compare([out, o2], None, boot_reps=0, committed=good_seal)
+        self.assertEqual(res["label"], "REFUSED")
+        self.assertTrue(any("seal sha differs between Jobs" in x for x in res["refused"]))
+
+    def test_final_counts_lost_indices_as_void(self):
+        out = self.job(2)
+        res = A.compare([out], None, boot_reps=0, final=True)
+        self.assertNotEqual(res.get("label"), "REFUSED")
+        st = {R["job_index"]: R["status"] for R in res["rounds"]}
+        self.assertEqual(st[2], "valid")
+        self.assertEqual({st[j] for j in G.JOBS if j != 2}, {"void"})
+        self.assertEqual(res["verdict"]["label"], "NO_COMPARISON")                            # 1 valid round < 6
 
     def test_tampered_raw_is_void(self):
         out = self.job(2)

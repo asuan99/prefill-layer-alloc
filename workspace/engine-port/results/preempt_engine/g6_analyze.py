@@ -2,7 +2,9 @@
 """Analyzer of the G6 serving comparison (FP1 - FN on "both"; F0 / N3 descriptive), PREREG_G6_SERVE sec 5-10 (DRAFT rev1.1 until sealed as rev1).  UNSEALED.
 
   g6_analyze.py check   --raw DIR                         one fetched Job: integrity, round validity, counters; NO arm comparison
-  g6_analyze.py compare --raw DIR [--raw DIR ...] --out DIR   the verdict over the 8 Jobs (G6_RESULT.json); refuses a duplicate job index unless the other copies have no RUN_DONE.json
+  g6_analyze.py compare --raw DIR [--raw DIR ...] --out DIR [--final]   the verdict over the 8 Jobs (G6_RESULT.json).  Copies of one job index: only infrastructure-loss copies (no RUN_DONE.json, or
+      RUN_DONE status TERMINATED) may sit next to exactly one finished copy (harness audit r1 #1); a dropped copy's judged-arm window faults are carried as a fault round.  --final (registered rule,
+      PREREG sec 7-1): a job index that is permanently lost (no finished copy) counts as a VOID round instead of blocking the comparison.
 
 Reuses read-only (edits none): sv_analyze (request loading, request_flags = the "both" / first-token / goodput definitions of the earlier serving comparison, counters, platform_evidence, leak
 classification, verify_sums), ps_metrics (classes, cumulative deadline, percentiles), cg_runner.cell_is_done, g6_spec (registered constants).  The scoring config is G5's costgate config (its slo block is
@@ -66,6 +68,24 @@ def slo_params() -> dict:
     return {"k": float(sl["k"]), "t_min": float(sl["t_min_s"]), "tpot": float(sl["tpot_s"]), "floor": M.Floor({int(a): float(b) for a, b in sl["floor_points"]})}
 
 
+def multi_token_chunks(p: Path) -> int:
+    """Requests whose stream had a chunk carrying more than one new token (cumulative count step > 1; harness audit r1 #8): checks the chunk = token assumption of the "both" metric on G6 data."""
+    n = 0
+    with gzip.open(p, "rt") as fh:
+        for ln in fh:
+            if not ln.strip():
+                continue
+            prev, multi = 0, False
+            for _, c in (json.loads(ln).get("chunks_ms") or []):
+                if c is None or c < 0:
+                    continue
+                if c - prev > 1:
+                    multi = True
+                prev = c
+            n += multi
+    return n
+
+
 # ------------------------------------------------------------------ loading one Job -------------------------------------------------------------
 def load_arm(raw: Path, boot: dict, k: int) -> dict:
     arm = boot["arm"]
@@ -98,10 +118,43 @@ def load_arm(raw: Path, boot: dict, k: int) -> dict:
         wr = ex.get("wall_ref_replay")
         if wr and (cd / "requests.jsonl.gz").exists():
             A["reqs"] = SA.load_requests(cd, {"wall_ref": wr})
+            A["n_req_multi_token_chunk"] = multi_token_chunks(cd / "requests.jsonl.gz")
     A["events"], A["events_bad_lines"] = G.V.read_events_counted(d / "preempt_events.jsonl")
     lp = d / "server.log"
     A["log_text"] = lp.read_text(errors="replace") if lp.exists() else ""
     return A
+
+
+def read_provenance(raw: Path) -> dict:
+    """What g6_job.sh records about the bytes it ran (harness audit r1 #2): sealed-harness digest, patched-tree digest line, installed preempt_pb.py sha256."""
+    def txt(name):
+        f = raw / name
+        return f.read_text(errors="replace").strip() if f.exists() else None
+    pb = txt("preempt_pb_sha256.txt")
+    return {"harness_seal_sha256": txt("harness_seal_sha256.txt"), "engine_digest": txt("engine_digest_patched.txt"), "pb_sha256": pb.split()[0] if pb else None}
+
+
+def committed_seal_sha() -> str:
+    """sha256 of the committed G6_HARNESS_SHA256 next to this analyzer; None while the harness is unsealed (CPU tests)."""
+    f = HERE / "G6_HARNESS_SHA256"
+    return hashlib.sha256(f.read_bytes()).hexdigest() if f.exists() else None
+
+
+def provenance_problems(J: dict, committed=None) -> list:
+    """Per-raw provenance (harness audit r1 #2).  committed = sha256 of the committed G6_HARNESS_SHA256; None = unsealed analyzer (CPU tests): the byte checks are not applied and the result says so.
+    A failing check voids the round; a seal that differs between Jobs refuses the comparison (compare())."""
+    if committed is None:
+        return []
+    pv = J.get("provenance") or {}
+    out = []
+    if pv.get("harness_seal_sha256") != committed:
+        out.append(f"provenance: harness seal sha {str(pv.get('harness_seal_sha256'))[:12]} != committed G6_HARNESS_SHA256 {committed[:12]}")
+    ed = pv.get("engine_digest") or ""
+    if "match=True" not in ed.split():
+        out.append(f"provenance: engine digest line does not say match=True ({ed[:80]!r})")
+    if pv.get("pb_sha256") != S.EXPECT_PB_SHA256:
+        out.append(f"provenance: preempt_pb.py sha {str(pv.get('pb_sha256'))[:12]} != EXPECT_PB_SHA256 {str(S.EXPECT_PB_SHA256)[:12]}")
+    return out
 
 
 def load_job(raw) -> dict:
@@ -128,6 +181,9 @@ def load_job(raw) -> dict:
     for b, rb in zip(plan.get("boots", []), reg["boots"]):
         if (b.get("arm"), b.get("env"), b.get("kind")) != (rb["arm"], rb["env"], rb["kind"]):
             J["problems"].append(f"plan: boot {b.get('id')} arm / env / kind differs from the registered plan")
+    if plan.get("plan_sha") != G.plan_sha(reg) or {k2: v for k2, v in plan.items() if k2 != "plan_sha"} != json.loads(json.dumps(reg, default=str)):
+        J["problems"].append(f"provenance: PLAN.json plan_sha {str(plan.get('plan_sha'))[:12]} != registered make_plan({j}) {G.plan_sha(reg)[:12]}")
+    J["provenance"] = read_provenance(raw)
     J["k"] = reg["k"]
     J["arms"] = {b["arm"]: load_arm(raw, b, reg["k"]) for b in reg["boots"]}
     J["clk"] = load_clk(raw / "clk.csv")
@@ -191,6 +247,8 @@ def arm_findings(A: dict, k: int) -> dict:
             A["send_lateness_max_s"] = late
             if late > G.SEND_LATE_MAX_S:
                 F["integrity"].append(f"trace: client send lateness {late:.2f} s > {G.SEND_LATE_MAX_S} s")
+        elif c.get("replay_entered"):                                    # harness audit r1 #4: the replay was entered but did not return a wall_ref -> a fault inside the window
+            F["window"].append(("runner_error", f"the replay was entered but recorded no wall_ref (cell status {cs})"))
         elif cs not in ("TRACE_MISMATCH", "FLUSH_FAIL"):
             F["boot"].append(f"boot: cell status {cs} before the window started ({c.get('status')})")
         raw_log = A["log_text"].encode("utf-8", "replace")
@@ -313,7 +371,7 @@ def frac_of(m: dict, key: str):
 
 # ------------------------------------------------------------------ descriptive substrate values -------------------------------------------------------------
 def load_clk(p: Path) -> list:
-    """raw/clk.csv rows (nvidia-smi -l 1) -> [(epoch s, uuid, throttle reasons int)]; the timestamp is read as UTC (container clock; disclosed)."""
+    """raw/clk.csv rows (nvidia-smi -l 1) -> [(epoch s, uuid, throttle reasons int)]; the timestamp is UTC (g6_job.sh runs nvidia-smi with TZ=UTC, harness audit r1 #7)."""
     out = []
     if not Path(p).exists():
         return out
@@ -450,26 +508,56 @@ def branch_row(label: str, headline) -> str:
 
 
 # ------------------------------------------------------------------ compare (the verdict) -------------------------------------------------------------------
+def is_infra_loss(J: dict) -> bool:
+    """A copy lost to the infrastructure (PREREG sec 7-1): no RUN_DONE.json, or RUN_DONE status TERMINATED (VESSL preemption / SIGTERM: g6_runner writes TERMINATED)."""
+    rd = J.get("run_done")
+    return rd is None or rd.get("status") == "TERMINATED"
+
+
+def carried_faults(J: dict) -> list:
+    """Judged-arm window faults in a DROPPED (infrastructure-loss) copy (harness audit r1 #1): a judged arm whose window ran to a recorded result and shows a window fault without platform evidence.
+    The boot interrupted by the loss has no result.json -> only boot findings -> nothing carried."""
+    if J.get("problems") or "arms" not in J:
+        return []
+    out = []
+    for a in G.JUDGED:
+        A = J["arms"][a]
+        if not A["present"] or (A.get("result") or {}).get("status") == "TERMINATED":
+            continue
+        F = arm_findings(A, J["k"])
+        if F["window"] and not F["evidence"]:
+            out.append({"arm": a, "fault": [f"{kd}: {t}" for kd, t in F["window"]]})
+    return out
+
+
 def select_jobs(jobs: list) -> tuple:
-    """One Job per index.  Several copies of one index are allowed only when exactly one has RUN_DONE.json (the others = infrastructure loss, PREREG sec 7-1); otherwise refuse."""
+    """One finished copy per job index.  Extra copies are allowed only when they are infrastructure-loss copies (is_infra_loss) next to EXACTLY ONE finished copy; anything else refuses.
+    Returns (chosen {j: J}, copies [status of every copy], refuse [reasons], carried {j: [faults of dropped copies]}, lost [indices whose only copies are infrastructure losses])."""
     by = {}
     for J in jobs:
         by.setdefault(J.get("job_index"), []).append(J)
-    chosen, replaced, refuse = {}, [], []
+    chosen, copies, refuse, carried, lost = {}, [], [], {}, []
     for j, lst in by.items():
+        for x in lst:
+            copies.append({"raw": x["raw"], "job_index": j, "run_done_status": (x.get("run_done") or {}).get("status"), "infra_loss": is_infra_loss(x)})
         if j not in G.JOB_ORDER:
             refuse.append(f"raw {[x['raw'] for x in lst]}: job index {j!r} not registered")
             continue
-        if len(lst) == 1:
-            chosen[j] = lst[0]
-            continue
-        done = [x for x in lst if x.get("run_done") is not None]
-        if len(done) == 1:
-            chosen[j] = done[0]
-            replaced += [x["raw"] for x in lst if x is not done[0]]
+        fin = [x for x in lst if not is_infra_loss(x)]
+        for x in lst:
+            if is_infra_loss(x):
+                cf = carried_faults(x)
+                if cf:
+                    carried.setdefault(j, []).append({"raw": x["raw"], "faults": cf})
+        if len(fin) == 1:
+            chosen[j] = fin[0]
+        elif len(fin) == 0:
+            lost.append(j)
         else:
-            refuse.append(f"job {j}: {len(lst)} copies, {len(done)} with RUN_DONE.json (a re-run is allowed only after an infrastructure loss)")
-    return chosen, replaced, refuse
+            refuse.append(f"job {j}: {len(fin)} finished copies (a re-run is allowed only after an infrastructure loss: no RUN_DONE.json or status TERMINATED)")
+    for c in copies:
+        c["chosen"] = any(c["raw"] == J["raw"] for J in chosen.values())
+    return chosen, copies, refuse, carried, sorted(lost)
 
 
 def decide(rounds: list, n_fault_rounds: int, boot_reps: int = G.BOOT_REPS) -> dict:
@@ -538,7 +626,7 @@ def describe(rounds: list, all_rounds: list, jobs: dict, boot_reps: int) -> dict
             continue
         diff = (pp(p["both"]) - both_ref, pp(p["ttft"]) - ttft_ref)
         out["replay_transfer"][a] = {"serve_both": pp(p["both"]), "replay_both": both_ref, "serve_ttft": pp(p["ttft"]), "replay_ttft": ttft_ref, "diff_pp": diff,
-                                     "broken": any(abs(x) > G.REPLAY_TOL_PP for x in diff), "note": "replay = 16 even windows pooled; serving = the valid rounds of 8 windows (window sets differ)"}
+                                     "broken": any(abs(x) > G.REPLAY_TOL_PP for x in diff), "note": "replay = the same 8 windows pooled (analysis_g6_replay_ref.json, sealed baseline_sim code); serving = the valid rounds of those windows"}
     for R in all_rounds:
         J = jobs.get(R["job_index"])
         if not J or "arms" not in J:
@@ -549,7 +637,8 @@ def describe(rounds: list, all_rounds: list, jobs: dict, boot_reps: int) -> dict
             key = f"J{R['job_index']}_{a}"
             out["per_cell"][key] = {"gpu_uuid": c.get("gpu_uuid"), "throttle": throttle_share(J.get("clk", []), c), "decode_step_ratio": decode_step_ratio(A),
                                     "counters": SA.counters(A, {"k": J["k"]}) if A.get("cell") and A.get("present") else None,
-                                    "stall": (R.get("met", {}).get(a) or {}).get("stall"), "ttft_s": (R.get("met", {}).get(a) or {}).get("ttft_s")}
+                                    "stall": (R.get("met", {}).get(a) or {}).get("stall"), "ttft_s": (R.get("met", {}).get(a) or {}).get("ttft_s"),
+                                    "n_req_multi_token_chunk": A.get("n_req_multi_token_chunk")}
             if c.get("gpu_uuid"):
                 out["nodes"].setdefault(c["gpu_uuid"], set()).add(R["job_index"])
         if R["k"] in G.JOB3_F0_ATTAIN and R.get("met", {}).get("F0"):
@@ -561,26 +650,38 @@ def describe(rounds: list, all_rounds: list, jobs: dict, boot_reps: int) -> dict
     return out
 
 
-def compare(raws: list, out_dir=None, boot_reps: int = G.BOOT_REPS, allow_partial: bool = False) -> dict:
+def compare(raws: list, out_dir=None, boot_reps: int = G.BOOT_REPS, allow_partial: bool = False, final: bool = False, committed=None) -> dict:
     jobs_all = [load_job(r) for r in raws]
-    chosen, replaced, refuse = select_jobs(jobs_all)
+    committed = committed_seal_sha() if committed is None else committed
+    chosen, copies, refuse, carried, lost = select_jobs(jobs_all)
+    seals = sorted({(J.get("provenance") or {}).get("harness_seal_sha256") for J in jobs_all if J.get("provenance") is not None and committed is not None})
+    if len(seals) > 1:
+        refuse.append(f"provenance: harness seal sha differs between Jobs {[str(x)[:12] for x in seals]} (a re-seal between Jobs mixes harnesses)")
+    for J in chosen.values():
+        J["problems"] += provenance_problems(J, committed)
     pre = Path(HERE.parents[1]) / G.prereg_path()
     res = {"label_note": LABEL, "analyzer_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(), "prereg": G.prereg_path(),
            "prereg_sha256": hashlib.sha256(pre.read_bytes()).hexdigest() if pre.is_file() else None, "prereg_sealed": G.prereg_path() != G.PREREG_DRAFT,
-           "first_lines": list(G.RESULT_FIRST_LINES), "resume_tail": G.RESUME_TAIL, "caveats": list(G.CAVEATS), "replaced_raws": replaced, "refused": refuse}
+           "first_lines": list(G.RESULT_FIRST_LINES), "resume_tail": G.RESUME_TAIL, "caveats": list(G.CAVEATS), "copies": copies, "carried_faults": carried, "lost_jobs": lost,
+           "final": final, "provenance_checked": committed is not None, "committed_seal_sha256": committed, "refused": refuse}
     if refuse:
         res.update(label="REFUSED", why=refuse)
         return _write(res, out_dir)
     missing = [j for j in G.JOBS if j not in chosen]
     res["missing_jobs"] = missing
-    if missing and not allow_partial:
-        res.update(label="REFUSED", why=f"jobs {missing} not fetched: the comparison is computed only after all eight Jobs (PREREG sec 6)")
+    void_missing = final and bool(missing)                               # --final: permanently lost indices are void rounds (registered rule, PREREG sec 7-1)
+    if missing and not allow_partial and not final:
+        res.update(label="REFUSED", why=f"jobs {missing} not fetched / lost: the comparison is computed only after all eight Jobs (PREREG sec 6), or with --final (lost index = void round)")
         return _write(res, out_dir)
     sp = slo_params()
     rounds_all, valid, n_fault = [], [], 0
     for j in G.JOBS:
+        if j in carried:                                                 # a dropped copy's judged-arm window fault: the index is a fault round whatever the re-run shows
+            rounds_all.append({"job_index": j, "k": G.job_window(j), "status": "fault", "fault_arm": carried[j][0]["faults"][0]["arm"], "fault": carried[j], "dropped": [], "carried_from_dropped_copy": True})
+            n_fault += 1
+            continue
         if j not in chosen:
-            rounds_all.append({"job_index": j, "k": G.job_window(j), "status": "missing", "dropped": []})
+            rounds_all.append({"job_index": j, "k": G.job_window(j), "status": "void" if void_missing else "missing", "void_reasons": ["lost: no finished copy (--final)"] if void_missing else [], "dropped": []})
             continue
         J = chosen[j]
         cr = classify_round(J)
@@ -594,7 +695,7 @@ def compare(raws: list, out_dir=None, boot_reps: int = G.BOOT_REPS, allow_partia
             n_fault += 1
     res["rounds"] = [{k: v for k, v in R.items() if k != "met"} for R in rounds_all]
     dec = decide(valid, n_fault, boot_reps)
-    if missing:                                                          # --allow-partial: descriptive only, never a judged label
+    if missing and not final:                                            # --allow-partial: descriptive only, never a judged label
         dec = {"label": "PARTIAL_NOT_JUDGED", "headline": None, "missing_jobs": missing, "would_be": dec.get("label")}
     res["verdict"] = dec
     row = branch_row(dec["label"], dec.get("headline"))
@@ -627,11 +728,12 @@ def main(argv=None) -> int:
     m.add_argument("--raw", action="append", required=True)
     m.add_argument("--out", required=True)
     m.add_argument("--allow-partial", action="store_true")
+    m.add_argument("--final", action="store_true", help="registered rule (PREREG sec 7-1): a permanently lost job index counts as a void round")
     a = ap.parse_args(argv)
     if a.cmd == "check":
         print(json.dumps(check_job(a.raw), indent=1, ensure_ascii=False, default=str))
         return 0
-    res = compare(a.raw, a.out, allow_partial=a.allow_partial)
+    res = compare(a.raw, a.out, allow_partial=a.allow_partial, final=a.final)
     v = res.get("verdict") or {}
     print(json.dumps({"label": v.get("label", res.get("label")), "headline": v.get("headline"), "first_token": (v.get("first_token") or {}).get("label"),
                       "guardrails": {k: g.get("label") for k, g in (v.get("guardrails") or {}).items()}}, ensure_ascii=False))

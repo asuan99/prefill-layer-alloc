@@ -118,7 +118,9 @@ DEGENERATE_LO, DEGENERATE_HI = 0.10, 0.95
 MISSING_MAX = 0.01
 SEND_LATE_MAX_S = V.SEND_LATE_MAX_S
 HW_XIDS = V.HW_XIDS
-REPLAY_REF = {"F0": (43.3, 76.9), "N3": (43.1, 84.7), "FN": (67.8, 72.0), "FP1": (72.9, 74.4)}   # PREREG sec 3 table: replay "both" / first-token % (16 even windows pooled, no error) [유도]
+REPLAY_REF = {"F0": (42.49, 76.35), "N3": (42.39, 84.45), "FN": (69.10, 73.20), "FP1": (74.68, 75.82)}   # replay "both" / first-token % on the SAME 8 windows (k = 0, 4, ..., 28) pooled, no error [유도]
+# (harness audit r1 #5: g6_replay_ref.py -> analysis_g6_replay_ref.json, the sealed baseline_sim code per window; its 16-window pooling reproduces BASELINE_eval_0.4394.json exactly)
+REPLAY_REF_16 = {"F0": (43.3, 76.9), "N3": (43.1, 84.7), "FN": (67.8, 72.0), "FP1": (72.9, 74.4)}   # PREREG sec 3 table (16 even windows pooled), kept for reference only
 REPLAY_TOL_PP = 5.0
 JOB3_F0_ATTAIN = V.JOB3_F0_ATTAIN             # k = 0 / 16
 PW_CAP_BIT = 0x4                              # SW power cap in clocks_throttle_reasons.active
@@ -142,6 +144,7 @@ G6_SEAL_PREREG_GLOB = "results/preempt_engine/PREREG_G6_SERVE_rev1_*.html"
 G6_NEW_FILES = (
     "results/preempt_engine/g6_spec.py", "results/preempt_engine/g6_runner.py", "results/preempt_engine/g6_job.sh", "results/preempt_engine/g6_analyze.py",
     "tests/test_g6_harness.py", "tests/test_g6_analyze.py",
+    "results/preempt_engine/g6_replay_ref.py", "results/preempt_engine/analysis_g6_replay_ref.json",
 )
 ENGINE_DIGEST = "scripts/bootstrap/engine_digest.py"
 EXTRA_SEAL = ("results/preempt_engine/sv_analyze.py", "results/preempt_engine/pg_analyze.py", "results/preempt_engine/pg_spec.py", ENGINE_DIGEST)   # imported by g6_analyze (sv_analyze -> pg_analyze -> pg_spec); the digest script runs in g6_job.sh

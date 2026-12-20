@@ -72,7 +72,7 @@ if [[ "${PDMUX_G6_TEST_MODE:-}" != 1 ]]; then
   sha256sum "${runtime}/sglang/srt/multiplex/preempt_pb.py" > "${raw}/preempt_pb_sha256.txt" 2>&1 || true
   python3 "${here}/g6_runner.py" preflight --job "${job}" --trace "${trace}" > "${summary}/preflight_check.json" 2>&1 \
     || { echo "ABORT_PREFLIGHT: config / trace / window hash / placeholders / sealed PREREG (preflight_check.json)" >&2; exit 13; }
-  nvidia-smi --query-gpu=timestamp,uuid,clocks.sm,clocks.mem,power.draw,temperature.gpu,clocks_throttle_reasons.active,utilization.gpu --format=csv,noheader -l 1 > "${raw}/clk.csv" 2>/dev/null &
+  TZ=UTC nvidia-smi --query-gpu=timestamp,uuid,clocks.sm,clocks.mem,power.draw,temperature.gpu,clocks_throttle_reasons.active,utilization.gpu --format=csv,noheader -l 1 > "${raw}/clk.csv" 2>/dev/null &
   clk_pid=$!
   run_runner
   stop_clk

@@ -45,7 +45,7 @@ code{font-size:.9em}
 <h2>3. Arm</h2>
 <p>모든 arm은 같은 패치 엔진 바이트(G5·Q7 재설계와 같은 ENGINE_DIGEST, preempt_pb 90d06dad)와 같은 설정 파일 <code>preempt_config_nano_costgate_2026-12-18.json</code>을 쓰고 env·boot 인자만 다르다. 모든 arm ITER_SYNC 0(서빙 조건).</p>
 <table>
-<tr><th>arm (옛 이름)</th><th>env / 인자</th><th>역할</th><th>재생 값 "둘 다" / 첫 토큰 % [유도]<br>(BASELINE 평가 창 16개, 오차 없음)</th></tr>
+<tr><th>arm (옛 이름)</th><th>env / 인자</th><th>역할</th><th>재생 값 "둘 다" / 첫 토큰 % [유도]<br>(BASELINE 평가 창 16개, 오차 없음; 같은 8창 값은 10절 재생 전이 점검 참조)</th></tr>
 <tr><td>FCFS (F0)</td><td>PB·GATE 미설정</td><td>기술값: 기판 점검(창 0·16 Job 3 대조)·퇴화 점검</td><td>43.3 / 76.9</td></tr>
 <tr><td>SEDF (N3)</td><td>PB 1, MAX_PARKED 0</td><td>기술값: 분해(FN − N3)</td><td>43.1 / 84.7</td></tr>
 <tr><td><b>SEDF+기한문 (FN)</b></td><td>GATE 1, COST 1</td><td><b>판정</b>: A의 b</td><td>67.8 / 72.0</td></tr>
@@ -115,8 +115,11 @@ code{font-size:.9em}
 <ul>
 <li>라운드 무효: 짝의 어느 판정 arm 오류(FAULT 라벨 제외), trace hash 불일치, 모드 불일치, flush 실패. F0·N3만의 오류는 그 arm 기술값만 뺀다.</li>
 <li><b>재실행 규칙</b> <span class="rep">[r2 N3]</span>: Job을 새 이름으로 같은 창에 다시 내는 것은 <b>인프라 손실</b>(DONE 마커 없음, VESSL Job 실패·선점·노드 장애)일 때만이다. 판정 arm 오류·trace hash 불일치·FAULT로 무효가 된 라운드는 다시 내지 않는다(선택적 중단 방지) — 무효로 남기고 유효 라운드 수 규칙(NO_COMPARISON)을 따른다.</li>
+<li><b>사본 규칙</b> <span class="rep">[하네스 감사 r1 #1, 등록 추가 — 자료 전]</span>: 같은 job 번호의 사본 중 <b>인프라 손실 사본</b> = RUN_DONE.json 없음 또는 RUN_DONE status TERMINATED(선점·SIGTERM). 끝난 사본(그 밖의 status)은 번호당 정확히 1개여야 하고, 2개 이상이면 비교를 거부한다. 버린 인프라 손실 사본도 열어서, 판정 arm(FN·FP1)이 창을 끝까지 기록했고(그 boot의 result.json 있음, status TERMINATED 아님) 창 결함이 있고 기판 증거(Xid)가 없으면 그 번호를 <b>결함 라운드</b>로 센다(재실행 결과와 무관; FAIL_ENGINE_FAULT 우선순위). 모든 사본의 status를 결과에 적는다. 끝난 사본이 끝내 없는 번호(영구 손실)는 분석기 <code>--final</code>로 <b>무효 라운드</b>로 센다 — 이 선택은 "더 이상 재실행하지 않는다"는 결정이며 결과를 보기 전에 한다; <code>--final</code> 없이는 여덟 번호가 모두 끝난 사본을 가져야 판정한다.</li>
+<li><b>출처 검사</b> <span class="rep">[하네스 감사 r1 #2]</span>: 각 raw의 봉인 하네스 digest(<code>harness_seal_sha256.txt</code>) = 커밋된 G6_HARNESS_SHA256의 sha256, 엔진 digest 줄 <code>match=True</code>, 설치된 preempt_pb.py sha256 = cg_spec.EXPECT_PB_SHA256, PLAN.json = 등록 make_plan(j)(plan_sha 포함, server_argv 포함). 하나라도 어긋나면 그 라운드 무효. 봉인 digest가 Job 사이에 다르면 비교 거부.</li>
+<li><span class="rep">[하네스 감사 r1 #4·#6, 구현 줄]</span> 판정 arm의 재생이 시작된 뒤(<code>replay_entered</code>) 예외로 끝나 시각 기준(wall_ref)이 없으면 창 결함(runner_error)으로 센다. 창 시작 뒤 클라이언트 쪽 runner_error도 결함으로 센다 — 위 서버 쪽 결함 목록보다 엄격하다(공시). 기술 arm(F0·N3): trace hash·모드 불일치는 라운드 무효, 그 밖의 결함(flush 실패 포함)은 그 arm의 기술값만 뺀다(선행 서빙 분석기 <code>sv_analyze</code> 선례).</li>
 <li><b>가드레일 (첫 토큰, FP1 대 FN)</b>: 전체·S·XL(n ≥ 100일 때) 첫 토큰 손실 (FN − FP1)의 95 % 구간 하한 &gt; 3 %p → GUARDRAIL_LOSS; 구간이 3을 걸치면 GUARDRAIL_UNRESOLVED; 상한 &lt; 3 → GUARDRAIL_OK. 주 라벨을 지우지 않고 옆에 붙인다.</li>
-<li><span class="rep">[하네스 구현, 2026-12-20]</span> 위 문단이 정하지 않은 구현: 첫 토큰 별도 라벨은 라운드 짝 차이(FP1 − FN)의 95 % t 구간으로 TTFT_ABOVE / TTFT_BELOW / TTFT_UNRESOLVED(이름은 구현 표기); 가드레일 "전체"는 라운드 짝 손실의 95 % t 구간, S·XL은 라운드 안 짝 요청을 다시 뽑는 요청 단위 층화 bootstrap 95 % 구간(seed 20261220, 10,000회)으로 계산한다(라운드마다 등급 요청 수가 작아 라운드 t 구간을 쓰지 않는다). 하네스 감사 대상.</li>
+<li><span class="rep">[하네스 감사 r1 #3: 등록 추가, 자료 전 2026-12-20]</span> 위 문단이 정하지 않은 라벨 규칙: 첫 토큰 별도 라벨은 라운드 짝 차이(FP1 − FN)의 95 % t 구간을 0에서 셋으로 — 하한 &gt; 0 → TTFT_ABOVE, 상한 &lt; 0 → TTFT_BELOW, 그 밖 TTFT_UNRESOLVED. 가드레일 "전체"는 라운드 짝 손실(FN − FP1)의 95 % t 구간. S·XL은 유효 라운드마다 그 등급의 짝 요청(FN·FP1 둘 다 있는 요청)을 라운드 안에서 복원 추출하는 요청 단위 층화 bootstrap: 반복 R = 10,000, 난수 = <code>random.Random("20261220:S")</code> / <code>random.Random("20261220:XL")</code>, 반복마다 합산 손실(%p) = 100 × Σ(뽑힌 차이) / 전체 짝 요청 수, 구간 = 정렬한 값의 <code>vals[int(0.025·R)]</code> ~ <code>vals[min(R−1, int(0.975·R))]</code>. 이 S·XL 구간은 8창을 고정 층으로 취급하므로 라운드 사이 변동을 담지 않아 "전체"의 라운드 t 구간과 <b>추정량이 다르고 더 좁다</b>(라운드마다 등급 요청 수가 작아 라운드 t를 쓰지 않는다). 주 라벨에는 영향 없음.</li>
 </ul>
 
 <h2>8. 결과 분기표 (실행 전 등록, 행은 서로 배타 — 7-1 라벨 하나에 행 하나) <span class="rep">[r1 #7]</span></h2>
@@ -131,7 +134,7 @@ code{font-size:.9em}
 </table>
 <ul>
 <li>기존 기법 대비 문장은 이 Job으로 만들지 않는다(Sarathi arm 없음). 적응덩어리 엔진 착수 여부는 G6 결과 뒤 사용자 결정(12-19 순서) — 적응덩어리도 섞인 반복 고정비 f를 낸다는 점을 그 결정 자료에 함께 적는다.</li>
-<li>재생 전이 점검(기술값): 네 arm의 8창 합산 "둘 다"·첫 토큰을 같은 창의 재생 값과 비교, ±5 %p 밖이면 "전이 깨짐"으로 기록하고 그 뒤 재생 수치로 엔진 작업을 정당화하지 않는다.  F0 창 0·16은 Job 3 실측과 대조.</li>
+<li>재생 전이 점검(기술값): 네 arm의 8창 합산 "둘 다"·첫 토큰을 같은 창의 재생 값과 비교 <span class="rep">[하네스 감사 r1 #5]</span> — 비교 기준은 <b>G6의 8창(k = 0, 4, …, 28) 재생 값</b>이다: 봉인된 재생 코드(<code>preempt_sim/baseline_sim.py</code>, 오차 없는 조건, 창별 seed 문자열 등록 평가와 같음)를 창별로 다시 돌린 <code>g6_replay_ref.py</code> → <code>analysis_g6_replay_ref.json</code>(16창 합산이 등록 평가값을 정확히 재현함을 스크립트가 확인; 창별 요청 수 = G6 창 요청 수). 값 [유도] "둘 다" / 첫 토큰 %: F0 42.49 / 76.35 · N3 42.39 / 84.45 · FN 69.10 / 73.20 · FP1 74.68 / 75.82 (3절 표의 16창 값은 참고). 새 모형 없음, ±5 %p 밖이면 "전이 깨짐"으로 기록하고 그 뒤 재생 수치로 엔진 작업을 정당화하지 않는다.  F0 창 0·16은 Job 3 실측과 대조.</li>
 </ul>
 
 <h2>9. Caveat (A 결과, 5개 = 상한, 그대로 승계)</h2>
@@ -206,6 +209,12 @@ code{font-size:.9em}
 <tr><td>r2 #7 minor</td><td>F0 유효 라운드 0일 때 퇴화 시험</td><td>N3로 대체, 둘 다 0이면 NO_COMPARISON(7-1절)</td></tr>
 <tr><td>r2 수준</td><td>판정 CI 수준</td><td>97.5 % 하나만 등록(6·12절)</td></tr>
 <tr><td>r2 U1</td><td>SAR arm(사용자 결정)</td><td>제거, 이유 "이 Job에서 정보를 주지 못한다", 기법 판단 아님(0·3절)</td></tr>
+<tr><td>하네스 r1 #1 MAJOR</td><td>사본 중복 규칙 ≠ 인프라 손실</td><td>사본 규칙(TERMINATED = 인프라 손실, 버린 사본 결함 승계, <code>--final</code>)(7-1절)</td></tr>
+<tr><td>하네스 r1 #2 MAJOR</td><td>raw별 출처 미검사</td><td>출처 검사(봉인 digest·엔진 digest·pb sha·plan)(7-1절)</td></tr>
+<tr><td>하네스 r1 #3 MAJOR</td><td>"[하네스 구현]" 줄은 등록 추가</td><td>표시 변경, 분위·seed 정의, 추정량 차이 명시(7-1절)</td></tr>
+<tr><td>하네스 r1 #4·#6 MINOR</td><td>재생 예외 분류·기술 arm 무효/제외</td><td>구현 줄(7-1절)</td></tr>
+<tr><td>하네스 r1 #5 MINOR</td><td>재생 전이 기준 창</td><td>같은 8창 재생 값 등록(10절, <code>analysis_g6_replay_ref.json</code>)</td></tr>
+<tr><td>하네스 r1 #7·#8 MINOR</td><td>clk 시간대·chunk = 토큰 확인</td><td>nvidia-smi TZ=UTC, 한 chunk에 2토큰 이상 온 요청 수 기술값</td></tr>
 </table>
 </body>
 </html>
