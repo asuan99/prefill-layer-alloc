@@ -25,8 +25,9 @@ layer span × token chunk 2차원 격자로 prefill을 실행하는 엔진과, �
 - E3 (가) CPU 구현 `6da4719b`(branch `layerchunk-e3`, 기준 `bcbb2721`, GPU 0, 정확성·성능 주장 0): `PDMUX_LAYERCHUNK_DECODE_GATE=1`+`PDMUX_LAYERCHUNK_E3_CONFIG`(기본값 없음, 계수 `_status: prior` = FLOP 몫 [유도]·η=ω=ρ=0 자리값), 층 경계에서 봉인 `cost_theta_g`·`decode_urgent` 그대로 호출. m5 거부는 PB/GATE 고정 θ와 E1/E3 조합만 풂. 봉인 파일·패치 바이트 불변(git diff 0). 새 시험 25(+기존 56) OK, 전체 회귀 실패 집합 기준과 같음(기준만 실패 1건 = 동시 실행 흔들림 추정). 설계 `reports/layerchunk/DESIGN_E3a_2026-12-21.html`(그 branch). ★ENGINE_DIGEST가 E2·E3 바이트를 못 가름(`layerchunk.py` 미해시) → E2 게이트 하네스는 라벨 `layerchunk_sha256` 값을 고정해야 함.
 - PREREG rev1.2·하네스 G8 제외 `35588f26`(boot 19, 약 2.3–3.8 h [유도], 재시도 최대 41, seal-check 문제 0, 시험 107 OK).
 - **감사 판정(2026-12-21)**: 하네스 감사 r1 = **NO-GO**(`workspace/engine-port/results/layerchunk_gate/AUDIT_lcg_harness_r1_2026-12-21.md`). 거짓 PASS 경로 없음. BLOCKER F1: VR이 예상대로 서버 오류로 죽으면 `mut_reinit_skipped`가 forward 전에 오르지만 카운터 실린 기록은 forward 뒤에만 나와 JSONL에 0만 남음 → V1 UNRESOLVED → GATE INCOMPLETE 예정. MAJOR F2(장면 중 사망 시 realization KeyError)·F3(판정 코드 lcg_analyze.py 미고정 → fetch 전 커밋·감사 1회). MINOR F4 이어받기 미등록·F5 STRICT_MEM_CHECK_DURING_IDLE 미세척·F6 공시 4건 추가·F7 노트 부록. 수리 R-1(사용자 선택)–R-4, r2(마지막)는 수리 diff만. promote 필요: 예.
+- 하네스 수리 `5efcda9f`(R-1–R-4·F7, PREREG rev1.3, 공시 21건, 시험 113 OK). **감사 판정(2026-12-21)**: 하네스 재감사 r2(상한) = **GO with MINOR**(m1 ABORT_B fallback 시험 미고정·m2 stream wall은 수신 시각 → analyzer 공시·m3 rev1.2 이력 표기; 봉인 바이트 불변), `.../AUDIT_lcg_harness_r2_2026-12-21.md`. 봉인 `LCG_HARNESS_SHA256` 14줄(PREREG rev1.3 sha b8bf904d…). 봉인 뒤 조건 C1: `lcg_analyze.py`를 fetch 전에 커밋·sha 기록·감사 1회. promote 필요: 예.
 ## 다음 행동
-1. PREREG 최종본(rev1.2, DRAFT 이름 뗌: G8 제외 + 하네스 선택 13건 등록 변경 공시) + 하네스 G8 제외 반영 → 하네스 감사 → 봉인 → dry-run → 사용자 승인.
+1. launch.sh dry-run → 사용자 승인 → --submit → fetch.sh(DONE+sha256). 회수 전 `lcg_analyze.py` 작성·커밋·감사(C1).
 2. GPU 정확성 게이트 Job(launch.sh dry-run → 사용자 승인).
 3. 갈래 1(Nano PD-mux 출력 일치 게이트)은 이 트랙 우선순위 뒤.
 ## 사용자 결정 대기
