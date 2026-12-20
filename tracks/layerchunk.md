@@ -22,11 +22,13 @@ layer span × token chunk 2차원 격자로 prefill을 실행하는 엔진과, �
 - 리뷰 수리 커밋 `4f94a494`(CPU): 출력 token logprob 분할 경로 통과(입력 logprob 등은 요청 단위 400 거부), boot 거부(piecewise·비flashinfer·preempt 런타임 동시), fuzz 0, flush_cache·가중치 갱신 칸 사이 거부, 카운터·boot 줄·summary·wall 기록. ENGINE_DIGEST A `8102d7cb`, A+preempt `16496f15`, off `8d8f6720`·preempt `8a1443fc` 불변. 회귀: 기준 5404fdee와 실패 집합 동일(67), 새 시험 56 OK. 미수리 공시: chunk 중 release_memory_occupation, handle_rpc_request.
 - **감사 판정(2026-12-20)**: 게이트 PREREG rev1 재감사 r2(상한) = 쓰인 그대로 NO-GO, 기계적 결함 4(D1 /health가 1-token 생성으로 순번 소비 · D2 AR FORCE 순번이 decode 요청에 걸림 · D3 server.log 초 해상도 · D4 거부 요청 abort prefill이 stock_fallback로 A3 boot INVALID), 수리 문언 R1–R10(`.../AUDIT_lcgate_prereg_r2_2026-12-20.md`). promote 필요: 예.
 - 게이트 수집 하네스 `eee950bc`(CPU, 새 시험 52 OK, 봉인 막힘: G8 결정·PREREG DRAFT 이름). 하네스가 정한 미등록 선택 13건(모델 = Nemotron-Nano-9B-v2-Base rev dc0661c8, 가중치 갱신 pause 괄호, VR 실현 = mut_reinit_skipped 증가, ignore_eos 등)은 봉인 전 PREREG에 등록 변경으로 공시 필요.
+- E3 (가) CPU 구현 `6da4719b`(branch `layerchunk-e3`, 기준 `bcbb2721`, GPU 0, 정확성·성능 주장 0): `PDMUX_LAYERCHUNK_DECODE_GATE=1`+`PDMUX_LAYERCHUNK_E3_CONFIG`(기본값 없음, 계수 `_status: prior` = FLOP 몫 [유도]·η=ω=ρ=0 자리값), 층 경계에서 봉인 `cost_theta_g`·`decode_urgent` 그대로 호출. m5 거부는 PB/GATE 고정 θ와 E1/E3 조합만 풂. 봉인 파일·패치 바이트 불변(git diff 0). 새 시험 25(+기존 56) OK, 전체 회귀 실패 집합 기준과 같음(기준만 실패 1건 = 동시 실행 흔들림 추정). 설계 `reports/layerchunk/DESIGN_E3a_2026-12-21.html`(그 branch). ★ENGINE_DIGEST가 E2·E3 바이트를 못 가름(`layerchunk.py` 미해시) → E2 게이트 하네스는 라벨 `layerchunk_sha256` 값을 고정해야 함.
 ## 다음 행동
 1. PREREG rev1.1(`results/layerchunk_gate/PREREG_LCGATE_rev1.1_DRAFT_2026-12-20.html`) → 하네스 → 하네스 감사 → 봉인 → dry-run → 사용자 승인.
 2. GPU 정확성 게이트 Job(launch.sh dry-run → 사용자 승인).
 3. 갈래 1(Nano PD-mux 출력 일치 게이트)은 이 트랙 우선순위 뒤.
 ## 사용자 결정 대기
+- E3 (가) 구현이 남긴 결정(급하지 않음, E3 GPU 측정 PREREG 때): `lost` 집합을 GATE와 공유(현재) vs 분리 · E1+preempt 조합 허용(현재, 끼움 없는 대조군) · 계수 측정 전 E3 실행 시 자리값 0 대신 보수값 · 경계당 끼움 횟수 상한 · E3 + no-reinit 변이 조합.
 - G8(retract) 처리: 하네스 CPU 계산[유도] = 등록 m 후보 셋 모두 구조상 미실현(입장 때 B 전체 prompt+출력 예약 → B가 KV를 쥔 동안 retract 조건과 상호 배제). (1, 권고) G8을 게이트에서 빼고 구조 논증·CPU 시험으로 공시 / (2) 그대로 두고 GATE INCOMPLETE 감수 / (3) 강제 retract 재등록(엔진 변경·재감사).
 - **결정(2026-12-21, 사용자) 5차**: (가) 엔진 코드는 별도 branch `layerchunk-e3`(worktree `../prefill-layer-alloc-layerchunk-e3`, 기준 `bcbb2721`)에서 지금 CPU로. E2 게이트는 `layerchunk` branch 바이트(`4f94a494`, 지문 `8102d7cb`)로 진행, PASS 뒤 병합. promote 필요: 예.
 - **결정(2026-12-21, 사용자) 4차**: E3 chunk 축 판단은 단계적 — 먼저 (가) chunk 축 = 봉인 preempt_pb 고정 θ, 층 축 = layerchunk 새 식 → 계수 측정 Job → (나) 두 축 모두 layerchunk 새 식(봉인 파일 불변, 계획 56 재현 검증 포함). promote 필요: 예.
