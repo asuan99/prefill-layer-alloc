@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>G6 Sarathi@b 용량·반복 시간 예보</title>
+<style>body{font-family:sans-serif;max-width:56em;margin:2em auto;line-height:1.55}table{border-collapse:collapse}td,th{border:1px solid #bbb;padding:.3em .6em}th{background:#f2f2f2}.tag{color:#555}</style></head><body>
+<p class="tag">2026-12-20 · [유도] CPU 예보 · 서빙 값 아님(게이트 1) · G6 설계 감사 r1 #1 수리 · 접는 기준은 실행 전 고정(<code>../preempt_sim/DECISION_2026-12-20_G6_preconditions.md</code> 추가 결정)</p>
+<h1>G6 Sarathi@b 용량·반복 시간 예보 — 판정 <b>FOLD</b></h1>
+<p>스크립트 <code>g6_sarathi_forecast.py</code>(python3 -I), 출력 <code>analysis_g6_sarathi_forecast.json</code>. 반복 시간 = F(b) + a0 + a1·nr + a2·ctx + f(nr)·a0 (G5 Q11이 f를 정의한 분해 그대로; nr = 0이면 F(b) + c0). f = Q11 decoder 수별 중앙 구간 [Lu, Uu](a0 배수), 집단 사이 선형 보간. nr 분포 = 이전 서빙 Job(PREREG_SERVE rev1) N3 boot 4개 server.log의 prefill 줄 2136개(nr = 0 비율 0.13, nr ≥ 1 중앙 7, p90 27, 최대 57), 요청당 입력 평균 5724 토큰. 한도 TPOT/1.1 = 62.75 ms(채점 TPOT 69.03 ms). 접는 기준: 구간 양 끝 어느 쪽에서든 32 간격 b가 하나도 한도를 못 맞추거나 용량 &lt; 1.1 × 0.4394 = 0.4833 req/s.</p>
+<table><tr><th>f 끝</th><th>가능한 b 수</th><th>쓴 b</th><th>반복 ms (b=32, nr 중앙)</th><th>반복 ms (쓴 b, nr 중앙)</th><th>prefill tok/s</th><th>용량 req/s</th><th>섞인 반복 중 TPOT 초과 비율</th><th>판정</th></tr><tr><td>Lu</td><td>0</td><td>256 (대체값)</td><td>68.3</td><td>92.9</td><td>2439</td><td>0.426</td><td>1.00</td><td>FOLD</td></tr><tr><td>Uu</td><td>0</td><td>256 (대체값)</td><td>68.6</td><td>93.2</td><td>2434</td><td>0.425</td><td>1.00</td><td>FOLD</td></tr></table>
+<h2>읽는 법</h2>
+<ul><li>nr 중앙 7에서 섞인 반복의 고정 부분만 약 65 ms로 한도 62.75 ms를 이미 넘는다 → 덩어리를 32토큰으로 줄여도 한도 밖. 대체값 b = 256에서 용량은 0.43 req/s로 등록 부하 0.4394 req/s보다도 낮다(과부하 예보).</li>
+<li>방향 공시: Sarathi에서는 prefill이 느려져 running 수가 N3보다 늘 것이므로 실제 반복은 더 길다 — 이 예보는 접지 않는 쪽으로 기운다. f는 ITER_SYNC로 직렬화된 닫힌 배치 값(F_IMPRECISE)이다.</li>
+<li>결과: <b>짝 B(FN − Sarathi@b)를 판정 짝에서 내린다</b>(G6 rev1). 이 예보는 Sarathi가 나쁘다는 서빙 주장이 아니다 — "이 엔진·이 모델의 mixed chunk 경로 위에 등록 규칙으로 만든 Sarathi@b는 이 부하에서 한도를 맞추는 b가 없다[유도]"까지만.</li></ul>
+</body></html>

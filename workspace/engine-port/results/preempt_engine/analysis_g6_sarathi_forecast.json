@@ -1,0 +1,81 @@
+{
+ "label": "[유도] CPU forecast, not a serving value (gate 1). G6 design audit r1 #1.",
+ "inputs": {
+  "config": "preempt_config_nano_costgate_2026-12-18.json",
+  "cg_result": "cg_runs/pdmux-preempt-engine-180cd92-20261219160505/analysis/CG_RESULT.json",
+  "n3_logs": [
+   "sv_runs/pdmux-preempt-serve-7b62f98-20261216061536/raw/boots/R3_N3/server.log",
+   "sv_runs/pdmux-preempt-serve-7b62f98-20261216061536/raw/boots/R4_N3/server.log",
+   "sv_runs/pdmux-preempt-serve-ee88f67-20261216000711/raw/boots/R1_N3/server.log",
+   "sv_runs/pdmux-preempt-serve-ee88f67-20261216000711/raw/boots/R2_N3/server.log"
+  ],
+  "rate_req_s": 0.4394,
+  "tpot_s": 0.06902750000000152,
+  "limit_s": 0.0627522727272741,
+  "f_intervals_by_nr": {
+   "1": [
+    2.192874636580426,
+    2.211611293923795
+   ],
+   "8": [
+    4.130568950286152,
+    4.153942973825719
+   ],
+   "16": [
+    6.120926091074914,
+    6.126408195469131
+   ],
+   "32": [
+    11.036602317618817,
+    11.054219332738517
+   ],
+   "56": [
+    19.965070466307598,
+    20.02364614222571
+   ]
+  }
+ },
+ "n3_prefill_lines": {
+  "n": 2136,
+  "frac_nr0": 0.1254681647940075,
+  "median_nr_ge1": 7.0,
+  "p10": 0,
+  "p50": 6,
+  "p90": 27,
+  "max": 57,
+  "Lbar_tokens_per_request": 5724.069166666667
+ },
+ "fold_threshold_req_s": 0.48334000000000005,
+ "ends": {
+  "Lu": {
+   "feasible_b": [],
+   "n_feasible_b": 0,
+   "b_used": 256,
+   "b_used_is_fallback": true,
+   "iter_s_at_nr_med_b_used": 0.09289678056572262,
+   "iter_s_at_nr_med_b32": 0.06829039740003459,
+   "fixed_part_s_at_nr_med": 0.0647773694972902,
+   "prefill_tok_s": 2439.4371153527136,
+   "capacity_req_s": 0.42617184459587626,
+   "share_mixed_iters_within_limit": 0.0,
+   "share_mixed_iters_over_tpot": 1.0,
+   "fold": true
+  },
+  "Uu": {
+   "feasible_b": [],
+   "n_feasible_b": 0,
+   "b_used": 256,
+   "b_used_is_fallback": true,
+   "iter_s_at_nr_med_b_used": 0.0931872380828142,
+   "iter_s_at_nr_med_b32": 0.06858085491712618,
+   "fixed_part_s_at_nr_med": 0.06506782701438178,
+   "prefill_tok_s": 2434.2096031970673,
+   "capacity_req_s": 0.4252585935495598,
+   "share_mixed_iters_within_limit": 0.0,
+   "share_mixed_iters_over_tpot": 1.0,
+   "fold": true
+  }
+ },
+ "verdict": "FOLD",
+ "verdict_rule": "FOLD if at either f endpoint no 32-grid b meets T(b, nr_med) <= TPOT/1.1, or capacity < 1.1 x 0.4394 req/s"
+}
