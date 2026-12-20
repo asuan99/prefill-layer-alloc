@@ -1,4 +1,4 @@
-"""Registered values of the layerchunk correctness GPU gate (collection side), in ONE place.  PREREG_LCGATE rev1.2 (results/layerchunk_gate/PREREG_LCGATE_rev1.2_2026-12-21.html;
+"""Registered values of the layerchunk correctness GPU gate (collection side), in ONE place.  PREREG_LCGATE rev1.3 (results/layerchunk_gate/PREREG_LCGATE_rev1.3_2026-12-21.html (rev1.2 is superseded);
 section numbers below are that file's; rev1.1 DRAFT is superseded).  Engine = src/multiplex/layerchunk.py @4f94a494.  CPU only; nothing here is a verdict.
 
 Rules of this file
@@ -84,6 +84,7 @@ PIN_KEYS = ("attention_backend", "prefill_attention_backend", "decode_attention_
 SERVER_ENV_REGISTERED = {"SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION": "0", "SGLANG_LOG_MS": "1", "TZ": "UTC"}
 ENV_SCRUB_PREFIX = ("PDMUX_",)                                   # ALL PDMUX_* of the Job env are removed (incl. PDMUX_PREEMPT_*); the boot's own are added back
 ENV_SCRUB_NAMES = ("SGLANG_TEST_RETRACT", "SGLANG_TEST_RETRACT_INTERVAL", "SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY",   # the engine refuses these at boot
+                   "SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_IDLE",          # rev1.3 R-3: removed so the stock default (True) applies; the idle leak check of G7 / G9 must run
                    "SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION", "SGLANG_LOG_MS", "TZ")                                  # re-set from SERVER_ENV_REGISTERED
 SECRET_RX = r"(TOKEN|SECRET|PASSWORD|CREDENTIAL|API_?KEY|^VESSL|^HF_TOKEN|^HUGGING)"
 ENV_RECORD_PREFIXES = ("PDMUX_LAYERCHUNK", "SGLANG_", "TZ", "PYTHONPATH", "HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")   # the env dump keeps ONLY these names
@@ -220,7 +221,7 @@ def make_plan() -> dict:
     boots.append(_boot(17, "U2", "U", None, base_scenes + ["REF"]))
     boots.append(i_candidate(_boot(18, "VR", "A", "14,28,42", ["I"], mut="no_reinit", ladder=I_LADDER, params=dict(VR), death_is_evidence=True), 0))
     boots.append(_boot(19, "VS", "A", "14,28,42", ["G6"], mut="no_stash_skip", death_is_evidence=True))
-    return {"job": JOB, "prereg": "rev1.2", "boots": boots}
+    return {"job": JOB, "prereg": "rev1.3", "boots": boots}
 
 
 def plan_sha(plan: dict) -> str:
@@ -276,7 +277,7 @@ LCG_SEAL_FILES = (
     "scripts/bootstrap/sync_engine_tree.sh", "scripts/bootstrap/engine_digest.py", "scripts/vessl/install_runtime.sh", "scripts/vessl/engine_tree.py",
     "env/devtree_manual_edits.patch", "env/sglang_v0.5.10_python_tree.sha256",
 )
-LCG_SEAL_PREREG_GLOB = str(ENG / "results" / "layerchunk_gate" / "PREREG_LCGATE_rev1.2_*.html")      # exactly one match; a name containing DRAFT is an open placeholder
+LCG_SEAL_PREREG_GLOB = str(ENG / "results" / "layerchunk_gate" / "PREREG_LCGATE_rev1.3_*.html")      # exactly one match; a name containing DRAFT is an open placeholder
 
 
 EXPECTED_BOOT_IDS = ("U1", "A0", "A56", "A3", "A1", "IA1_k0_l13", "IA1_k2_l14", "IA1_k3_l15", "IA1_k0_l15", "IA1_k2_l13", "IA1_k3_l14",

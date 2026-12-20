@@ -166,7 +166,7 @@ class HttpClient:
 
     def generate(self, port, body, timeout, on_first=None, wall=time.time) -> dict:
         """POST /generate.  stream=true: SSE, the LAST data event carries the cumulative result; stream=false: one JSON.  Returns a raw dict (no interpretation)."""
-        out = {"http_status": None, "error": None, "t_send": wall(), "t_first": None, "t_end": None, "n_events": 0, "last": None, "text": None}
+        out = {"http_status": None, "error": None, "t_send": wall(), "t_first": None, "t_end": None, "n_events": 0, "last": None, "text": None, "stream_events": []}
         c = http.client.HTTPConnection(self.host, port, timeout=timeout)
         try:
             c.request("POST", "/generate", json.dumps(body), {"Content-Type": "application/json"})
@@ -190,6 +190,7 @@ class HttpClient:
                     except ValueError:
                         continue
                     last = obj
+                    out["stream_events"].append([wall(), _n_out(obj)])           # rev1.3 R-1: (wall, cumulative completion_tokens) per stream event = V1 death-path evidence (3)
                     if "error" in obj and out["error"] is None:
                         out["error"] = f"stream error: {str(obj['error'])[:200]}"
                     if out["t_first"] is None and _n_out(obj) >= 1:
@@ -382,7 +383,7 @@ class SceneCtx:
         rec = {"boot": self.boot["id"], "scene": scene, "key": key, "tag": tag, "rid": rid, "prompt_len": ids_len, "prompt_sha": ids_sha, "max_new": max_new,
                "http_status": raw["http_status"], "error": raw["error"], "text": raw["text"], "finish": (fr or {}).get("type") if isinstance(fr, dict) else fr,
                "cached_tokens": mi.get("cached_tokens"), "prompt_tokens": mi.get("prompt_tokens"), "completion_tokens": mi.get("completion_tokens"),
-               "out_ids": out_ids, "lp": lp, "n_events": raw["n_events"], "t_send_wall": raw["t_send"], "t_first_wall": raw["t_first"], "t_end_wall": raw["t_end"],
+               "out_ids": out_ids, "lp": lp, "n_events": raw["n_events"], "stream_events": raw.get("stream_events"), "t_send_wall": raw["t_send"], "t_first_wall": raw["t_first"], "t_end_wall": raw["t_end"],
                "meta": {k: v for k, v in mi.items() if k not in ("output_token_logprobs", "input_token_logprobs", "output_top_logprobs", "input_top_logprobs")}}
         if extra:
             rec.update(extra)
@@ -663,6 +664,8 @@ def real_i(recs, force_ord: int, k: int, b_rid: str, mutated: bool = False, expe
 def real_abort_a(recs, target_ord: int, rid: str, n_cells: int) -> dict:
     ab = [r for r in recs if r.get("ev") == S.ABORT_EV and r.get("rid") == rid]
     why = []
+    if target_ord is None:
+        why.append("scene left no target_ord (scene did not finish; rev1.3 R-2)")
     if not ab:
         why.append("no abort_inflight record for the request")
     else:
@@ -815,15 +818,16 @@ def realization_of(boot: dict, sc: SceneCtx, scene_res: dict, recs: list, reqs: 
     out = {"realized": True, "parts": {}}
     p = boot["params"]
     for s in boot["scenes"]:
+        sr = scene_res.get(s) or {}                      # rev1.3 R-2: a scene that ended in ServerDead has no result; the ledger must survive it (fixed rid names, no KeyError)
         if s == "I":
-            part = real_i(recs, S.FORCE_ORD0 + p["k"], p["k"], scene_res["I"]["B_rid"], mutated=boot["mut"] == "no_reinit")
+            part = real_i(recs, S.FORCE_ORD0 + p["k"], p["k"], sr.get("B_rid") or sc.rid("I:B"), mutated=boot["mut"] == "no_reinit")
         elif s == "ABORT_A":
-            part = real_abort_a(recs, scene_res["ABORT_A"]["target_ord"], scene_res["ABORT_A"]["rid"], S.n_cells(boot["runtime"]))
+            part = real_abort_a(recs, sr.get("target_ord"), sr.get("rid") or sc.rid("ABA:abort"), S.n_cells(boot["runtime"]))
         elif s == "ABORT_B":
-            part = real_abort_b(recs, scene_res["ABORT_B"]["force_ord"], scene_res["ABORT_B"]["B_rid"])
-            part["abort_sent"] = scene_res["ABORT_B"]["abort_sent"]
+            part = real_abort_b(recs, sr.get("force_ord", S.FORCE_ORD0 + p["k"]), sr.get("B_rid") or sc.rid("I:B"))
+            part["abort_sent"] = sr.get("abort_sent")
         elif s == "G9":
-            part = real_g9(recs, scene_res["G9"])
+            part = real_g9(recs, sr)
         elif s == "G6":
             part = real_g6(reqs)
         else:

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Job target of the layerchunk correctness GPU gate (collection side), PREREG_LCGATE rev1.2.  NOT SEALED YET: LCG_HARNESS_SHA256 is written by lcg_mkseal.sh once lcg_spec.seal_problems() is empty
+# Job target of the layerchunk correctness GPU gate (collection side), PREREG_LCGATE rev1.3.  NOT SEALED YET: LCG_HARNESS_SHA256 is written by lcg_mkseal.sh once lcg_spec.seal_problems() is empty
 # (a non-DRAFT PREREG, unchanged engine bytes).  Submitting needs the user's approval of each Job (launch.sh dry-run -> approval -> --submit); nothing here submits.
 # One Job = 19 registered boots (rev1.2: no AR boot) + boot-level candidate retries, each boot a fresh server of tree U (unpatched) or tree A (layerchunk build), same node:
 #
@@ -7,7 +7,7 @@
 #
 # Do NOT pass PDMUX_LAYERCHUNK_ENGINE / PDMUX_PREEMPT_ENGINE to the Job: tree U is the in-place tree job_entry.sh installs (ENGINE_DIGEST 8d8f6720...); tree A is built HERE into its own directory from the
 # preserved pristine tree with install_runtime.sh + PDMUX_LAYERCHUNK_ENGINE=1 (ENGINE_DIGEST 8102d7cb..., sidecar .layerchunk_engine).  Both digests are read from lcg_spec (through lcg_runner.py get).
-# Optional env: PDMUX_LCG_RESUME_FROM=<raw dir of an earlier Job>  (boots with a verified DONE are carried over, only the rest is run; no automatic retry; FAIL evidence is never erased),
+# Optional env (TEST_MODE / CPU only; REFUSED when sealed, rev1.3 R-4): PDMUX_LCG_RESUME_FROM=<raw dir of an earlier Job>  (boots with a verified DONE are carried over, only the rest is run; no automatic retry; FAIL evidence is never erased),
 #               PDMUX_LCG_BOOTS=ID,ID,..  (RE-RUN ONLY, needs an existing PLAN.json or RESUME_FROM; a partial FIRST run could leave a boot out of the Job).
 # rc: 0 ok, 2 setup, 13 harness digest / image / model / preflight, 16 config / unsealed / substrate / placeholders open / registered-value mismatch / test-mode run with a GPU visible,
 #     17 a boot failed / was invalid / died, 18 raw verification, 19 runner abort (a scene errored), 20 engine digest / tree / sidecar, 143 terminated from outside.
@@ -32,6 +32,8 @@ boots_sel="${PDMUX_LCG_BOOTS:-}"
 
 if [[ "${PDMUX_LCG_SEALED:-}" != 1 && "${PDMUX_LCG_TEST_MODE:-}" != 1 ]]; then echo "ABORT_UNSEALED: layerchunk gate harness not sealed" >&2; exit 16; fi
 if [[ "${PDMUX_LCG_SEALED:-}" == 1 && "${PDMUX_LCG_TEST_MODE:-}" == 1 ]]; then echo "ABORT_CONFIG: SEALED and TEST_MODE are exclusive" >&2; exit 16; fi
+# rev1.3 R-4 (F4, disclosure #18): the gate labels come from the boots of ONE Job on ONE node; a sealed Job takes no carried-over boots and no boot subset.
+if [[ "${PDMUX_LCG_SEALED:-}" == 1 && ( -n "${resume_from}" || -n "${boots_sel}" ) ]]; then echo "ABORT_CONFIG: PDMUX_LCG_RESUME_FROM / PDMUX_LCG_BOOTS are refused in a sealed Job (rev1.3 disclosure #18)" >&2; exit 16; fi
 mkdir -p "${raw}" "${cache}" || { echo "ERROR: cannot create ${raw} / ${cache}" >&2; exit 2; }
 export LD_LIBRARY_PATH="/usr/local/nvidia/lib:/usr/local/nvidia/lib64:/usr/local/cuda/lib64${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 export PATH="$(dirname "${py}"):${PATH}"

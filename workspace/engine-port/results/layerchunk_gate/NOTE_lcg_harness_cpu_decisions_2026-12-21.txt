@@ -61,3 +61,5 @@ CPU build, not a measurement.  This note changes no PREREG text; items that need
    - PREREG_LCGATE_rev1.1_*.html is still named DRAFT: the seal list needs the final (non-DRAFT) file name; exactly one match.
    Harness choices that go beyond the printed PREREG text and need the harness audit's eyes: weight-update pause bracket (section 4), ignore_eos on every request, per-n_A A prompts and the extra U reference
    requests (ABA, PA, PB, G9S_*, G9F), M as one batch call, TZ=UTC, abort (a) on the first cell record of the second chunk, covariates (max_total_num_tokens) recorded but not compared.
+
+Appendix (2026-12-21, harness audit r1 F7): G8 is excluded from the gate (user decision, 6th of 2026-12-21). Section 2 stays valid only as the source of the structural argument (PREREG rev1.2/1.3 sec 0-rev1.2 (a)); the open items of section 6 are closed. RETRACT_RX and the "2 / 9" count of sections 5-6 are history.

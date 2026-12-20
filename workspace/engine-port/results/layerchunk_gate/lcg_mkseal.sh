@@ -1,5 +1,5 @@
 #!/bin/bash
-# Writes LCG_HARNESS_SHA256 (the sealed byte list of the layerchunk correctness GPU gate Job, PREREG_LCGATE rev1.2).
+# Writes LCG_HARNESS_SHA256 (the sealed byte list of the layerchunk correctness GPU gate Job, PREREG_LCGATE rev1.3).
 # List = lcg_spec.LCG_SEAL_FILES + the one PREREG matching lcg_spec.LCG_SEAL_PREREG_GLOB, paths relative to workspace/engine-port (the sha256sum -c directory of lcg_job.sh).
 # Excluded: LCG_HARNESS_SHA256 itself, this script, lcg_analyze.py (written after the seal; sealed separately), lcg_runs/.
 # Refuses while lcg_spec.seal_problems() is non-empty (PREREG still a DRAFT or not unique, drifted engine files).  Commit the result BEFORE submitting; any later byte change of a listed file needs a new seal.

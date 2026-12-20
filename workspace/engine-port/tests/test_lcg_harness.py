@@ -35,7 +35,7 @@ import lcg_spec as S  # noqa: E402
 import lcg_runner as R  # noqa: E402
 
 LC = S.LC
-PREREG = next(LG.glob("PREREG_LCGATE_rev1.2_*.html"))
+PREREG = next(LG.glob("PREREG_LCGATE_rev1.3_*.html"))
 PREREG_TEXT = PREREG.read_text()
 
 
@@ -652,16 +652,36 @@ class TestSpec(unittest.TestCase):
     def test_seal_problems_empty_with_rev12_prereg(self):
         self.assertEqual(S.seal_problems(), [])
         self.assertNotIn("DRAFT", PREREG.name)
-        self.assertEqual(len(list(LG.glob("PREREG_LCGATE_rev1.2_*.html"))), 1)
+        self.assertEqual(len(list(LG.glob("PREREG_LCGATE_rev1.3_*.html"))), 1)
         r = subprocess.run([sys.executable, str(LG / "lcg_runner.py"), "seal-check"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_rev13_registration_text(self):
+        """R-1 rule verbatim, the F8 line, disclosures #18-#21, rev1.2 superseded, the five sentences and the audit/r2 text untouched (audit C2)."""
+        for frag in ("V1 사망 경로 증거(rev1.3, 실행 전 등록): VR boot에서 서버가 죽고 mut_reinit_skipped ≥ 1 기록이 없을 때, 다음 넷이 모두 서면 mut_reinit_skipped ≥ 1로 센다",
+                     "(1) B 첫 chunk_end 앞 chunk_end 2개(R1)와 rids = {B}인 ord 2 chunk_end, (2) ord 3·b = 14·stop = D인 cell 기록, (3) A 요청의 누적 출력 token 수가 ord 2 chunk_end wall 이전 마지막 스트림 사건보다 stop cell 기록 wall 이후 스트림 사건에서 더 크다(끼움 decode가 돌아 dirty = true, layerchunk.py:577·:601-603 [유도]), (4) 그 뒤 ord 3 cell 기록 0. 하나라도 빠지면 등록 규칙 그대로(mut_reinit_skipped = 0 → UNRESOLVED).",
+                     "<tr><td>사망 + (1)–(4) 모두</td><td>DETECTED(서버 오류)</td></tr>", "<tr><td>사망 + 하나라도 빠짐</td><td>UNRESOLVED</td></tr>", "<tr><td>생존</td><td>등록 규칙 그대로</td></tr>",
+                     "G9(ii) 갱신 성공이라도 refuse_inflight 기록이 없고 pause 시점에 진행 중 chunk가 없었으면(update_wall이 어느 chunk의 첫 cell 기록과 chunk_end wall 사이에도 없음) NOT_REALIZED.",
+                     "#18 resume/boots 재실행: 이 게이트 라벨은 한 Job 안의 boot로만 내고, 넘겨받은 boot와의 비교는 기술값이다. #19 sglang.__file__은 같은 env의 별도 인터프리터로 확인. "
+                     "#20 G9 비지원 요청 본문(max_new_tokens 8, regex [a-z]+, input_embeds 8차원 1개, 첫 cell 기록 미관측이면 플래그 달고 송신). #21 out_ids = output_token_logprobs의 token id."):
+            self.assertIn(frag, PREREG_TEXT)
+        old = next(LG.glob("PREREG_LCGATE_rev1.2_*.html")).read_text()
+        self.assertIn("SUPERSEDED", old)
+        self.assertNotIn("SUPERSEDED", PREREG_TEXT)
+
+        def sec11(t):
+            return t[t.index("<h2>11. 결과 문서에 그대로 넣을 문장</h2>"):t.index("<h2>12.")]
+        self.assertEqual(sec11(PREREG_TEXT), sec11(old))                                    # five sentences, byte-identical
+        self.assertEqual(sec11(PREREG_TEXT).count("<li>"), 5)
+        self.assertEqual(old[old.index("<h2>0-rev1.2."):old.index("<h2>0-r2.")], PREREG_TEXT[PREREG_TEXT.index("<h2>0-rev1.2."):PREREG_TEXT.index("<h2>0-r2.")])
+        self.assertEqual(S.make_plan()["prereg"], "rev1.3")
 
     def test_a_draft_prereg_name_still_blocks_sealing(self):
         old = S.LCG_SEAL_PREREG_GLOB
         d = Path(tempfile.mkdtemp())
-        (d / "PREREG_LCGATE_rev1.2_DRAFT.html").write_text("x")
+        (d / "PREREG_LCGATE_rev1.3_DRAFT.html").write_text("x")
         try:
-            S.LCG_SEAL_PREREG_GLOB = str(d / "PREREG_LCGATE_rev1.2_*.html")
+            S.LCG_SEAL_PREREG_GLOB = str(d / "PREREG_LCGATE_rev1.3_*.html")
             self.assertTrue(any("DRAFT" in x for x in S.seal_problems()))
         finally:
             S.LCG_SEAL_PREREG_GLOB = old
@@ -812,6 +832,28 @@ class TestRunnerUnits(unittest.TestCase):
         self.assertNotIn("PATH", rec)
         self.assertEqual(rec["PDMUX_LAYERCHUNK_PLAN"], "14,28,42")
 
+    def test_server_env_scrubs_idle_strict_mem_check(self):
+        """rev1.3 R-3 (audit F5): the Job env must not be able to turn the idle leak check off (stock default True applies)."""
+        c = FakeWorld().ctx(tempfile.mkdtemp(), base_env={"PATH": "/p", "SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_IDLE": "0", "SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY": "0"})
+        for bid in ("U1", "A3"):
+            e = R.server_env(c, boot_of(bid), "/cache/x", None if bid == "U1" else "/l.jsonl")
+            self.assertNotIn("SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_IDLE", e)
+            self.assertNotIn("SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY", e)
+        self.assertIn("SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_IDLE", S.ENV_SCRUB_NAMES)
+
+    def test_realization_of_survives_scenes_that_left_no_result(self):
+        """rev1.3 R-2 (audit F2): a scene that ended in ServerDead has no scene_res entry; no KeyError, parts exist, the rid names are the fixed ones."""
+        for bid, scenes in (("VR", ["I"]), ("IAB", ["ABORT_B"]), ("A3", ["ABORT_A", "G9"])):
+            b = dict(boot_of(bid), scenes=scenes)
+            sc = type("SC", (), {"rid": lambda self, key: f"lcg.{bid}.{key}.end"})()
+            out = R.realization_of(b, sc, {}, [], [], "")
+            self.assertNotIn("error", out)
+            self.assertEqual(sorted(out["parts"]), sorted(scenes))
+            self.assertIn("final_counters", out)
+        part = R.realization_of(dict(boot_of("A3"), scenes=["ABORT_A"]), sc, {}, [], [], "")["parts"]["ABORT_A"]
+        self.assertFalse(part["realized"])
+        self.assertTrue(any("target_ord" in w for w in part["why"]), part)
+
     def test_follower_partial_lines_and_wait(self):
         d = Path(tempfile.mkdtemp())
         p = d / "j.jsonl"
@@ -874,6 +916,25 @@ class TestRunnerUnits(unittest.TestCase):
 def read_recs(bdir, name="layerchunk.jsonl"):
     p = Path(bdir) / name
     return [json.loads(x) for x in p.read_text().splitlines() if x.strip()] if p.exists() else []
+
+
+def v1_death_path_evidence(recs, reqs, bid, force_ord, d):
+    """Test-side reading of the rev1.3 V1 death-path rule (PREREG sec 0-rev1.3 (a)); the real reader is lcg_analyze.py (after the seal).  Shows the harness files suffice."""
+    b_rid, a_rid = f"lcg.{bid}.I:B.end", f"lcg.{bid}.I:A.end"
+    ces = [r for r in recs if r.get("ev") == "chunk_end"]
+    pre = next((i for i, r in enumerate(ces) if set(r.get("rids") or []) == {b_rid}), len(ces))
+    ce2 = next((r for r in ces if r.get("ord") == force_ord - 1 and set(r.get("rids") or []) == {b_rid}), None)
+    c1 = pre == 2 and ce2 is not None
+    stop = next((r for r in recs if r.get("ev") == "cell" and r.get("ord") == force_ord and r.get("stop") == d and r.get("b") == boot_of(bid)["params"]["l"]), None)
+    c2 = stop is not None
+    a_ev = next((q.get("stream_events") for q in reqs if q["rid"] == a_rid), None) or []
+    c3 = False
+    if c1 and c2 and a_ev:
+        before = [n for w, n in a_ev if w <= ce2["wall"]]
+        after = [n for w, n in a_ev if w >= stop["wall"]]
+        c3 = bool(before) and bool(after) and max(after) > before[-1]
+    c4 = c2 and not [r for r in recs if r.get("ev") == "cell" and r.get("ord") == force_ord and r["wall"] > stop["wall"]]
+    return {"c1": c1, "c2": c2, "c3": c3, "c4": bool(c4)}
 
 
 class FakeJobBase(unittest.TestCase):
@@ -1117,6 +1178,38 @@ class TestFakeBoots(FakeJobBase):
         self.assertEqual(done["boots"][0]["status"], "DEAD")
         self.assertEqual(rc, R.EXIT_BOOT)
 
+    def test_stream_events_are_recorded_per_request(self):
+        """rev1.3 R-1: every streamed request record carries (wall, cumulative completion_tokens) per stream event."""
+        rc, done = self.run_plan(["U1"])
+        for q in self.reqs("U1"):
+            ev = q["stream_events"]
+            if q["key"].startswith("M:"):                                                   # M is one non-streamed batch call (disclosure #5): no stream events
+                self.assertEqual(ev, [])
+                continue
+            self.assertTrue(ev and all(len(e) == 2 for e in ev), q["key"])
+            self.assertEqual([e[1] for e in ev], sorted(e[1] for e in ev))          # cumulative, non-decreasing
+            self.assertEqual(ev[-1][1], q["max_new"])
+            self.assertTrue(q["t_send_wall"] <= ev[0][0] <= q["t_end_wall"])
+
+    def test_vr_death_keeps_the_ledger_and_the_v1_death_path_evidence(self):
+        """rev1.3 R-1 + R-2: VR dies mid-scene (fake: on the mutated resume).  The realization ledger survives (no KeyError) and the files carry what the registered
+        four-condition rule needs; mut_reinit_skipped in the JSONL stays 0 (the audit's F1 reproduction)."""
+        rc, done = self.run_plan(["VR"], world=FakeWorld(opts={"die_on_mut": True}))
+        r = done["boots"][0]
+        self.assertEqual(r["status"], "DEAD")
+        real = r["realization"]
+        self.assertNotIn("error", real)
+        self.assertIsNotNone(real["parts"]["I"]["stop_index"], real)                  # R-2
+        recs = [json.loads(x) for x in (self.boot_dir("VR") / "layerchunk.jsonl").read_text().splitlines()]
+        self.assertEqual(max((x.get("c") or {}).get("mut_reinit_skipped", 0) for x in recs), 0)      # F1: the counter never reached a record
+        ev = v1_death_path_evidence(recs, self.reqs("VR"), "VR", S.FORCE_ORD0 + boot_of("VR")["params"]["k"], boot_of("VR")["params"]["D"])
+        self.assertEqual(ev, {"c1": True, "c2": True, "c3": True, "c4": True}, ev)
+        # each condition is falsifiable on the same files: no stream events -> (3) fails; a cell record after the stop -> (4) fails
+        no_ev = [dict(q, stream_events=None) for q in self.reqs("VR")]
+        self.assertFalse(v1_death_path_evidence(recs, no_ev, "VR", 3, boot_of("VR")["params"]["D"])["c3"])
+        extra = recs + [{"ev": "cell", "ord": 3, "i": 99, "wall": time.time(), "b": 28}]
+        self.assertFalse(v1_death_path_evidence(extra, self.reqs("VR"), "VR", 3, boot_of("VR")["params"]["D"])["c4"])
+
     def test_server_rejects_bad_env_like_the_engine(self):
         w = FakeWorld(boot_opts={"A56": {"mutate_env": lambda b, e: e.update({"PDMUX_PREEMPT_PB": "1"})}})
         rc, done = self.run_plan(["A56"], world=w)
@@ -1205,6 +1298,21 @@ class TestJobScript(unittest.TestCase):
         r = self.run_sh(LG / "lcg_job.sh", {"PDMUX_LCG_TEST_MODE": "1", "PDMUX_LCG_TEST_SKIP_RUN": "1"}, d)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue((Path(d) / "s" / "raw" / "SHA256SUMS").exists())
+        shutil.rmtree(d)
+
+    def test_sealed_refuses_resume_and_boot_subset(self):
+        """rev1.3 R-4 (disclosure #18): a sealed Job takes neither PDMUX_LCG_RESUME_FROM nor PDMUX_LCG_BOOTS; TEST_MODE still does."""
+        for var in ("PDMUX_LCG_RESUME_FROM", "PDMUX_LCG_BOOTS"):
+            d = tempfile.mkdtemp()
+            r = self.run_sh(LG / "lcg_job.sh", {"PDMUX_LCG_SEALED": "1", var: "x"}, d)
+            self.assertEqual(r.returncode, 16, r.stderr)
+            self.assertIn("ABORT_CONFIG", r.stderr)
+            self.assertIn(var, r.stderr)
+            self.assertFalse((Path(d) / "s" / "raw").exists())                            # refused before anything was created
+            shutil.rmtree(d)
+        d = tempfile.mkdtemp()
+        r = self.run_sh(LG / "lcg_job.sh", {"PDMUX_LCG_TEST_MODE": "1", "PDMUX_LCG_TEST_SKIP_RUN": "1", "PDMUX_LCG_RESUME_FROM": "x", "PDMUX_LCG_BOOTS": "U1"}, d)
+        self.assertEqual(r.returncode, 0, r.stderr)
         shutil.rmtree(d)
 
     def test_sealed_refuses_without_harness_digest_file(self):
