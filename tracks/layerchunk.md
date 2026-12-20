@@ -18,6 +18,7 @@ layer span × token chunk 2차원 격자로 prefill을 실행하는 엔진과, �
 - 구현 독립 리뷰 r1(`reports/layerchunk/REVIEW_impl_r1_2026-12-20.html`): BLOCKER 0·MAJOR 4(M1 logprob 거부로 비트 일치 판정 불가·루프 안 예외 / M2 stash 변이는 radix 재요청 없으면 공허 / M3 reinit 변이는 decode가 돌 때 서버 오류로만 검출 / M4 끼움 장면 배치 크기 맞춤 필요)·MINOR 6·NOTE 5.
 - E3 수정 식·E4 배치 분할 설계(`reports/layerchunk/DESIGN_E3_formula_E4_batch_split_2026-12-20.html`, 미감사): B = 다음 decode 가능 경계까지 시간, 계획 56이면 봉인 식과 같음; E4 권고 O2(다른 prefill은 chunk 경계에서만, 새 장치 없음).
 - GPU 정확성 게이트 PREREG rev0 초안: `workspace/engine-port/results/layerchunk_gate/PREREG_LCGATE_rev0_DRAFT_2026-12-20.html`(boot 9개·약 1.5–2.5 h [유도], 봉인 전).
+- **감사 판정(2026-12-20)**: 게이트 PREREG rev0 설계 감사 r1 = **NO-GO**(死因 3: FORCE 순번이 전역 순번·warmup 포함 / G5 ℓ {14,28,42}에서 Mamba 다음 칸 구조상 0건 / n_A > D 후보에서 oracle 무효), 필수 수리 13 → rev1, r2가 마지막(`workspace/engine-port/results/layerchunk_gate/AUDIT_lcgate_prereg_r1_2026-12-20.md`). promote 필요: 예.
 ## 다음 행동
 1. 리뷰 수리 커밋(engine-porter 진행 중) + PREREG 설계 감사 r1(claims-auditor 진행 중) → PREREG rev1 → 하네스.
 2. GPU 정확성 게이트 Job(launch.sh dry-run → 사용자 승인).
