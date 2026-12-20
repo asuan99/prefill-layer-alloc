@@ -26,7 +26,8 @@ CONSERVATIVE READINGS (where the PREREG text leaves a reading open; every one is
        (TZ=UTC, SGLANG_LOG_MS=1) lies in the M call's [t_send - 1 ms, t_end + 1 ms].  On A runtime boots the chunk_end records whose wall lies in that window must agree (same count,
        len(rids) == #new-seq per forward, every rid of this repetition), else the repetition is not paired AND the question cannot PASS (UNRESOLVED: record defect).
        A repetition without any Prefill line in its window is only unpaired.  The per-rid extend length is not separately logged; a pair = same repetition (same prompts) with
-       equal signature.  U1 vs U2 M repetitions are compared in G0 regardless of signature.
+       equal signature.  G0 (audit r1 R-1): a U1 / U2 M repetition is a judged pair only when m_signature(U1, rep) and m_signature(U2, rep) are both readable and equal;
+       otherwise its outputs are compared descriptively (the mismatch is recorded, it is neither a G0 mismatch nor a block).
   C-4  G9(ii) (r1 F3 / F8): a flush failure counts as the engine refusal only with a refuse_flush record whose ord is an ord of the G9:F request's chunk_end records; an update failure
        only with a refuse_inflight record (req name contains "UpdateWeight") whose ord is a G9:F chunk ord and whose wall >= update_wall; a failure response without that record ->
        NOT_REALIZED.  Update success -> NOT_REALIZED only when there is no refuse_inflight record AND update_wall lies outside every [first cell wall, chunk_end wall] of the boot
@@ -44,8 +45,10 @@ CONSERVATIVE READINGS (where the PREREG text leaves a reading open; every one is
   C-9  G5 coverage = the registered literal items (l = 13 on A1; l = 14; l = 15; l = 42 on A3; k = 3) AND the layer-kind check against lcg_spec.HYBRID_PATTERN; an item is covered only
        by a valid pair on a VALID boot whose A and B outputs are both equal.
   C-10 A mismatch on a realized valid pair of an INVALID boot -> FAIL; a mismatch on an unrealized candidate / not-valid pair -> descriptive (concealment rule (b): still listed).
-  C-11 G7: PA / PB / IAB-A mismatch -> FAIL whether or not the abort was realized; the resend is judged by the registered cached_tokens rule whether or not realized; a resend that is
-       descriptive by that rule (cached > 0 and U1 G6 cold != second) -> G7 UNRESOLVED.  abort (a) realization also needs target_ord == (# chunk_end with wall < ABA:abort send) + 1.
+  C-11 G7 (audit r1 R-2): a cell whose abort was not realized (its `why` non-empty) is NOT_REALIZED and its output comparisons are descriptive ((a) ABA:resend, PA:after;
+       (b) I:A, PB:after); request errors of those keys and the boot's server death / leak stay FAIL.  On a realized cell PA / PB / IAB-A mismatch -> FAIL and the resend is judged by
+       the registered cached_tokens rule; a resend that is descriptive by that rule (cached > 0 and U1 G6 cold != second) -> G7 UNRESOLVED.  abort (a) realization also needs
+       target_ord == (# chunk_end with wall < ABA:abort send) + 1.
   C-12 G9(i): a tokenizer-refused kind with a reject_request record -> UNRESOLVED; sent_after_first_cell false -> that kind NOT_REALIZED (no-error processing still FAIL); a supported
        request whose chunk_end condition fails is descriptive -> UNRESOLVED.  G9(ii)'s supported output is always judged.
   C-13 V1: the judged candidate = the first of VR, VR_c1, VR_c2 that is realized or dead (none -> UNRESOLVED).  Death-path rule with strict inequalities ((3) before = stream wall < ord-2
@@ -62,7 +65,8 @@ CONSERVATIVE READINGS (where the PREREG text leaves a reading open; every one is
   C-20 G6 NOT_REALIZED (U1 second cached not in {8192, 16384}) does not suppress cached / output FAILs (concealment rule (c)).
 
 DISCLOSURES the verdict always carries when the corresponding reading was done: D-1 = the audit r2 m2 sentence (stream wall is client receive time) whenever V1 condition (3) was
-read; D-2 = the same fact for C-2's stream-order condition.
+read; D-2 = the same fact for C-2's stream-order condition (G5 and V1 alive path).  Always: m-1, m-2, m-3 (audit lcg_analyze r1 MINOR); m-4 only when a boot is INVALID by
+a broken BOOT_SHA256SUMS.
 """
 from __future__ import annotations
 
@@ -99,6 +103,15 @@ DISCLOSURE_M2 = ("D-1 (audit r2 m2): `stream_events`의 wall은 클라이언트 
                  "E2에서는 ord 2 시작부터 stop cell까지 decode가 돌지 않으므로[유도, layerchunk.py:568-578], 그러려면 수신 지연이 B 첫 chunk 시간을 넘어야 한다.")
 DISCLOSURE_D2 = ("D-2: G5·V1 유효 짝의 'decode 배치 크기 1' 판독(C-2)에 쓴 A 마지막·B 첫 스트림 사건 순서도 클라이언트 수신 시각이다. "
                  "이 조건은 엔진 기록 조건(interleave_skipped_empty 증가)에 더해 짝을 좁히기만 하고 넓히지 않는다.")
+
+DISCLOSURE_MINOR_M1 = ("m-1: G4·G6 라벨의 서버 사망·누수 FAIL은 등록 §5 G4·G6 FAIL 칸에 없는 analyzer 판독(C-5)이다. "
+                      "G4·G6 arm boot는 모두 G1–G3 arm이라 GATE 라벨은 바뀌지 않는다.")
+DISCLOSURE_MINOR_M2 = ("m-2: G4 서명은 server.log Prefill 줄의 (#new-seq, #new-token, #cached-token) 열로, 등록 서명(rid 집합·rid별 extend 길이)보다 거칠다. "
+                      "runtime boot에서는 chunk_end.rids로 rid 수만 대조했다.")
+DISCLOSURE_MINOR_M3 = ("m-3: S 요청에서 cached_tokens ≠ 0인 것은 등록(§3-1)대로 뺐고, 1건이라도 빠지면 그 질문을 PASS로 내지 않았다(INVALID, 등록보다 엄격).")
+DISCLOSURE_MINOR_M4 = ("m-4: 봉인(BOOT_SHA256SUMS) 뒤 기록으로 해시가 깨진 boot는 INVALID로 처리했다. "
+                      "등록 §2 목록 밖의 analyzer 무결성 판독이며 PASS 쪽으로 움직이지 않는다.")
+DISCLOSURES_ALWAYS = (DISCLOSURE_MINOR_M1, DISCLOSURE_MINOR_M2, DISCLOSURE_MINOR_M3)
 
 LEAK_RX = re.compile(r"(?i)memory leak detected|mem leak detected")
 PREFILL_RX = re.compile(r"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?[^\]]*\]\s*Prefill batch(?: \[\d+\])?, #new-seq: (\d+), #new-token: (\d+), #cached-token: (\d+)", re.M)
@@ -670,7 +683,19 @@ def q_g0(ctx: Ctx) -> Q:
                 q.block(UNRESOLVED, f"{bid}: " + "; ".join(b.problems)[:300])
     mism = []
     if u1 and u2:
+        paired_reps = set()
+        for rep in range(S.M_REPS):                                                    # R-1: a U1 / U2 M repetition is a pair only with equal readable signatures (C-3)
+            s1, w1 = m_signature(u1, rep)
+            s2, w2 = m_signature(u2, rep)
+            if s1 is not None and s2 is not None and s1 == s2:
+                paired_reps.add(rep)
+            else:
+                q.notes.append(f"M rep {rep}: U1 / U2 signature {'unreadable' if (s1 is None or s2 is None) else 'differ'} ({w1 or w2}); not paired, outputs descriptive (C-3)")
+        unpaired_m = {k for rep in range(S.M_REPS) if rep not in paired_reps for k in m_keys(rep)}
         for k in u_keys():
+            if k in unpaired_m:
+                compare_pair(q, u2, k, u1, k, judged=False)
+                continue
             a, r = u2.recs_of(k), u1.recs_of(k)
             if not a or not r:
                 q.block(UNRESOLVED, f"{k}: U1 / U2 record missing (C-1)")
@@ -688,11 +713,6 @@ def q_g0(ctx: Ctx) -> Q:
                         mism.append(f"{k}: {why}")
             if ok:
                 q.judged += 1
-        for rep in range(S.M_REPS):
-            s1, w1 = m_signature(u1, rep)
-            s2, w2 = m_signature(u2, rep)
-            if s1 is None or s2 is None or s1 != s2:
-                q.notes.append(f"M rep {rep}: U1 / U2 signature {'unreadable' if (s1 is None or s2 is None) else 'differ'} ({w1 or w2}); outputs compared regardless (C-3)")
     q.mismatches = mism
     return q
 
@@ -821,6 +841,7 @@ def q_g5(ctx: Ctx, v1_missed: bool) -> Q:
                 extra_run_evidence(ctx, q, bid)
                 request_errors(q, b, ["I:A", "I:B"])
                 rz = i_realization(b, mutated=False)
+                ctx.disclosures.append(DISCLOSURE_D2)                                 # R-3: C-2's stream-order condition was read
                 ent = {"boot": bid, "realized": rz["realized"], "why": rz["why"], "batch1": rz["batch1"], "batch1_why": rz["batch1_why"], "valid": b.valid}
                 row["candidates"].append(ent)
                 judged = rz["realized"] and rz["batch1"]
@@ -881,7 +902,10 @@ def q_g7(ctx: Ctx) -> Q:
             q.block(NOT_REALIZED, "abort (a): " + "; ".join(why)[:300])
         rs = a1.recs_of("ABA:resend")
         cached = rs[0].get("cached_tokens") if rs else None
-        if cached == 0:
+        realized_a = not why                                                           # R-2: unrealized cell -> its outputs are descriptive (C-11)
+        if not realized_a:
+            compare_pair(q, a1, "ABA:resend", ref, "REF:ABA", judged=False)
+        elif cached == 0:
             compare_pair(q, a1, "ABA:resend", ref, "REF:ABA", arm_valid=a1.valid)
         elif cached is None:
             q.block(UNRESOLVED, "abort (a): resend cached_tokens missing")
@@ -893,7 +917,7 @@ def q_g7(ctx: Ctx) -> Q:
             else:
                 compare_pair(q, a1, "ABA:resend", ref, "REF:ABA", judged=False)
                 q.block(UNRESOLVED, "abort (a): resend cached > 0 and U1 G6 cold != second -> descriptive (C-11)")
-        compare_pair(q, a1, "PA:after", ref, "REF:PA", arm_valid=a1.valid)
+        compare_pair(q, a1, "PA:after", ref, "REF:PA", judged=realized_a, arm_valid=a1.valid)
     # (b)
     boot_gate(q, iab, "IAB", "G7(b)")
     extra_run_evidence(ctx, q, "IAB")
@@ -907,8 +931,9 @@ def q_g7(ctx: Ctx) -> Q:
             why.append("harness ledger: not realized")
         if why:
             q.block(NOT_REALIZED, "abort (b): " + "; ".join(why)[:300])
-        compare_pair(q, iab, "I:A", ref, f"REF:IA{p['nA']}", arm_valid=iab.valid)
-        compare_pair(q, iab, "PB:after", ref, "REF:PB", arm_valid=iab.valid)
+        realized_b = not why                                                           # R-2 (C-11)
+        compare_pair(q, iab, "I:A", ref, f"REF:IA{p['nA']}", judged=realized_b, arm_valid=iab.valid)
+        compare_pair(q, iab, "PB:after", ref, "REF:PB", judged=realized_b, arm_valid=iab.valid)
     return q
 
 
@@ -1121,7 +1146,7 @@ def analyze(raw) -> dict:
     if g0l == BASELINE_UNSTABLE:
         for q in qs.values():
             demote_for_baseline(q)
-    questions = {"G0": {"label": g0l, "mismatches": g0.mismatches, "blocks": g0.blocks, "n_judged_pairs": g0.judged, "notes": g0.notes}}
+    questions = {"G0": {"label": g0l, "mismatches": g0.mismatches, "blocks": g0.blocks, "n_judged_pairs": g0.judged, "notes": g0.notes, "descriptive": g0.descriptive}}
     questions.update({k: v.as_dict() for k, v in qs.items()})
     questions["G8"] = {"label": EXCLUDED, "why": "rev1.2: excluded from the gate by user decision 2026-12-21 (6th); no label, not in the GATE"}
     questions["V1"] = v1
@@ -1146,6 +1171,9 @@ def analyze(raw) -> dict:
         for k in ("G5", "G7", "G9"):
             d[k] = {"label": UNRESOLVED, "why": "no A56 reference: the REF scene runs only on U boots (C-19)"}
         desc["a56_reference"] = {"note": "G2 FAIL -> A56-reference judgments, descriptive only, NOT in the GATE (sec 5 last line)", "questions": d}
+    ctx.disclosures += list(DISCLOSURES_ALWAYS)
+    if any(x.startswith("BOOT_SHA256SUMS:") for b in ctx.boots.values() for x in b.problems):
+        ctx.disclosures.append(DISCLOSURE_MINOR_M4)
     for k, v in labels.items():
         assert v in G_LABELS, (k, v)
     assert g0l in G_LABELS and v1["label"] in V_LABELS and v2["label"] in V_LABELS

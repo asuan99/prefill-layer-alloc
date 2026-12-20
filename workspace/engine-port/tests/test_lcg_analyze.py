@@ -192,6 +192,10 @@ class TestBase(Base):
         self.assertEqual(v["gate"]["label"], "PASS", v["gate"])
         self.assertTrue(v["questions"]["V1"]["death_path"]["all"])
         self.assertIn(A.DISCLOSURE_M2, v["disclosures"])                                  # (3) was read -> the m2 disclosure line
+        self.assertIn(A.DISCLOSURE_D2, v["disclosures"])                                  # R-3: G5 read C-2's stream order on the GATE PASS path
+        for s in A.DISCLOSURES_ALWAYS:
+            self.assertIn(s, v["disclosures"])
+        self.assertNotIn(A.DISCLOSURE_MINOR_M4, v["disclosures"])
         self.assertGreater(v["questions"]["G4"]["n_judged_pairs"], 0)
         self.assertEqual(v["questions"]["G5"]["notes"][0]["coverage"], {k: True for k in ("l13_A1", "l14", "l15", "l42_A3", "k3")})
         self.assertEqual(v["descriptive"], {})
@@ -335,6 +339,32 @@ class TestBaseline(Base):
         v = self.verdict()
         self.assertEqual(self.L(v, "G7"), "FAIL")                                         # leak FAIL is not demoted
         self.assertEqual(v["gate"]["label"], "FAIL")
+
+    def test_u_signature_differ_is_descriptive_in_g0(self):
+        """Audit r1 R-1: U2 M rep 0 has another batch signature (#new-seq 1 -> 2 on its Prefill lines) and a different M:0:3 output -> rep 0 is not a G0 pair: G0 PASS,
+        the A3 S mismatch stays G3 FAIL and the GATE FAIL.  The same mismatch on a signature-equal repetition is still BASELINE_UNSTABLE."""
+        p = bdir(self.raw, "U2") / "server.log"
+        recs = [json.loads(x) for x in (bdir(self.raw, "U2") / "requests.jsonl").read_text().splitlines() if x.strip()]
+        rs = [r for r in recs if r.get("key", "").startswith("M:0:")]
+        lo, hi = min(r["t_send_wall"] for r in rs) - 0.001, max(r["t_end_wall"] for r in rs) + 0.001
+        out, n = [], 0
+        for ln in p.read_text().splitlines(True):
+            m = A.PREFILL_RX.match(ln)
+            if m and lo <= A.parse_log_stamp(m.group(1), m.group(2)) <= hi:
+                ln = ln.replace("#new-seq: 1,", "#new-seq: 2,")
+                n += 1
+            out.append(ln)
+        self.assertGreater(n, 0)
+        p.write_text("".join(out))
+        flip_lp(self.raw, "U2", "M:0:3", j=1)
+        flip_lp(self.raw, "A3", "S:512:0")
+        v = self.verdict()
+        self.assertEqual(self.L(v, "G0"), "PASS", v["questions"]["G0"])
+        self.assertTrue(any(d["akey"] == "M:0:3" and d["result"] == "differ" for d in v["questions"]["G0"]["descriptive"]))
+        self.assertEqual(self.L(v, "G3"), "FAIL")
+        self.assertEqual(v["gate"]["label"], "FAIL")
+        flip_lp(self.raw, "U2", "M:1:3", j=1)                                             # rep 1 signatures are equal -> judged
+        self.assertEqual(self.L(self.verdict(), "G0"), "BASELINE_UNSTABLE")
 
     def test_u2_missing_keeps_fails(self):
         shutil.rmtree(bdir(self.raw, "U2"))
@@ -501,7 +531,22 @@ class TestG7(Base):
         v = self.verdict()
         self.assertEqual(self.L(v, "G7"), "NOT_REALIZED")
         flip_lp(self.raw, "A1", "PA:after")
-        self.assertEqual(self.L(self.verdict(), "G7"), "FAIL")                            # mismatch counts whether or not the abort was realized
+        flip_lp(self.raw, "A1", "ABA:resend")
+        v = self.verdict()
+        self.assertEqual(self.L(v, "G7"), "NOT_REALIZED", v["questions"]["G7"])           # audit r1 R-2: unrealized cell -> outputs descriptive (C-11)
+        self.assertTrue({"PA:after", "ABA:resend"} <= {d["akey"] for d in v["questions"]["G7"]["descriptive"] if d["result"] == "differ"})
+        edit_key(self.raw, "A1", "PA:after", lambda r: r.update(error="synthetic"))
+        self.assertEqual(self.L(self.verdict(), "G7"), "FAIL")                            # request errors stay FAIL
+        shutil.rmtree(self.raw)
+        shutil.copytree(BASE["raw"], self.raw)
+        edit_jsonl(self.raw, "A1", lambda rs: [r for r in rs if r.get("ev") != "abort_inflight"])
+        with open(bdir(self.raw, "A1") / "server.log", "a") as fh:
+            fh.write("ValueError: token_to_kv_pool_allocator memory leak detected! synthetic\n")
+        self.assertEqual(self.L(self.verdict(), "G7"), "FAIL")                            # leak stays FAIL
+        shutil.rmtree(self.raw)
+        shutil.copytree(BASE["raw"], self.raw)
+        flip_lp(self.raw, "A1", "PA:after")
+        self.assertEqual(self.L(self.verdict(), "G7"), "FAIL")                            # realized cell: mismatch FAIL
 
     def test_abort_b_not_between(self):
         def mv(rs):
@@ -510,6 +555,15 @@ class TestG7(Base):
             return rest + ab                                                              # after the next cell record
         edit_jsonl(self.raw, "IAB", mv)
         self.assertEqual(self.L(self.verdict(), "G7"), "NOT_REALIZED")
+
+    def test_unrealized_iab_a_mismatch_is_not_realized(self):
+        """Audit r1 R-2: IAB abort_inflight removed (not realized) + I:A last-bit change -> G7 NOT_REALIZED, GATE INCOMPLETE."""
+        edit_jsonl(self.raw, "IAB", lambda rs: [r for r in rs if r.get("ev") != "abort_inflight"])
+        flip_lp(self.raw, "IAB", "I:A", j=1)
+        v = self.verdict()
+        self.assertEqual(self.L(v, "G7"), "NOT_REALIZED", v["questions"]["G7"])
+        self.assertTrue(any(d["arm"] == "IAB" and d["akey"] == "I:A" and d["result"] == "differ" for d in v["questions"]["G7"]["descriptive"]))
+        self.assertEqual(v["gate"]["label"], "INCOMPLETE")
 
     def test_resend_descriptive_is_unresolved(self):
         for bid in ("U1", "U2"):
@@ -678,6 +732,7 @@ class TestIntegrity(Base):
         v = self.verdict(sums=False)
         self.assertFalse(v["integrity"]["ok"])
         self.assertEqual(v["gate"]["label"], "INCOMPLETE")
+        self.assertIn(A.DISCLOSURE_MINOR_M4, v["disclosures"])                            # boot INVALID by a broken BOOT_SHA256SUMS -> m-4
 
     def test_integrity_problems(self):
         cases = {
