@@ -116,6 +116,7 @@ code{font-size:.9em}
 <li>라운드 무효: 짝의 어느 판정 arm 오류(FAULT 라벨 제외), trace hash 불일치, 모드 불일치, flush 실패. F0·N3만의 오류는 그 arm 기술값만 뺀다.</li>
 <li><b>재실행 규칙</b> <span class="rep">[r2 N3]</span>: Job을 새 이름으로 같은 창에 다시 내는 것은 <b>인프라 손실</b>(DONE 마커 없음, VESSL Job 실패·선점·노드 장애)일 때만이다. 판정 arm 오류·trace hash 불일치·FAULT로 무효가 된 라운드는 다시 내지 않는다(선택적 중단 방지) — 무효로 남기고 유효 라운드 수 규칙(NO_COMPARISON)을 따른다.</li>
 <li><b>가드레일 (첫 토큰, FP1 대 FN)</b>: 전체·S·XL(n ≥ 100일 때) 첫 토큰 손실 (FN − FP1)의 95 % 구간 하한 &gt; 3 %p → GUARDRAIL_LOSS; 구간이 3을 걸치면 GUARDRAIL_UNRESOLVED; 상한 &lt; 3 → GUARDRAIL_OK. 주 라벨을 지우지 않고 옆에 붙인다.</li>
+<li><span class="rep">[하네스 구현, 2026-12-20]</span> 위 문단이 정하지 않은 구현: 첫 토큰 별도 라벨은 라운드 짝 차이(FP1 − FN)의 95 % t 구간으로 TTFT_ABOVE / TTFT_BELOW / TTFT_UNRESOLVED(이름은 구현 표기); 가드레일 "전체"는 라운드 짝 손실의 95 % t 구간, S·XL은 라운드 안 짝 요청을 다시 뽑는 요청 단위 층화 bootstrap 95 % 구간(seed 20261220, 10,000회)으로 계산한다(라운드마다 등급 요청 수가 작아 라운드 t 구간을 쓰지 않는다). 하네스 감사 대상.</li>
 </ul>
 
 <h2>8. 결과 분기표 (실행 전 등록, 행은 서로 배타 — 7-1 라벨 하나에 행 하나) <span class="rep">[r1 #7]</span></h2>
