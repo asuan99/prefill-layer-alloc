@@ -1,5 +1,5 @@
 {
- "label": "[유도] CPU forecast, not a serving value (gate 1). G6 design audit r1 #1.",
+ "label": "[유도] CPU forecast, not a serving value (gate 1). G6 design audit r1 #1. 결함 수리 1회(감사 r2 N1: a0 이중 계산): 값 철회, 라벨 FOLD 불변.",
  "inputs": {
   "config": "preempt_config_nano_costgate_2026-12-18.json",
   "cg_result": "cg_runs/pdmux-preempt-engine-180cd92-20261219160505/analysis/CG_RESULT.json",
@@ -48,31 +48,38 @@
  "fold_threshold_req_s": 0.48334000000000005,
  "ends": {
   "Lu": {
-   "feasible_b": [],
-   "n_feasible_b": 0,
-   "b_used": 256,
-   "b_used_is_fallback": true,
-   "iter_s_at_nr_med_b_used": 0.09289678056572262,
-   "iter_s_at_nr_med_b32": 0.06829039740003459,
-   "fixed_part_s_at_nr_med": 0.0647773694972902,
-   "prefill_tok_s": 2439.4371153527136,
-   "capacity_req_s": 0.42617184459587626,
-   "share_mixed_iters_within_limit": 0.0,
-   "share_mixed_iters_over_tpot": 1.0,
+   "feasible_b": [
+    32,
+    64,
+    96
+   ],
+   "n_feasible_b": 3,
+   "b_used": 96,
+   "b_used_is_fallback": false,
+   "iter_s_at_nr_med_b_used": 0.06252909817131815,
+   "iter_s_at_nr_med_b32": 0.055501415096563936,
+   "fixed_part_s_at_nr_med": 0.05198838719381954,
+   "prefill_tok_s": 1260.1870087962361,
+   "capacity_req_s": 0.22015579688218348,
+   "share_mixed_iters_within_limit": 0.5224839400428265,
+   "share_mixed_iters_over_tpot": 0.41809421841541755,
    "fold": true
   },
   "Uu": {
-   "feasible_b": [],
-   "n_feasible_b": 0,
-   "b_used": 256,
-   "b_used_is_fallback": true,
-   "iter_s_at_nr_med_b_used": 0.0931872380828142,
-   "iter_s_at_nr_med_b32": 0.06858085491712618,
-   "fixed_part_s_at_nr_med": 0.06506782701438178,
-   "prefill_tok_s": 2434.2096031970673,
-   "capacity_req_s": 0.4252585935495598,
-   "share_mixed_iters_within_limit": 0.0,
-   "share_mixed_iters_over_tpot": 1.0,
+   "feasible_b": [
+    32,
+    64
+   ],
+   "n_feasible_b": 2,
+   "b_used": 64,
+   "b_used_is_fallback": false,
+   "iter_s_at_nr_med_b_used": 0.05930544293948839,
+   "iter_s_at_nr_med_b32": 0.05579187261365552,
+   "fixed_part_s_at_nr_med": 0.052278844710911127,
+   "prefill_tok_s": 878.0303070344032,
+   "capacity_req_s": 0.15339267948533755,
+   "share_mixed_iters_within_limit": 0.5224839400428265,
+   "share_mixed_iters_over_tpot": 0.38329764453961457,
    "fold": true
   }
  },

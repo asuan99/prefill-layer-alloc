@@ -21,9 +21,9 @@
 - 12-14 엔진 착수(`results/preempt_sim/DECISION_2026-12-14_engine_start.md`) · 12-15/16 서빙 설계·Job 시간 제한 없음·P 면책(PREREG_SERVE rev1 0·0-1절) · 12-16 Job A·B 승인(완료).
 - 12-18~12-19(이 세션 대화): 감사 규칙 단일 점·구간(main 7e1baeff) · 결함 수리 재계산 · 비용 식 보호 엔진 착수 · GPU 관문 rev1 권고안 · arm 이름 변경 + 기준선 추가 · 섞인 반복 칸 추가·측정 뒤 재생 재등록·적응덩어리 엔진은 그 뒤 · 하네스 결정 4건 · S2 변형 방식 (다) · 분석기 U1–U6. 원문은 각 PREREG·AUDIT의 "사용자 결정" 문단.
 ## 다음 행동
-1. G6 PREREG rev1 초안 `results/preempt_engine/PREREG_G6_SERVE_DRAFT_2026-12-20.html`(설계 감사 r1 NO-GO 수리: Sarathi@b 예보 FOLD[`RESULT_g6_sarathi_forecast_2026-12-20.html`, 8939eb5f] → 기술값 arm, 판정 짝 FP1 − FN 하나, 재개 꼬리 미측정 위험, 8 Job × 1 라운드 ≈ 10.3 h) → **설계 감사 r2(마지막, diff만)** → 하네스 → 하네스 감사 → 봉인 → dry-run → 제출 승인. 2차원 격자 평가 범위 = chunk 축 사례(금지 F1–F5).
+1. G6 PREREG rev1.1(`results/preempt_engine/PREREG_G6_SERVE_DRAFT_2026-12-20.html`; 설계 감사 r1 NO-GO → r2 GO-with-repairs 수리 반영; arm F0·N3 기술값 + FN·FP1 판정, 8 Job × 1 라운드 × 4칸 ≈ 8.5 h; Sarathi 예보 결함 수리 1회·FOLD 불변) → G6 하네스 작성(새 파일, 봉인 바이트 불변) → 하네스 감사(최대 2회) → 봉인 → dry-run → 제출 승인. 2차원 격자: 평가 범위 = chunk 축 사례, 금지 F1–F5.
 ## 사용자 결정 대기
-- **G6 설계 감사 r2(최종) GO-with-repairs**(`results/preempt_engine/VERDICT_g6_prereg_r2_2026-12-20.md`) — U1 SAR arm: 무엇 = Sarathi@b 기술 arm(약 1.8 h) / 왜 지금 = 예보 a0 이중 계산 수리 뒤 b=256 규칙 근거 없음, 규칙 b 64–96은 ρ 2–3 / 선택 (a) 제거[권고, 약 8.5 h] (b) b=256 규칙 없는 기술 점·마지막 (c) 규칙 b 64 또는 96.
+- 없음(G6 설계). U1 = Sarathi arm 제거로 해소(`results/preempt_sim/DECISION_2026-12-20_G6_preconditions.md` 추가 결정). 다음 사용자 확인 = G6 봉인·dry-run·제출 승인.
 - 층 축·layer span 엔진 작업은 다른 세션 할당(프롬프트 `results/preempt_sim/HANDOFF_PROMPT_engine_layer_axis_2026-12-20.md`). 12-20 G6 전 세 결정 원문 `results/preempt_sim/DECISION_2026-12-20_G6_preconditions.md`.
 ## 실행 중·미회수 Job
 - 없음. Q7 재설계 원자료 = `results/preempt_engine/q7r_runs/pdmux-preempt-engine-276ec34-20261220095000/raw.tar.gz`(+.sha256). G5 원자료 = `results/preempt_engine/cg_runs/pdmux-preempt-engine-180cd92-20261219160505/raw.tar.gz`(+.sha256, raw/는 git 밖).

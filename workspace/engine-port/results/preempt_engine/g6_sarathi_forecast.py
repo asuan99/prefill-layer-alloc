@@ -3,8 +3,11 @@
 [유도] only: a forecast from the engine cost formula + G5 measured mixed-iteration fixed cost f (Q11, ITER_SYNC-serialized closed batch,
 label F_IMPRECISE) + the N3 running-count distribution read from the earlier serving Job server.log.  Not a serving value (gate 1).
 
-Iteration model (same decomposition cg_analyze.m_group_probes used to DEFINE f, so f enters with its own definition):
-    T(b, nr, ctx) = F(b) + a0 + a1*nr + a2*ctx + f(nr)*a0          (nr >= 1, a mixed iteration: one Sarathi chunk b + nr decoders)
+Iteration model (the decomposition cg_analyze.m_group_probes used to DEFINE f, cg_analyze.py:1458
+f_i = (dt - F(c) - (d_i - a0)) / a0, with d_i = a decode-only iteration = a0 + a1*nr + a2*ctx, so dt = F(c) + a1*nr + a2*ctx + f*a0):
+    T(b, nr, ctx) = F(b) + a1*nr + a2*ctx + f(nr)*a0               (nr >= 1, a mixed iteration: one Sarathi chunk b + nr decoders)
+  DEFECT REPAIR 1 (G6 design audit r2 N1, 2026-12-20): the first version added a0 once more (F + a0 + a1*nr + ...), double-counting
+  a0 = 12.79 ms.  Values of that version are retracted; the FOLD label is unchanged.
     T(b, 0)       = F(b) + c0                                       (prefill-only iteration)
   F(x) = b1 x + b2 x^2 (engine PreemptConfig.F, no c0), a0/a1/a2 = decode_model, b1/b2/c0 = service_model of
   preempt_config_nano_costgate_2026-12-18.json.  f(nr): Q11 per-nr median interval [Lu, Uu] (multiple of a0) at nr 1/8/16/32/56,
@@ -72,7 +75,7 @@ def T(b, nr, sm, dm, groups, end, lbar):
     if nr == 0:
         return F + sm["c0_s"]
     a0 = dm["a0_s"]
-    return F + a0 + dm["a1_s_per_req"] * nr + dm["a2_s_per_tok"] * nr * lbar + f_of(nr, groups, end) * a0
+    return F + dm["a1_s_per_req"] * nr + dm["a2_s_per_tok"] * nr * lbar + f_of(nr, groups, end) * a0
 
 
 def main():
@@ -80,7 +83,7 @@ def main():
     pos = [x for x in nr_all if x >= 1]
     nr_med = st.median(pos)
     q = sorted(nr_all)
-    out = {"label": "[유도] CPU forecast, not a serving value (gate 1). G6 design audit r1 #1.",
+    out = {"label": "[유도] CPU forecast, not a serving value (gate 1). G6 design audit r1 #1. 결함 수리 1회(감사 r2 N1: a0 이중 계산): 값 철회, 라벨 FOLD 불변.",
            "inputs": {"config": CFG.name, "cg_result": str(CG.relative_to(HERE)), "n3_logs": [str(p.relative_to(HERE)) for p in SV_N3],
                       "rate_req_s": RATE, "tpot_s": TPOT, "limit_s": TPOT / MARGIN, "f_intervals_by_nr": groups},
            "n3_prefill_lines": {"n": len(nr_all), "frac_nr0": sum(x == 0 for x in nr_all) / len(nr_all), "median_nr_ge1": nr_med,
