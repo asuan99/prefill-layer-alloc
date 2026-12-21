@@ -34,7 +34,7 @@ layer span × token chunk 2차원 격자로 prefill을 실행하는 엔진과, �
 2. GPU 정확성 게이트 Job(launch.sh dry-run → 사용자 승인).
 3. 갈래 1(Nano PD-mux 출력 일치 게이트)은 이 트랙 우선순위 뒤.
 ## 사용자 결정 대기
-- **대기(2026-12-21)**: GATE INCOMPLETE의 남은 칸 G7(a)만 새 사전등록(§6). 선택지: (1) 실현 조건을 'abort가 진행 중 chunk에 닿음'의 엔진 기록으로 바꿈(stock 경로가 잡은 경우도 기록하는 새 기록, 엔진 바이트 변경·재봉인) (2) (a) 장면을 decode 끼움 중 abort로 바꿔 hook 경로를 강제(엔진 불변) (3) (a)를 판정에서 빼고 기술값으로 공시. 결과 보고·감사는 결정 뒤.
+- **대기(2026-12-21)**: GATE INCOMPLETE의 남은 칸 G7(a)만 새 사전등록(§6). 선택지: (A, 권고) 엔진 불변, 실현 조건을 'abort 송신 시각이 그 chunk의 첫 cell~chunk_end 안 + 요청 finish=abort'로 정정해 A1 boot 1개 새 Job (B) 엔진에 stock 경로 abort 기록 추가 → 재봉인·재게이트 (C) (a)를 판정에서 빼고 기술값 공시(hook 경로는 (b) IAB가 이미 실현). 결과 보고·감사는 결정 뒤.
 - **결정(2026-12-21, 사용자) 8차**: analyzer r2 死因 = (1) 권고 — unpaired G0 반복에도 U 요청 오류 검사 복원(UNRESOLVED) + 재현 시험, 감사 없이 확정(감사 상한). 확정 판정 코드 sha256 `84cc4ac75f46f9b504051a3c1ef13ceee237a96d82276b07d77a608bb3e55486`(시험 65 OK, 수리 되돌린 변이는 새 시험 실패, 하네스 봉인 그대로). 회수 뒤 이 바이트로만 판정. promote 필요: 예.
 - **결정(2026-12-21, 사용자) 7차**: 하네스 감사 R-1 = (A) 권고 — 엔진 불변, 하네스가 스트림 사건마다 (wall, completion_tokens) 기록 + PREREG rev1.3에 V1 사망 경로 증거 규칙(조건 4개). R-2–R-4 함께 수리 → 재감사 r2(마지막, 수리 diff만). promote 필요: 예.
 - E3 (가) 구현이 남긴 결정(급하지 않음, E3 GPU 측정 PREREG 때): `lost` 집합을 GATE와 공유(현재) vs 분리 · E1+preempt 조합 허용(현재, 끼움 없는 대조군) · 계수 측정 전 E3 실행 시 자리값 0 대신 보수값 · 경계당 끼움 횟수 상한 · E3 + no-reinit 변이 조합.
