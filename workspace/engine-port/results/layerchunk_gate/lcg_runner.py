@@ -511,17 +511,17 @@ def scene_abort_a(sc: SceneCtx) -> dict:
     mark = sc.fol.mark()
     j = sc.go("ABA:abort", "ABA", S.I_B_OUT, "ABORT_A")
     hit = sc.fol.wait(lambda r: r.get("ev") == "cell" and r.get("ord") == target and r.get("i") == S.ABORT_A_CELL_AT, sc.ctx.request_timeout, start=mark, stop_if=lambda: not j.thread.is_alive())
-    sent = None
+    sent, post_status = None, None
     if hit is not None:
         sent = sc.ctx.wall()
-        st, text = sc.post("/abort_request", {"rid": sc.rid("ABA:abort")})
+        post_status, text = sc.post("/abort_request", {"rid": sc.rid("ABA:abort")})
     j.join(sc.ctx.request_timeout)
     sc.idle()
     sc.send("ABA:resend", "ABA", S.I_B_OUT, "ABORT_A")
     sc.idle()
     sc.send("PA:after", "PA", S.I_B_OUT, "ABORT_A")
     sc.idle()
-    return {"target_ord": target, "base": base, "abort_sent_wall": sent, "abort_sent": hit is not None, "rid": sc.rid("ABA:abort")}
+    return {"target_ord": target, "base": base, "abort_sent_wall": sent, "abort_sent": hit is not None, "abort_post_status": post_status, "rid": sc.rid("ABA:abort")}
 
 
 def scene_abort_b(sc: SceneCtx) -> dict:
@@ -662,6 +662,10 @@ def real_i(recs, force_ord: int, k: int, b_rid: str, mutated: bool = False, expe
 
 
 def real_abort_a(recs, target_ord: int, rid: str, n_cells: int) -> dict:
+    return _abort_a_existing(recs, target_ord, rid, n_cells)
+
+
+def _abort_a_existing(recs, target_ord: int, rid: str, n_cells: int) -> dict:
     ab = [r for r in recs if r.get("ev") == S.ABORT_EV and r.get("rid") == rid]
     why = []
     if target_ord is None:
@@ -675,6 +679,55 @@ def real_abort_a(recs, target_ord: int, rid: str, n_cells: int) -> dict:
         if not (0 < int(a.get("next_cell", 0)) < n_cells):
             why.append(f"next_cell {a.get('next_cell')} not in (0, {n_cells})")
     return {"realized": not why, "why": why, "abort_inflight": ab[:1]}
+
+
+def real_abort_a_v2(recs, reqs, target_ord, rid: str, n_cells: int, abort_sent_wall, abort_post_status) -> dict:
+    """G7a addendum sec 2: (a) is realized by [기존] (= real_abort_a: abort_inflight record of the request, ord = T, 0 < next_cell < n) OR by [정정] (stock path), all of
+    (1) abort sent (abort_sent_wall S recorded) and /abort_request answered 200;
+    (2) S lies in the ord = T chunk: wall(first cell record i = 0 of ord T) <= S <= wall(chunk_end of ord T), and that chunk_end has rids == {rid};
+    (3) a chunk_end with rids == {rid} and ord > T exists (the request's prefill went on after the abort was sent);
+    (4) the request's own record (key ABA:abort) has finish type abort and completion_tokens == 1;
+    (5) no abort_inflight record for the request (when there is one, only [기존] applies).
+    `reqs` = the boot's requests.jsonl records.  Returns {realized, branch ('existing' | 'corrected' | None), why, why_existing, why_corrected, abort_inflight}.  real_abort_a stays the sealed rule of the 19-boot plan."""
+    old = _abort_a_existing(recs, target_ord, rid, n_cells)     # not through real_abort_a: lcg_analyze_g7a swaps that name for the duration of a call
+    ab = old["abort_inflight"]
+    wc = []
+    if target_ord is None:
+        wc.append("(0) scene left no target_ord")
+    if abort_sent_wall is None:
+        wc.append("(1) abort was not sent (no abort_sent_wall)")
+    if abort_post_status != 200:
+        wc.append(f"(1) /abort_request status {abort_post_status!r} != 200")
+    cell0 = next((r for r in recs if r.get("ev") == "cell" and r.get("ord") == target_ord and r.get("i") == 0), None)
+    ce_t = next((r for r in _chunk_ends(recs) if r.get("ord") == target_ord), None)
+    if cell0 is None or ce_t is None:
+        wc.append(f"(2) no first cell record (i = 0) / no chunk_end of ord {target_ord}")
+    elif abort_sent_wall is not None:
+        if not (float(cell0.get("wall") or 0) <= float(abort_sent_wall) <= float(ce_t.get("wall") or 0)):
+            wc.append(f"(2) S {abort_sent_wall} outside [{cell0.get('wall')}, {ce_t.get('wall')}] of ord {target_ord}")
+    if ce_t is not None and set(ce_t.get("rids") or []) != {rid}:
+        wc.append(f"(2) chunk_end of ord {target_ord} has rids {ce_t.get('rids')} != {{request}}")
+    later = [r for r in _chunk_ends(recs) if target_ord is not None and isinstance(r.get("ord"), int) and r.get("ord") > target_ord and set(r.get("rids") or []) == {rid}]
+    if not later:
+        wc.append("(3) no chunk_end with rids == {request} and ord > T")
+    rec = next((r for r in (reqs or []) if r.get("rid") == rid or r.get("key") == "ABA:abort"), None)
+    if rec is None:
+        wc.append("(4) request record missing")
+    else:
+        if rec.get("finish") != "abort":
+            wc.append(f"(4) finish {rec.get('finish')!r} != 'abort'")
+        if rec.get("completion_tokens") != 1:
+            wc.append(f"(4) completion_tokens {rec.get('completion_tokens')!r} != 1")
+    if ab:
+        wc.append("(5) abort_inflight record present (only the [기존] condition applies)")
+    if old["realized"]:
+        branch, why = "existing", []
+    elif not wc:
+        branch, why = "corrected", []
+    else:
+        branch = None
+        why = [f"[기존] {x}" for x in old["why"]] + [f"[정정] {x}" for x in wc]
+    return {"realized": branch is not None, "branch": branch, "why": why, "why_existing": old["why"], "why_corrected": wc, "abort_inflight": ab}
 
 
 def real_abort_b(recs, force_ord: int, rid: str) -> dict:
@@ -813,7 +866,7 @@ def smi(ctx) -> dict:
     return {"utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "rc": rc, "rows": str(out).strip().splitlines()[:4], "host": host}
 
 
-def realization_of(boot: dict, sc: SceneCtx, scene_res: dict, recs: list, reqs: list, log_text: str) -> dict:
+def realization_of(boot: dict, sc: SceneCtx, scene_res: dict, recs: list, reqs: list, log_text: str, plan_variant: str = "") -> dict:
     """Bookkeeping per scene kind; choose-next-candidate input.  NO verdict, NO output comparison."""
     out = {"realized": True, "parts": {}}
     p = boot["params"]
@@ -822,7 +875,10 @@ def realization_of(boot: dict, sc: SceneCtx, scene_res: dict, recs: list, reqs: 
         if s == "I":
             part = real_i(recs, S.FORCE_ORD0 + p["k"], p["k"], sr.get("B_rid") or sc.rid("I:B"), mutated=boot["mut"] == "no_reinit")
         elif s == "ABORT_A":
-            part = real_abort_a(recs, sr.get("target_ord"), sr.get("rid") or sc.rid("ABA:abort"), S.n_cells(boot["runtime"]))
+            if plan_variant == "g7a":                    # G7a addendum: [기존] OR [정정]; the 19-boot plan keeps the sealed [기존]-only rule
+                part = real_abort_a_v2(recs, reqs, sr.get("target_ord"), sr.get("rid") or sc.rid("ABA:abort"), S.n_cells(boot["runtime"]), sr.get("abort_sent_wall"), sr.get("abort_post_status"))
+            else:
+                part = real_abort_a(recs, sr.get("target_ord"), sr.get("rid") or sc.rid("ABA:abort"), S.n_cells(boot["runtime"]))
         elif s == "ABORT_B":
             part = real_abort_b(recs, sr.get("force_ord", S.FORCE_ORD0 + p["k"]), sr.get("B_rid") or sc.rid("I:B"))
             part["abort_sent"] = sr.get("abort_sent")
@@ -963,7 +1019,7 @@ def run_boot(ctx, out: Path, boot: dict, state: dict) -> dict:
                 res["reason"] = "; ".join(res["validity"]["problems"])[:600]
             if res["status"] in ("OK", "BOOT_INVALID", "DEAD", "INCOMPLETE") and sc is not None:
                 try:
-                    res["realization"] = realization_of(boot, sc, scene_res, recs, reqs, text)
+                    res["realization"] = realization_of(boot, sc, scene_res, recs, reqs, text, state.get("plan_variant", ""))
                 except Exception as e:  # noqa: BLE001
                     res["realization"] = {"realized": False, "error": f"{type(e).__name__}: {str(e)[:200]}"}
         res.pop("_probe", None)
@@ -1033,7 +1089,7 @@ def carry_over(resume_from: Path, out: Path) -> list:
     return carried
 
 
-def run_job(ctx, out: Path, boots=None, resume_from=None, plan=None) -> int:
+def run_job(ctx, out: Path, boots=None, resume_from=None, plan=None, plan_variant: str = "") -> int:
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     rd = out / "RUN_DONE.json"
@@ -1042,13 +1098,13 @@ def run_job(ctx, out: Path, boots=None, resume_from=None, plan=None) -> int:
         while (out / f"RUN_DONE.prev{k}.json").exists():
             k += 1
         rd.rename(out / f"RUN_DONE.prev{k}.json")
-    plan = plan or S.make_plan()
+    plan = plan or S.plan_for(plan_variant)
     psha = S.plan_sha(plan)
     old = out / "PLAN.json"
     if old.exists() and json.loads(old.read_text()).get("plan_sha") not in (None, psha):
         dump({"job": S.JOB, "status": "PLAN_CHANGED"}, rd)
         return EXIT_PREFLIGHT
-    dump({"plan_sha": psha, **plan}, old)
+    dump({"plan_sha": psha, "plan_variant": plan_variant or "default", **plan}, old)
     carried_names, carried_dir = [], out / "origin_jobs" / "_none_"
     if resume_from:
         resume_from = Path(resume_from)
@@ -1058,15 +1114,15 @@ def run_job(ctx, out: Path, boots=None, resume_from=None, plan=None) -> int:
             return EXIT_PREFLIGHT
         carried_names = carry_over(resume_from, out)
         carried_dir = out / "origin_jobs" / resume_from.name
-    state = {}
-    dump({"problems": S.seal_problems()}, out / "seal_problems_at_start.json")
+    state = {"plan_variant": plan_variant}
+    dump({"problems": S.seal_problems(plan_variant)}, out / "seal_problems_at_start.json")
     dump({"hostname": ctx.run_cmd(["hostname"])[1].strip(), "smi": smi(ctx), "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, out / "substrate_runner.json")
     t0 = time.time()
     results = []
     queue = deque(plan["boots"])
 
     def write(status):
-        dump({"job": S.JOB, "status": status, "plan_sha": psha, "boots": results, "carried": carried_names, "boots_filter": sorted(boots) if boots else None,
+        dump({"job": S.JOB, "status": status, "plan_sha": psha, "plan_variant": plan_variant or "default", "boots": results, "carried": carried_names, "boots_filter": sorted(boots) if boots else None,
               "elapsed_min": (time.time() - t0) / 60.0, "config_abort": state.get("config_abort"),
               "not_realized": [r["id"] for r in results if (r.get("realization") or {}).get("realized") is False]}, out / ("RUN_DONE.json" if status != "RUNNING" else "PROGRESS.json"))
     rc_cfg = False
@@ -1104,7 +1160,7 @@ def run_job(ctx, out: Path, boots=None, resume_from=None, plan=None) -> int:
 
 
 # ------------------------------------------------------------------ preflight / checks ----------------------------------------------------------------------
-def preflight(snapshot: str) -> dict:
+def preflight(snapshot: str, plan_variant: str = "") -> dict:
     prob = []
     d = Path(snapshot)
     try:
@@ -1131,7 +1187,7 @@ def preflight(snapshot: str) -> dict:
         ids = S.ids_for(tag)
         if len(ids) != S.prompt_len(tag) or min(ids) < S.ID_LO or max(ids) >= S.ID_HI:
             prob.append(f"prompt {tag} out of range")
-    return {"problems": prob, "seal_problems": S.seal_problems()}
+    return {"problems": prob, "seal_problems": S.seal_problems(plan_variant)}
 
 
 def sidecar_problem(kind: str, path) -> str:
@@ -1170,9 +1226,12 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("plan")
     p.add_argument("--json", action="store_true")
-    sub.add_parser("seal-check")
+    p.add_argument("--plan-variant", default="", choices=S.PLAN_VARIANTS)
+    sc0 = sub.add_parser("seal-check")
+    sc0.add_argument("--plan-variant", default="", choices=S.PLAN_VARIANTS)
     q = sub.add_parser("preflight")
     q.add_argument("--snapshot", required=True)
+    q.add_argument("--plan-variant", default="", choices=S.PLAN_VARIANTS)
     sc_ = sub.add_parser("check-sidecar")
     sc_.add_argument("kind", choices=("A", "U"))
     sc_.add_argument("file")
@@ -1190,23 +1249,24 @@ def main(argv=None) -> int:
     r.add_argument("--tree-u", required=True)
     r.add_argument("--tree-a", required=True)
     r.add_argument("--snapshot", required=True)
+    r.add_argument("--plan-variant", default="", choices=S.PLAN_VARIANTS, help="G7a addendum: '' = the original 19-boot plan, 'g7a' = U1 + A1 only")
     r.add_argument("--resume-from", default="")
     r.add_argument("--boots", default="", help="RE-RUN ONLY: refused unless the raw dir already has a PLAN.json or --resume-from is given")
     a = ap.parse_args(argv)
     if a.cmd == "plan":
-        pl = S.make_plan()
-        print(json.dumps(pl if a.json else {"boots": [b["id"] for b in pl["boots"]], "plan_sha": S.plan_sha(pl), "placeholders": S.seal_problems()}, indent=1, default=str))
+        pl = S.plan_for(a.plan_variant)
+        print(json.dumps(pl if a.json else {"boots": [b["id"] for b in pl["boots"]], "plan_sha": S.plan_sha(pl), "plan_variant": a.plan_variant or "default", "placeholders": S.seal_problems(a.plan_variant)}, indent=1, default=str))
         return EXIT_OK
     if a.cmd == "get":
         print({"digest_u": S.DIGEST_U, "digest_a": S.DIGEST_A,
                "snapshot": f"{a.hf_home}/hub/models--{S.MODEL_ID.replace('/', '--')}/snapshots/{S.MODEL_REV}"}[a.name])
         return EXIT_OK
     if a.cmd == "seal-check":
-        pr = S.seal_problems()
+        pr = S.seal_problems(a.plan_variant)
         print(json.dumps({"problems": pr}))
         return EXIT_OK if not pr else EXIT_CONFIG
     if a.cmd == "preflight":
-        res = preflight(a.snapshot)
+        res = preflight(a.snapshot, a.plan_variant)
         print(json.dumps(res, indent=1))
         return EXIT_OK if not res["problems"] else EXIT_PREFLIGHT
     if a.cmd == "check-sidecar":
@@ -1223,7 +1283,7 @@ def main(argv=None) -> int:
         return EXIT_SETUP
     install_term_handler()
     ctx = Ctx(a.py, a.cache_root, {"U": a.tree_u, "A": a.tree_a}, a.snapshot)
-    return run_job(ctx, Path(a.out), boots=set(x for x in a.boots.split(",") if x) or None, resume_from=a.resume_from or None)
+    return run_job(ctx, Path(a.out), boots=set(x for x in a.boots.split(",") if x) or None, resume_from=a.resume_from or None, plan_variant=a.plan_variant)
 
 
 if __name__ == "__main__":

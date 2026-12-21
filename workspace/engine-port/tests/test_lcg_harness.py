@@ -1315,6 +1315,48 @@ class TestJobScript(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         shutil.rmtree(d)
 
+    def test_plan_variant_env_is_validated_and_sealed_refusals_stay(self):
+        """G7a addendum: PDMUX_LCG_PLAN is empty or g7a; anything else is refused (rc 16) before anything is created; a sealed g7a Job still takes no RESUME_FROM / BOOTS."""
+        for extra in ({"PDMUX_LCG_SEALED": "1", "PDMUX_LCG_PLAN": "g7b"}, {"PDMUX_LCG_TEST_MODE": "1", "PDMUX_LCG_PLAN": "G7A"}):
+            d = tempfile.mkdtemp()
+            r = self.run_sh(LG / "lcg_job.sh", extra, d)
+            self.assertEqual(r.returncode, 16, r.stderr)
+            self.assertIn("not a registered plan variant", r.stderr)
+            self.assertFalse((Path(d) / "s" / "raw").exists())
+            shutil.rmtree(d)
+        for var in ("PDMUX_LCG_RESUME_FROM", "PDMUX_LCG_BOOTS"):
+            d = tempfile.mkdtemp()
+            r = self.run_sh(LG / "lcg_job.sh", {"PDMUX_LCG_SEALED": "1", "PDMUX_LCG_PLAN": "g7a", var: "x"}, d)
+            self.assertEqual(r.returncode, 16, r.stderr)
+            self.assertIn("ABORT_CONFIG", r.stderr)
+            shutil.rmtree(d)
+
+    def test_plan_variant_is_passed_to_the_runner(self):
+        d = Path(tempfile.mkdtemp())
+        cp = d / "workspace" / "engine-port" / "results" / "layerchunk_gate"
+        cp.mkdir(parents=True)
+        shutil.copy(LG / "lcg_job.sh", cp)
+        stub = d / "stubbin"
+        stub.mkdir()
+        (stub / "nvidia-smi").write_text("#!/bin/bash\nexit 0\n")
+        (stub / "nvidia-smi").chmod(0o755)
+        (cp / "lcg_runner.py").write_text("import sys\nprint('ARGS', sys.argv[1:])\nsys.exit(0)\n")
+        base = dict(self.base, PATH=f"{stub}:{self.base['PATH']}")
+        for variant, want in (("g7a", "'--plan-variant', 'g7a'"), ("", "'--plan-variant', ''")):
+            sd = d / ("s_" + (variant or "default"))
+            sd.mkdir()
+            (sd / "harness_check.txt").write_text("")
+            extra = {"PDMUX_LCG_PLAN": variant} if variant else {}
+            r = subprocess.run(["bash", str(cp / "lcg_job.sh")], env=dict(base, PDMUX_LCG_TEST_MODE="1", PDMUX_LCG_TEST_RUN="1", PDMUX_LCG_SUMMARY=str(sd), PDMUX_DATA=str(d / "d"), **extra),
+                               capture_output=True, text=True, timeout=120)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            run_line = next(x for x in r.stdout.splitlines() if x.startswith("ARGS ['run'"))
+            self.assertIn(want, run_line)
+        text = (LG / "lcg_job.sh").read_text()
+        for tail in ('seal-check --plan-variant "${plan_variant}"', 'preflight --snapshot "${snap}" --plan-variant "${plan_variant}"'):
+            self.assertIn(tail, text)                                                              # the sealed-only calls cannot be run here: pin the text
+        shutil.rmtree(d)
+
     def test_sealed_refuses_without_harness_digest_file(self):
         d = tempfile.mkdtemp()
         cp = Path(d) / "t" / "workspace" / "engine-port" / "results" / "layerchunk_gate"
@@ -1443,6 +1485,37 @@ class TestSymlinkedResults(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr[-600:])
             self.assertEqual(json.loads(r.stdout.strip().splitlines()[-1]), {"problems": []})
 
+    def test_g7a_seal_check_through_symlinked_results(self):
+        with tempfile.TemporaryDirectory() as d:
+            proj = self._layout(d)
+            for v in ("g7a", ""):
+                r = subprocess.run([sys.executable, str(proj / "results" / "layerchunk_gate" / "lcg_runner.py"), "seal-check", "--plan-variant", v], capture_output=True, text=True, timeout=120,
+                                   env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+                self.assertEqual(r.returncode, 0, r.stderr[-600:])
+                self.assertEqual(json.loads(r.stdout.strip().splitlines()[-1]), {"problems": []})
+
+    def test_sealed_job_script_in_symlinked_layout_passes_seal_for_both_variants(self):
+        """lcg_job.sh sealed (as the Job runs it: results/ is a symlink to the volume) with PDMUX_LCG_PLAN absent / g7a: the harness digest check and the runner's seal-check (with the variant) pass, the
+        script then stops at the image preflight (rc 13: no /opt/sg312-venv here) or, without a GPU, at the substrate check (rc 16)."""
+        with tempfile.TemporaryDirectory() as d:
+            proj = self._layout(d)
+            (proj / "tests").mkdir()
+            shutil.copy(ENG / "tests" / "test_lcg_harness.py", proj / "tests")
+            for v in ("", "g7a"):
+                sd = Path(d) / ("s_" + (v or "default"))
+                env = dict(os.environ, PDMUX_LCG_SEALED="1", PDMUX_JOB_NAME="t", PDMUX_LCG_SUMMARY=str(sd), PDMUX_DATA=str(Path(d) / "data"), PDMUX_LCG_PY="/nonexistent/python", PYTHONDONTWRITEBYTECODE="1")
+                for k in ("PDMUX_LCG_TEST_MODE", "PDMUX_LCG_PLAN", "PDMUX_LCG_RESUME_FROM", "PDMUX_LCG_BOOTS"):
+                    env.pop(k, None)
+                if v:
+                    env["PDMUX_LCG_PLAN"] = v
+                r = subprocess.run(["bash", str(proj / "results" / "layerchunk_gate" / "lcg_job.sh")], env=env, capture_output=True, text=True, timeout=120)
+                self.assertIn(r.returncode, (13, 16), r.stdout + r.stderr)
+                self.assertNotIn("ABORT_HARNESS_DIGEST", r.stderr)
+                self.assertNotIn("ABORT_PLACEHOLDERS", r.stderr)
+                self.assertEqual((sd / "harness_check.txt").read_text(), "")
+                self.assertEqual(json.loads((sd / "seal_check.json").read_text()), {"problems": []})
+                self.assertTrue(any(s in r.stderr for s in ("ABORT_IMAGE", "ABORT_SUBSTRATE")), r.stderr)
+
     def test_resolve_mutant_fails_through_symlinked_results(self):
         text = (LG / "lcg_spec.py").read_text()
         mut = re.sub(r"HERE = Path\(os\.path\.abspath\(__file__\)\)\.parent", "HERE = Path(__file__).resolve().parent", text, count=1)
@@ -1451,6 +1524,229 @@ class TestSymlinkedResults(unittest.TestCase):
             r = self._seal_check(self._layout(d, mut))
             self.assertNotEqual(r.returncode, 0)
             self.assertIn("FileNotFoundError", r.stderr + r.stdout)
+
+
+# ====================================================================================================================== G7a addendum (PREREG_LCGATE_G7a_addendum_rev1_2026-12-21)
+G7A_JOB3 = LG / "lcg_runs" / "pdmux-layerchunk-gate-0a0800c-20261220190243" / "raw" / "boots" / "A1.r1"
+RID_A = "lcg.A1.ABA:abort.end"
+
+
+def v2_args(recs=None, reqs=None, T=4, S_wall=10.5, status=200, ab=()):
+    """Synthetic G7a fixture: target ord T=4, abort sent at S inside its chunk [10.0, 11.0], later chunks 5-6, request aborted with 1 completion token."""
+    recs = recs if recs is not None else [cell(4, 0, 10.0), cell(4, 1, 10.5), ce(4, [RID_A], wall=11.0), ce(5, [RID_A], wall=12.0), ce(6, [RID_A], wall=13.0)] + list(ab)
+    reqs = reqs if reqs is not None else [{"key": "ABA:abort", "rid": RID_A, "finish": "abort", "completion_tokens": 1}]
+    return dict(recs=recs, reqs=reqs, target_ord=T, rid=RID_A, n_cells=56, abort_sent_wall=S_wall, abort_post_status=status)
+
+
+class TestG7aPlanAndSeal(unittest.TestCase):
+    def test_default_plan_bytes_unchanged(self):
+        self.assertTrue(S.plan_sha(S.make_plan()).startswith("b44d6ec4"))                    # registered plan_sha of the 19-boot plan (PREREG rev1.3)
+        self.assertEqual(S.plan_for(""), S.make_plan())
+        self.assertEqual(json.dumps(S.plan_for(""), sort_keys=True), json.dumps(S.make_plan(), sort_keys=True))
+        self.assertNotIn("plan_variant", S.make_plan())
+
+    def test_g7a_plan_is_exactly_the_u1_and_a1_entries(self):
+        base = {b["id"]: b for b in S.make_plan()["boots"]}
+        g = S.make_plan_g7a()
+        self.assertEqual([b["id"] for b in g["boots"]], ["U1", "A1"])
+        for b in g["boots"]:
+            self.assertEqual(json.dumps(b, sort_keys=True), json.dumps(base[b["id"]], sort_keys=True))
+        self.assertEqual(g["plan_variant"], "g7a")
+        self.assertNotEqual(S.plan_sha(g), S.plan_sha(S.make_plan()))
+        self.assertEqual(S.plan_for("g7a"), g)
+        with self.assertRaises(ValueError):
+            S.plan_for("g7b")
+
+    def test_seal_problems_both_variants(self):
+        self.assertEqual(S.seal_problems(), [])
+        self.assertEqual(S.seal_problems(""), [])
+        self.assertEqual(S.seal_problems("g7a"), [])
+        self.assertTrue(any("not registered" in x for x in S.seal_problems("g7b")))
+        for v in ("", "g7a"):
+            r = subprocess.run([sys.executable, str(LG / "lcg_runner.py"), "seal-check", "--plan-variant", v], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(json.loads(r.stdout), {"problems": []})
+        r = subprocess.run([sys.executable, str(LG / "lcg_runner.py"), "seal-check", "--plan-variant", "zzz"], capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_default_variant_keeps_the_19_id_check_and_g7a_checks_ids_and_entries(self):
+        orig = S.make_plan_g7a
+        try:
+            S.make_plan_g7a = lambda: {**orig(), "boots": orig()["boots"][:1]}                  # only U1
+            self.assertTrue(any("g7a plan boots" in x for x in S.seal_problems("g7a")))
+            self.assertEqual(S.seal_problems(""), [])                                              # the default plan does not look at it
+            def drift():
+                g = orig()
+                g["boots"][1]["runtime"] = "every:2"
+                return g
+            S.make_plan_g7a = drift
+            self.assertTrue(any("differs from make_plan()" in x for x in S.seal_problems("g7a")))
+        finally:
+            S.make_plan_g7a = orig
+        orig_ids = S.EXPECTED_BOOT_IDS
+        try:
+            S.EXPECTED_BOOT_IDS = orig_ids[:-1]
+            self.assertTrue(any("19 registered" in x for x in S.seal_problems("")))
+            self.assertTrue(any("19 registered" in x for x in S.seal_problems("g7a")))        # the base-plan check stays in both
+        finally:
+            S.EXPECTED_BOOT_IDS = orig_ids
+
+    def test_addendum_prereg_needs_exactly_one_non_draft_match(self):
+        old = S.LCG_SEAL_PREREG_GLOB_G7A
+        d = Path(tempfile.mkdtemp())
+        try:
+            S.LCG_SEAL_PREREG_GLOB_G7A = str(d / "PREREG_LCGATE_G7a_addendum_rev1_*.html")
+            for v in ("", "g7a"):
+                self.assertTrue(any("0 PREREG files match" in x for x in S.seal_problems(v)))
+            (d / "PREREG_LCGATE_G7a_addendum_rev1_DRAFT.html").write_text("x")
+            self.assertTrue(any("DRAFT" in x for x in S.seal_problems("g7a")))
+            (d / "PREREG_LCGATE_G7a_addendum_rev1_b.html").write_text("x")
+            self.assertTrue(any("2 PREREG files match" in x for x in S.seal_problems("")))
+        finally:
+            S.LCG_SEAL_PREREG_GLOB_G7A = old
+            shutil.rmtree(d)
+        self.assertEqual(len(list(LG.glob("PREREG_LCGATE_G7a_addendum_rev1_*.html"))), 1)
+
+    def test_seal_file_covers_changed_harness_and_both_prereg(self):
+        lines = (LG / "LCG_HARNESS_SHA256").read_text().splitlines()
+        names = [ln.split("  ", 1)[1] for ln in lines]
+        for rel in S.LCG_SEAL_FILES:
+            self.assertIn(rel, names)
+        self.assertEqual(sum(1 for n in names if "PREREG_LCGATE_rev1.3_" in n), 1)
+        self.assertEqual(sum(1 for n in names if "PREREG_LCGATE_G7a_addendum_rev1_" in n), 1)
+        self.assertNotIn("results/layerchunk_gate/lcg_analyze_g7a.py", names)                  # frozen separately, like lcg_analyze.py
+        self.assertNotIn("results/layerchunk_gate/lcg_analyze.py", names)
+        r = subprocess.run(["sha256sum", "--quiet", "-c", "results/layerchunk_gate/LCG_HARNESS_SHA256"], cwd=ENG, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
+class TestG7aRealization(unittest.TestCase):
+    def test_corrected_branch_on_the_synthetic_fixture(self):
+        r = R.real_abort_a_v2(**v2_args())
+        self.assertTrue(r["realized"], r)
+        self.assertEqual((r["branch"], r["why"]), ("corrected", []))
+
+    def test_existing_branch_when_abort_inflight_present_and_ok(self):
+        ab = {"ev": S.ABORT_EV, "rid": RID_A, "ord": 4, "next_cell": 3}
+        r = R.real_abort_a_v2(**v2_args(ab=[ab]))
+        self.assertEqual((r["realized"], r["branch"]), (True, "existing"))
+        r = R.real_abort_a_v2(**v2_args(ab=[ab], reqs=[{"key": "ABA:abort", "finish": "length", "completion_tokens": 64}], S_wall=99.0))   # [기존] needs none of (1)-(4)
+        self.assertEqual((r["realized"], r["branch"]), (True, "existing"))
+        self.assertEqual(R.real_abort_a([ab], 4, RID_A, 56)["realized"], True)               # real_abort_a keeps its sealed behaviour
+
+    def test_condition_5_abort_inflight_present_but_wrong_means_not_realized(self):
+        """(5): with an abort_inflight record only [기존] applies; a wrong ord does not fall back to [정정]."""
+        r = R.real_abort_a_v2(**v2_args(ab=[{"ev": S.ABORT_EV, "rid": RID_A, "ord": 5, "next_cell": 3}]))
+        self.assertFalse(r["realized"])
+        self.assertTrue(any(x.startswith("[정정] (5)") for x in r["why"]) and any(x.startswith("[기존]") for x in r["why"]))
+
+    def test_mutants_each_break_one_condition(self):
+        cases = {
+            "(1) not sent": dict(S_wall=None),
+            "(1) status 500": dict(status=500),
+            "(1) status missing": dict(status=None),
+            "(2) S before the chunk": dict(S_wall=9.9),
+            "(2) S after the chunk": dict(S_wall=11.1),
+            "(2) chunk_end of T not the request alone": dict(recs=[cell(4, 0, 10.0), ce(4, [RID_A, "other"], wall=11.0), ce(5, [RID_A], wall=12.0)]),
+            "(2) no first cell record": dict(recs=[cell(4, 1, 10.5), ce(4, [RID_A], wall=11.0), ce(5, [RID_A], wall=12.0)]),
+            "(2) no chunk_end of T": dict(recs=[cell(4, 0, 10.0), ce(5, [RID_A], wall=12.0)]),
+            "(3) no later chunk": dict(recs=[cell(4, 0, 10.0), ce(4, [RID_A], wall=11.0)]),
+            "(3) later chunk of another request": dict(recs=[cell(4, 0, 10.0), ce(4, [RID_A], wall=11.0), ce(5, ["other"], wall=12.0)]),
+            "(3) later chunk shared": dict(recs=[cell(4, 0, 10.0), ce(4, [RID_A], wall=11.0), ce(5, [RID_A, "other"], wall=12.0)]),
+            "(4) finish length": dict(reqs=[{"key": "ABA:abort", "rid": RID_A, "finish": "length", "completion_tokens": 1}]),
+            "(4) completion 2": dict(reqs=[{"key": "ABA:abort", "rid": RID_A, "finish": "abort", "completion_tokens": 2}]),
+            "(4) completion 0": dict(reqs=[{"key": "ABA:abort", "rid": RID_A, "finish": "abort", "completion_tokens": 0}]),
+            "(4) record missing": dict(reqs=[]),
+            "(0) no target": dict(T=None),
+        }
+        for name, kw in cases.items():
+            r = R.real_abort_a_v2(**v2_args(**kw))
+            self.assertFalse(r["realized"], name)
+            self.assertIsNone(r["branch"], name)
+            self.assertTrue(any(x.startswith("[정정] (" + name[1]) for x in r["why"]), (name, r["why"]))     # the broken condition is the one named
+
+    def test_boundaries_are_inclusive(self):
+        self.assertTrue(R.real_abort_a_v2(**v2_args(S_wall=10.0))["realized"])
+        self.assertTrue(R.real_abort_a_v2(**v2_args(S_wall=11.0))["realized"])
+
+    @unittest.skipUnless((G7A_JOB3 / "layerchunk.jsonl").exists(), "Job 3 raw data not present")
+    def test_real_job3_a1_records_are_realized_by_the_corrected_branch(self):
+        recs = [json.loads(x) for x in (G7A_JOB3 / "layerchunk.jsonl").read_text().splitlines() if x.strip()]
+        reqs = [json.loads(x) for x in (G7A_JOB3 / "requests.jsonl").read_text().splitlines() if x.strip()]
+        res = json.loads((G7A_JOB3 / "result.json").read_text())
+        sr = res["scene_results"]["ABORT_A"]
+        self.assertEqual((sr["target_ord"], round(sr["abort_sent_wall"], 3)), (64, 1797794571.565))
+        ev = json.loads((G7A_JOB3 / "scene_events.json").read_text())
+        status = next(e["status"] for e in ev if e.get("post") == "/abort_request")
+        kw = dict(recs=recs, reqs=reqs, target_ord=64, rid=RID_A, n_cells=56, abort_sent_wall=sr["abort_sent_wall"], abort_post_status=status)
+        r = R.real_abort_a_v2(**kw)
+        self.assertEqual((r["realized"], r["branch"], r["why"]), (True, "corrected", []))
+        self.assertFalse(R.real_abort_a(recs, 64, RID_A, 56)["realized"])                  # the sealed rule did not realize it (the Job 3 NOT_REALIZED)
+        later = sorted(x["ord"] for x in recs if x.get("ev") == "chunk_end" and x["ord"] > 64 and x["rids"] == [RID_A])
+        self.assertEqual(later, [65, 66, 67, 68, 69, 70])
+        rq = next(q for q in reqs if q["key"] == "ABA:abort")
+        self.assertEqual((rq["finish"], rq["completion_tokens"]), ("abort", 1))
+        for name, bad in {"status": dict(abort_post_status=0), "S early": dict(abort_sent_wall=1797794571.5)}.items():
+            self.assertFalse(R.real_abort_a_v2(**{**kw, **bad})["realized"], name)
+        self.assertFalse(R.real_abort_a_v2(**{**kw, "recs": [x for x in recs if not (x.get("ev") == "chunk_end" and x["ord"] > 64)]})["realized"])
+
+
+class TestG7aFakeJob(FakeJobBase):
+    """The sealed runner end to end on the fake server: plan variant recorded, v2 ledger only in g7a, [기존] path of the fake hook, [정정] path when the stock path swallows the abort."""
+
+    def run_variant(self, variant, world=None):
+        world = world or FakeWorld()
+        out = self.tmp / "raw"
+        rc = R.run_job(world.ctx(self.tmp), out, plan=S.plan_for(variant), plan_variant=variant)
+        self.world, self.out = world, out
+        return rc, json.loads((out / "RUN_DONE.json").read_text())
+
+    def test_g7a_plan_runs_two_boots_and_records_the_variant(self):
+        rc, done = self.run_variant("g7a")
+        self.assertEqual(rc, 0, done)
+        self.assertEqual([b["id"] for b in done["boots"]], ["U1", "A1"])
+        self.assertEqual(done["plan_variant"], "g7a")
+        plan = json.loads((self.out / "PLAN.json").read_text())
+        self.assertEqual((plan["plan_variant"], plan["plan_sha"]), ("g7a", S.plan_sha(S.make_plan_g7a())))
+        self.assertEqual(json.loads((self.out / "seal_problems_at_start.json").read_text()), {"problems": []})
+        part = done["boots"][1]["realization"]["parts"]["ABORT_A"]
+        self.assertEqual((part["realized"], part["branch"]), (True, "existing"))               # the fake's hook records abort_inflight
+        self.assertIn("abort_post_status", done["boots"][1]["scene_results"]["ABORT_A"])
+        self.assertEqual(done["boots"][1]["scene_results"]["ABORT_A"]["abort_post_status"], 200)
+
+    def test_default_plan_ledger_keeps_the_old_rule_and_is_marked_default(self):
+        rc, done = self.run_plan(["A1"])
+        self.assertEqual(done["plan_variant"], "default")
+        self.assertEqual(json.loads((self.out / "PLAN.json").read_text())["plan_variant"], "default")
+        part = done["boots"][0]["realization"]["parts"]["ABORT_A"]
+        self.assertNotIn("branch", part)                                                            # real_abort_a's own dict
+
+    def test_stock_path_swallowing_the_abort_without_later_chunks_is_not_realized(self):
+        """The fake's request ends at the chunk edge when to_finish is set (the real stock path keeps running chunks: see the real Job 3 records test).  So with the hook record gone, [정정] (3) and (4)
+        fail and the boot is NOT realized in g7a: the corrected condition is not trivially satisfied."""
+        orig = FakeEngine.on_abort
+
+        def stock_first(self, rid):                                                                 # stock Scheduler.abort_request sets to_finish through cur_batch.reqs first: no hook record
+            a = self.active
+            if a and a["req"].rid.startswith(rid):
+                a["req"].to_finish = True
+            return orig(self, rid)
+        FakeEngine.on_abort = stock_first
+        try:
+            rc, done = self.run_variant("g7a")
+        finally:
+            FakeEngine.on_abort = orig
+        part = done["boots"][1]["realization"]["parts"]["ABORT_A"]
+        self.assertEqual((part["abort_inflight"], part["realized"], part["branch"]), ([], False, None))
+        self.assertTrue(any(x.startswith("[정정] (3)") for x in part["why"]), part)
+        self.assertFalse(done["boots"][1]["realization"]["realized"])
+        self.assertEqual(done["not_realized"], ["A1"])
+
+    def test_g7a_scene_results_are_json_and_legacy_fields_kept(self):
+        rc, done = self.run_variant("g7a")
+        sr = done["boots"][1]["scene_results"]["ABORT_A"]
+        for k in ("target_ord", "base", "abort_sent_wall", "abort_sent", "rid"):
+            self.assertIn(k, sr)
 
 
 if __name__ == "__main__":

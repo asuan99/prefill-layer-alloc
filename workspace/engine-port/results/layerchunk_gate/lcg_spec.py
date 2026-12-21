@@ -225,6 +225,28 @@ def make_plan() -> dict:
     return {"job": JOB, "prereg": "rev1.3", "boots": boots}
 
 
+# G7(a) addendum (PREREG_LCGATE_G7a_addendum_rev1, 2026-12-21): a sealed Job selects the plan variant through the registered env PDMUX_LCG_PLAN; absent / empty = the original 19-boot plan above (bytes unchanged).
+ENV_PLAN_VARIANT = "PDMUX_LCG_PLAN"
+PLAN_VARIANTS = ("", "g7a")
+G7A_BOOT_IDS = ("U1", "A1")
+
+
+def make_plan_g7a() -> dict:
+    """The addendum plan: exactly the U1 and A1 entries of make_plan() (byte-identical entries, same order); only the wrapper names the variant."""
+    base = make_plan()
+    boots = [b for b in base["boots"] if b["id"] in G7A_BOOT_IDS]
+    return {"job": JOB, "prereg": "rev1.3+G7a_addendum_rev1", "plan_variant": "g7a", "boots": boots}
+
+
+def plan_for(variant: str = "") -> dict:
+    """Plan of a variant ('' = the original 19 boots).  ValueError on an unregistered variant name."""
+    if variant == "":
+        return make_plan()
+    if variant == "g7a":
+        return make_plan_g7a()
+    raise ValueError(f"unregistered plan variant {variant!r} (registered: {PLAN_VARIANTS})")
+
+
 def plan_sha(plan: dict) -> str:
     return hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -279,32 +301,49 @@ LCG_SEAL_FILES = (
     "env/devtree_manual_edits.patch", "env/sglang_v0.5.10_python_tree.sha256",
 )
 LCG_SEAL_PREREG_GLOB = str(ENG / "results" / "layerchunk_gate" / "PREREG_LCGATE_rev1.3_*.html")      # exactly one match; a name containing DRAFT is an open placeholder
+LCG_SEAL_PREREG_GLOB_G7A = str(ENG / "results" / "layerchunk_gate" / "PREREG_LCGATE_G7a_addendum_rev1_*.html")   # the addendum: exactly one match as well, sealed in BOTH plan variants
 
 
 EXPECTED_BOOT_IDS = ("U1", "A0", "A56", "A3", "A1", "IA1_k0_l13", "IA1_k2_l14", "IA1_k3_l15", "IA1_k0_l15", "IA1_k2_l13", "IA1_k3_l14",
                      "IA3_k0_l14", "IA3_k3_l42", "IA3_k2_l42", "IA3_k3_l14", "IAB", "U2", "VR", "VS")      # PREREG rev1.2 sec 3-7: 19 boots, no AR (G8 dropped, user decision 2026-12-21)
 
 
-def seal_problems() -> list:
-    """Open placeholders / drift.  Non-empty = the harness is not sealable and a sealed Job refuses (rc 16).  Empty when nothing is open."""
+def seal_problems(plan_variant: str = "") -> list:
+    """Open placeholders / drift.  Non-empty = the harness is not sealable and a sealed Job refuses (rc 16).  Empty when nothing is open.
+    plan_variant '' = the original 19-boot plan; 'g7a' = the addendum plan (U1 + A1 entries equal to make_plan()'s).  The 19-id check of the registered base plan runs in both."""
     p = []
     plan = make_plan()
     ids = tuple(b["id"] for b in plan["boots"])
     if ids != EXPECTED_BOOT_IDS:
         p.append(f"plan boots {ids} != the 19 registered in PREREG rev1.2 sec 3-7 (an AR / retract boot must not be reintroduced without a new registration)")
+    if plan_variant not in PLAN_VARIANTS:
+        p.append(f"plan variant {plan_variant!r} is not registered (registered: {PLAN_VARIANTS})")
+        vplan = plan
+    elif plan_variant == "g7a":
+        vplan = make_plan_g7a()
+        vids = tuple(b["id"] for b in vplan["boots"])
+        if vids != G7A_BOOT_IDS:
+            p.append(f"g7a plan boots {vids} != {G7A_BOOT_IDS} (G7a addendum sec 4)")
+        base = {b["id"]: b for b in plan["boots"]}
+        for b in vplan["boots"]:
+            if json.dumps(b, sort_keys=True) != json.dumps(base.get(b["id"]), sort_keys=True):
+                p.append(f"g7a plan entry {b['id']} differs from make_plan()'s entry (G7a addendum sec 4: registered values byte-identical)")
+    else:
+        vplan = plan
     if any("R" in b["scenes"] or b.get("max_total_tokens") for b in plan["boots"]):
         p.append("plan carries a retract scene or a max_total_tokens lever (G8 is dropped in rev1.2)")
-    pre = sorted(glob.glob(LCG_SEAL_PREREG_GLOB))
-    if len(pre) != 1:
-        p.append(f"{len(pre)} PREREG files match {Path(LCG_SEAL_PREREG_GLOB).name} (need exactly one)")
-    elif "DRAFT" in Path(pre[0]).name:
-        p.append(f"PREREG {Path(pre[0]).name} is still a DRAFT")
+    for g in (LCG_SEAL_PREREG_GLOB, LCG_SEAL_PREREG_GLOB_G7A):
+        pre = sorted(glob.glob(g))
+        if len(pre) != 1:
+            p.append(f"{len(pre)} PREREG files match {Path(g).name} (need exactly one)")
+        elif "DRAFT" in Path(pre[0]).name:
+            p.append(f"PREREG {Path(pre[0]).name} is still a DRAFT")
     for rel, want in ENGINE_FILES_SHA256.items():
         f = ENG / rel
         got = hashlib.sha256(f.read_bytes()).hexdigest() if f.is_file() else None
         if got != want:
             p.append(f"{rel} sha256 {str(got)[:12]} != pinned {want[:12]}")
-    for b in make_plan()["boots"]:
+    for b in vplan["boots"]:
         if b["force"] and b["runtime"] is not None:
             try:
                 cells = LC.LayerPlan.parse(b["runtime"]).cells(NUM_LAYERS)
