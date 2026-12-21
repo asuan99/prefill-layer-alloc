@@ -1,0 +1,79 @@
+<!doctype html><html lang=ko><head><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>사전등록 추가: layerchunk 게이트 G7(a) 실현 조건 정정과 재실행 (rev1.1, 2026-12-21)</title><style>
+body{font-family:system-ui,-apple-system,"Noto Sans KR",sans-serif;max-width:980px;margin:24px auto;padding:0 16px;line-height:1.55}
+h1{font-size:1.4rem}h2{font-size:1.15rem;margin-top:1.8em;border-bottom:1px solid #ccc;padding-bottom:4px}.w{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.86rem;margin:8px 0}th,td{border:1px solid #bbb;padding:5px 8px;text-align:left;vertical-align:top}th{background:#eee}
+code{background:#f1f1f1;padding:1px 4px;border-radius:3px}.note{background:#fff6d8;border:1px solid #d9c36a;padding:8px 12px}
+@media(prefers-color-scheme:dark){body{background:#161616;color:#e6e6e6}th{background:#2a2a2a}td,th{border-color:#555}code{background:#2a2a2a}.note{background:#3a3210}}</style></head><body>
+<h1>사전등록 추가: layerchunk 정확성 게이트 G7(a) 실현 조건 정정과 재실행 (rev1.1, 2026-12-21, 실행 전)</h1>
+<p class=note>본 문서는 <code>PREREG_LCGATE_rev1.3_2026-12-21.html</code>(이하 본 등록)의 §6 "GATE INCOMPLETE = … 남은 칸만 새 사전등록"에 따른 추가 등록이다. 바꾸는 것은 <b>G7 (a)의 실현 조건 하나와 그것을 다시 재는 Job 하나</b>뿐이고, 본 등록의 다른 문언·판정 규칙·라벨은 그대로다. 근거 = 사용자 결정 2026-12-21(9차, 트랙 파일). 엔진 바이트 불변.</p>
+<p class=note><b>rev1.1 = rev1에 감사 r1(NO-GO, <code>AUDIT_lcg_g7a_r1_2026-12-21.md</code>)의 수리를 반영한 판.</b> rev1은 <code>PREREG_LCGATE_G7a_addendum_rev1_2026-12-21.html</code>에 SUPERSEDED 표시로 남는다. 봉인은 rev1.1만 가리킨다. 실행 전이며 새 데이터는 없다.</p>
+<div class=w><table><tr><th>수리</th><th>감사 항목</th><th>바뀐 곳</th></tr>
+<tr><td>R1 새 Job의 FAIL 증거 전부를 게이트에 반영</td><td>1 MAJOR</td><td>§3 새 항목(같은 Job 증거), 코드 <code>q_same_job</code></td></tr>
+<tr><td>R2 [정정] (3) 강화(정확히 8 chunk, 마지막 ord T+6, 칸 수 n) + 한계 문장</td><td>2 MAJOR, 8</td><td>§2 표 (3), §2 한계 문장(원문)</td></tr>
+<tr><td>R3 Job 3 무결성 ok를 게이트 PASS의 AND로</td><td>3</td><td>§3, 코드 <code>final_gate</code></td></tr>
+<tr><td>R4 (4) 강화(finish_reason message·err_type·status_code), rid 외 대체 조회 삭제</td><td>4</td><td>§2 표 (4)</td></tr>
+<tr><td>R5 본 등록 공시 #18 예외, 두 Job 기판 기록, new U1 vs Job 3 U1 기술 비교</td><td>5</td><td>§3, §4, §5 새 행</td></tr>
+<tr><td>R6 Job 3 VERDICT.json 파일 sha256 고정</td><td>6</td><td>§3, 코드 <code>JOB3_VERDICT_FILE_SHA256</code></td></tr>
+<tr><td>R7 plan_sha 전체값을 <code>seal_problems</code>에 고정</td><td>(Also)</td><td>코드 <code>PLAN_SHA_REGISTERED</code></td></tr>
+<tr><td>R8 새 Job에 G0 없음 공시, 첫 g7a Job만 유효</td><td>7, 9</td><td>§3 마지막 두 항목</td></tr>
+</table></div>
+
+<h2>1. 왜 고치는가 (Job 3 원자료에서 읽은 것, 판정 아님)</h2>
+<p>Job <code>pdmux-layerchunk-gate-0a0800c-20261220190243</code>(봉인 바이트 <code>4e33b4a0</code>, 확정 판정 코드 sha <code>84cc4ac7…</code>)은 GATE INCOMPLETE였다: G0–G6·G9 PASS, V1·V2 DETECTED, FAIL 0, <b>G7 NOT_REALIZED</b>. G7 (b)(IAB)는 실현되고 판정 짝 2개가 같았다. NOT_REALIZED의 원인은 (a) 하나다.</p>
+<ul>
+<li>A1의 abort는 요청의 둘째 chunk(ord 64)의 첫 cell 기록 직후에 송신됐다(송신 wall 1797794571.565, 그 chunk의 첫 cell 571.565 · chunk_end 571.620). 요청은 그 뒤 ord 65–70 chunk를 더 돌고 finish=abort, completion_tokens 1로 끝났다.</li>
+<li>그런데 <code>abort_inflight</code> 기록은 없다. 엔진 코드 읽기: stock <code>Scheduler.abort_request</code>가 <code>cur_batch is not running_batch</code>일 때 <code>cur_batch.reqs</code>도 훑어 <code>to_finish</code>를 세운다. decode 끼움이 없는 장면에서는 진행 중 chunk의 batch가 곧 <code>cur_batch</code>이므로 stock 경로가 먼저 잡고, layerchunk hook(<code>layerchunk.py</code> <code>on_abort</code>)은 <code>to_finish</code>가 이미 선 요청을 건너뛰어 기록을 남기지 않는다.</li>
+<li>따라서 본 등록 §3-4 (a)의 실현 조건("abort_inflight 기록의 ord가 그 chunk")은 FORCE 없는 A1 boot에서 구조상 서기 어렵다. hook이 필요한 경우(cur_batch가 끼움 decode)는 (b)가 이미 실현했다.</li>
+</ul>
+<p>이 읽기는 결과를 본 뒤의 것이므로, 같은 원자료에 새 조건을 적용해 라벨을 내지 않는다. 새 조건은 새 Job에서만 쓴다.</p>
+
+<h2>2. 정정한 실현 조건 (G7 (a))</h2>
+<p>R = A1의 <code>ABA:abort</code> 요청 rid, T = 하네스가 정한 목표 chunk 순번(요청 앞 chunk_end 수 + 2번째 chunk, 본 등록과 같음), n = 계획 every:1의 칸 수(56). <b>(a) 실현 = 아래 [기존] 또는 [정정]</b>.</p>
+<div class=w><table><tr><th></th><th>조건 (모두 서야 함)</th></tr>
+<tr><td>[기존] 본 등록 그대로</td><td><code>abort_inflight</code> 기록(rid R)의 ord = T이고 0 &lt; next_cell &lt; n.</td></tr>
+<tr><td>[정정] stock 경로</td><td>
+(1) 하네스가 abort를 송신했고(<code>abort_sent_wall</code> = S 기록) <code>/abort_request</code> 응답이 200.<br>
+(2) ord = T인 cell 기록 중 i = 0의 wall ≤ S ≤ ord = T인 chunk_end 기록의 wall, 그리고 그 chunk_end의 rids = {R}.<br>
+(3) rids = {R}인 chunk_end 기록이 <b>정확히 ceil(ABORT_A_LEN / chunked_prefill_size) = 8개</b>(등록값에서 유도: 65536 / 8192)이고, ord가 T−1(첫 chunk)부터 T+6(마지막)까지 연속이며, 각 기록의 n_cells = n. (송신 뒤에도 그 요청의 prefill이 끝까지 이어졌음.)<br>
+(4) R의 응답(rid로만 찾음)이 finish_reason type = abort · message = "Aborted" · err_type 없음 · status_code 없음이고 completion_tokens = 1(client abort가 첫 decode 전에 처리됨; 내부 오류 종료와 구분).<br>
+(5) R의 <code>abort_inflight</code> 기록이 없음(있으면 [기존]만 적용).</td></tr>
+</table></div>
+<p>(2)의 S는 클라이언트 쪽 시각이고 cell·chunk_end wall은 서버 쪽 시각이다. 같은 호스트 같은 시계이므로 비교할 수 있으나, "scheduler가 그 chunk 도중에 abort를 처리했다"는 직접 기록은 아니다. 처리 시점은 (3)·(4)로 "prefill 중"까지만 좁힌다. 이 한계는 결과에 공시한다.</p>
+<p class=note>[정정] 분기의 G7(a) PASS는 "비끼움 layerchunk prefill 중 도착한 abort가 stock to_finish 경로로 prefill 완료 뒤 처리돼 상태가 깨끗하다"까지다. 칸 사이 중단(next_cell &lt; n)은 이 장면에서 일어나지 않았고 검사되지 않았다; chunk 중간 teardown은 (b) 끼움 경로로만 검사됐다.</p>
+
+<h2>3. 판정 (본 등록 §5 G7 그대로)</h2>
+<ul>
+<li>(a) PASS = 실현 + A1 생존 + 누수 오류 0 + <code>ABA:resend</code>·<code>PA:after</code> 출력 = U1 기준(<code>REF:ABA</code>·<code>REF:PA</code>), 비교는 출력 token id + 출력 token logprob 비트 일치. 재송신 기준 규칙(cached_tokens = 0이면 U1 단독, &gt; 0이면 U1 G6 cold·second 비트 일치일 때만 판정, 아니면 기술값 + UNRESOLVED)도 그대로.</li>
+<li>FAIL = 서버 사망·누수 오류(abort가 어디 닿았든), 판정 짝 출력 다름, R 아닌 요청의 오류. 미실현 → NOT_REALIZED(출력은 기술값, 사망·누수는 여전히 FAIL).</li>
+<li><b>G7 최종 = Job 3의 (b) 판정 + 본 Job의 (a) 판정</b>. 둘 다 PASS면 G7 PASS. 게이트 최종 = Job 3 라벨에서 G7만 이 값으로 바꾼 것(본 등록 §6 식 그대로). Job 3의 FAIL 0은 그대로 두며, FAIL은 재실행으로 지우지 않는다.</li>
+<li><b>같은 Job 증거(R1)</b>: 새 Job의 U1·A1 boot에서 FAIL 항목이 하나라도 있으면 최종 게이트는 FAIL이다. 항목 = 같은 Job의 U1을 기준으로 한 A1의 G6 cold·second, S, M(서명 짝) 비교(<code>q_g123</code> 전범위), A1의 G4·G6 경로, U1·A1 boot의 사망·누수, <code>ABA:abort</code>를 뺀 U1·A1 모든 요청 키의 오류. 이 항목들에서 FAIL이 아닌 비-PASS 라벨(막힘·미해결 등)은 게이트를 최대 INCOMPLETE로 낮춘다(이 선택은 PASS 쪽으로 움직이지 않는 보수적 읽기). Job 3의 G0는 이 항목들을 낮추지 않는다(새 Job에는 G0가 없다).</li>
+<li><b>무결성(R3·R6)</b>: 게이트 PASS는 (i) 새 Job 원자료 무결성 ok, (ii) Job 3 판정의 <code>integrity.ok</code> = true, (iii) Job 3 판정 파일의 sha256이 분석 코드에 고정된 값과 같고 그 판정을 낸 코드가 sha <code>84cc4ac7…</code>일 때만 나온다. 아니면 INCOMPLETE. FAIL은 그대로 남는다.</li>
+<li><b>본 등록 공시 #18의 예외(R5)</b>: 본 등록은 게이트 라벨이 한 Job·한 노드의 boot에서 나온다고 했다. 이 추가 등록은 <b>게이트 최종 라벨이 두 Job(Job 3와 본 Job)에서 나오는</b> 예외를 연다. 질문 하나의 라벨은 여전히 한 Job에서만 나온다(G7 = Job 3의 (b) + 본 Job의 (a)로 반쪽씩이므로 이 예외가 G7에도 적용된다고 공시한다). 두 Job의 기판(GPU uuid·driver·host)은 판정 출력에 함께 기록한다.</li>
+<li><b>본 Job에는 G0가 없다(R8)</b>: U1 두 boot의 기준선 일치 검사(G0)는 이 Job에서 재지 않는다. 출력 불일치는 FAIL 쪽으로 기운다(BASELINE_UNSTABLE로 낮출 수 없음). 이 비대칭을 공시한다.</li>
+<li>재시도 없음. (a)가 다시 미실현이면 GATE INCOMPLETE로 보고하고 사용자 결정으로 넘긴다. <b>g7a Job이 <code>vessl_jobs.tsv</code>에 처음 기록된 것만 유효하다(R8)</b>; 두 번째 g7a Job은 없다.</li>
+</ul>
+
+<h2>4. Job 구성</h2>
+<div class=w><table><tr><th>boot</th><th>나무·계획</th><th>장면</th><th>쓰임</th></tr>
+<tr><td>U1</td><td>U(stock), 계획 없음</td><td>G6 · S · M · REF (본 등록 U1과 같은 장면·같은 prompt)</td><td>G7(a) 기준 (<code>REF:ABA</code>·<code>REF:PA</code>, G6 쌍)</td></tr>
+<tr><td>A1</td><td>A, every:1, FORCE 없음</td><td>G6 · S · M · ABORT_A (본 등록 A1과 같음)</td><td>G7(a)</td></tr>
+</table></div>
+<ul>
+<li>두 boot의 등록값(서버 인자·env·prompt 생성·장면 순서)은 본 등록 계획(<code>plan_sha b44d6ec4…</code>)의 U1·A1 항목과 바이트로 같아야 한다(하네스가 대조).</li>
+<li>U1의 G6·S·M과 A1의 G6·S·M 출력은 G7 판정에 쓰지 않는다. Job 3의 같은 요청과의 비교는 Job 사이 비교이므로 기술값만(본 등록 공시 #18). 단 새 U1과 Job 3의 U1의 같은 키 출력 비교는 분석 코드가 기술값으로 계산해 출력에 싣는다(라벨에 쓰지 않음, R5).</li>
+<li>엔진 바이트·image·기판 = Job 3과 같음(<code>layerchunk.py</code> sha <code>a83e270a</code>, image <code>sglang-py312-runtime@4414b5f9</code>, A100 80GB 1장). 크기 [유도]: boot 2개 + 나무 구축, 약 15–25분.</li>
+</ul>
+
+<h2>5. 예상과 어긋날 때의 뜻</h2>
+<div class=w><table><tr><th>예상</th><th>어긋나면</th></tr>
+<tr><td>[정정] 조건으로 실현 [유도: Job 3 시각 배치]</td><td>[기존]으로 실현 → hook이 이 장면에서도 탐(cur_batch 판독 틀림) · 둘 다 미실현 → 송신 시각이 chunk 창 밖이거나 abort가 prefill 뒤에 처리됨, 장면 설계 재검토</td></tr>
+<tr><td>G7(a) PASS(Job 3 기술값이 equal)</td><td>출력 다름 → stock 경로 abort가 칸 분할 요청의 상태를 흐림(엔진 결함 후보)</td></tr>
+<tr><td>새 U1 = Job 3 U1(기술 비교, 라벨에 안 씀)</td><td>다름 → 노드 사이 비결정성(다른 기판·다른 노드 가능). 라벨은 영향 없음, 공시한다(R5)</td></tr>
+</table></div>
+
+<h2>6. 감사</h2>
+<p>이 추가 등록·하네스 변경·판정 코드는 <b>한 번의 감사</b>에서 함께 본다(rev1은 감사 r1 NO-GO, rev1.1은 diff 한정 r2 — 같은 대상 감사 최대 2회의 마지막)(설계와 구현을 같이 보는 쪽이 더 엄격하다는 판단; 본 규율의 "설계 감사 → 하네스 감사" 2단을 1회로 합친 것을 여기 공시). 같은 대상 감사는 최대 2회. 판정 코드는 fetch 전에 커밋하고 sha를 기록한다(본 등록 C1과 같음).</p>
+
+<h2>7. 인용</h2>
+<p>이 게이트는 정확성 게이트다. 어떤 결과도 속도·서빙 이득 근거가 아니다(본 등록 §10·§11 그대로, 새 인용 금지 문장 없음).</p>
+</body></html>

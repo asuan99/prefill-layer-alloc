@@ -1531,16 +1531,31 @@ G7A_JOB3 = LG / "lcg_runs" / "pdmux-layerchunk-gate-0a0800c-20261220190243" / "r
 RID_A = "lcg.A1.ABA:abort.end"
 
 
+def ok_req(**kw):
+    r = {"key": "ABA:abort", "rid": RID_A, "finish": "abort", "completion_tokens": 1,
+         "meta": {"finish_reason": {"type": "abort", "message": "Aborted", "err_type": None, "status_code": None}}}
+    r.update(kw)
+    return r
+
+
+def v2_chunks(T=4, n=None, n_cells=56, skip=()):
+    """chunk_end records of the request: ords T-1 .. T+6 (ceil(ABORT_A_LEN / CHUNK) = 8 chunks), T = the 2nd chunk; the ord-T chunk ends at wall 11.0."""
+    T = 4 if T is None else T
+    n = n if n is not None else -(-S.ABORT_A_LEN // S.CHUNK)
+    return [ce(T - 1 + k, [RID_A], n_cells=n_cells, wall=(11.0 + (k - 1) if k != 1 else 11.0)) for k in range(n) if k not in skip]
+
+
 def v2_args(recs=None, reqs=None, T=4, S_wall=10.5, status=200, ab=()):
-    """Synthetic G7a fixture: target ord T=4, abort sent at S inside its chunk [10.0, 11.0], later chunks 5-6, request aborted with 1 completion token."""
-    recs = recs if recs is not None else [cell(4, 0, 10.0), cell(4, 1, 10.5), ce(4, [RID_A], wall=11.0), ce(5, [RID_A], wall=12.0), ce(6, [RID_A], wall=13.0)] + list(ab)
-    reqs = reqs if reqs is not None else [{"key": "ABA:abort", "rid": RID_A, "finish": "abort", "completion_tokens": 1}]
+    """Synthetic G7a fixture: T=4, abort sent at S inside the ord-T chunk [10.0, 11.0], 8 chunks ords 3..10 (the last at T+6), request aborted with 1 completion token (plain client abort)."""
+    recs = recs if recs is not None else [cell(4, 0, 10.0), cell(4, 1, 10.5)] + v2_chunks(T) + list(ab)
+    reqs = reqs if reqs is not None else [ok_req()]
     return dict(recs=recs, reqs=reqs, target_ord=T, rid=RID_A, n_cells=56, abort_sent_wall=S_wall, abort_post_status=status)
 
 
 class TestG7aPlanAndSeal(unittest.TestCase):
     def test_default_plan_bytes_unchanged(self):
         self.assertTrue(S.plan_sha(S.make_plan()).startswith("b44d6ec4"))                    # registered plan_sha of the 19-boot plan (PREREG rev1.3)
+        self.assertEqual(S.plan_sha(S.make_plan()), S.PLAN_SHA_REGISTERED)
         self.assertEqual(S.plan_for(""), S.make_plan())
         self.assertEqual(json.dumps(S.plan_for(""), sort_keys=True), json.dumps(S.make_plan(), sort_keys=True))
         self.assertNotIn("plan_variant", S.make_plan())
@@ -1591,21 +1606,39 @@ class TestG7aPlanAndSeal(unittest.TestCase):
         finally:
             S.EXPECTED_BOOT_IDS = orig_ids
 
+    def test_plan_sha_is_pinned_in_seal_problems(self):
+        orig = S.make_plan
+
+        def mutated():
+            p = orig()
+            p["boots"][4]["runtime"] = "every:2"                                                   # a plan drift that keeps the 19 ids
+            return p
+        S.make_plan = mutated
+        try:
+            for v in ("", "g7a"):
+                self.assertTrue(any("plan_sha" in x and "registered" in x for x in S.seal_problems(v)), v)
+        finally:
+            S.make_plan = orig
+        self.assertEqual(S.seal_problems(), [])
+
     def test_addendum_prereg_needs_exactly_one_non_draft_match(self):
         old = S.LCG_SEAL_PREREG_GLOB_G7A
         d = Path(tempfile.mkdtemp())
         try:
-            S.LCG_SEAL_PREREG_GLOB_G7A = str(d / "PREREG_LCGATE_G7a_addendum_rev1_*.html")
+            S.LCG_SEAL_PREREG_GLOB_G7A = str(d / "PREREG_LCGATE_G7a_addendum_rev1.1_*.html")
             for v in ("", "g7a"):
                 self.assertTrue(any("0 PREREG files match" in x for x in S.seal_problems(v)))
-            (d / "PREREG_LCGATE_G7a_addendum_rev1_DRAFT.html").write_text("x")
+            (d / "PREREG_LCGATE_G7a_addendum_rev1.1_DRAFT.html").write_text("x")
             self.assertTrue(any("DRAFT" in x for x in S.seal_problems("g7a")))
-            (d / "PREREG_LCGATE_G7a_addendum_rev1_b.html").write_text("x")
+            (d / "PREREG_LCGATE_G7a_addendum_rev1.1_b.html").write_text("x")
             self.assertTrue(any("2 PREREG files match" in x for x in S.seal_problems("")))
         finally:
             S.LCG_SEAL_PREREG_GLOB_G7A = old
             shutil.rmtree(d)
-        self.assertEqual(len(list(LG.glob("PREREG_LCGATE_G7a_addendum_rev1_*.html"))), 1)
+        self.assertEqual(len(list(LG.glob("PREREG_LCGATE_G7a_addendum_rev1.1_*.html"))), 1)
+        old = next(LG.glob("PREREG_LCGATE_G7a_addendum_rev1_*.html"))                              # rev1 stays as history with a SUPERSEDED banner and is not matched by the seal glob
+        self.assertIn("SUPERSEDED", old.read_text())
+        self.assertFalse(list(LG.glob(Path(S.LCG_SEAL_PREREG_GLOB_G7A).name))[0].samefile(old))
 
     def test_seal_file_covers_changed_harness_and_both_prereg(self):
         lines = (LG / "LCG_HARNESS_SHA256").read_text().splitlines()
@@ -1613,7 +1646,8 @@ class TestG7aPlanAndSeal(unittest.TestCase):
         for rel in S.LCG_SEAL_FILES:
             self.assertIn(rel, names)
         self.assertEqual(sum(1 for n in names if "PREREG_LCGATE_rev1.3_" in n), 1)
-        self.assertEqual(sum(1 for n in names if "PREREG_LCGATE_G7a_addendum_rev1_" in n), 1)
+        self.assertEqual(sum(1 for n in names if "PREREG_LCGATE_G7a_addendum_rev1.1_" in n), 1)
+        self.assertEqual(sum(1 for n in names if "PREREG_LCGATE_G7a_addendum_rev1_" in n), 0)
         self.assertNotIn("results/layerchunk_gate/lcg_analyze_g7a.py", names)                  # frozen separately, like lcg_analyze.py
         self.assertNotIn("results/layerchunk_gate/lcg_analyze.py", names)
         r = subprocess.run(["sha256sum", "--quiet", "-c", "results/layerchunk_gate/LCG_HARNESS_SHA256"], cwd=ENG, capture_output=True, text=True)
@@ -1641,22 +1675,32 @@ class TestG7aRealization(unittest.TestCase):
         self.assertTrue(any(x.startswith("[정정] (5)") for x in r["why"]) and any(x.startswith("[기존]") for x in r["why"]))
 
     def test_mutants_each_break_one_condition(self):
+        base = [cell(4, 0, 10.0)]
         cases = {
             "(1) not sent": dict(S_wall=None),
             "(1) status 500": dict(status=500),
             "(1) status missing": dict(status=None),
             "(2) S before the chunk": dict(S_wall=9.9),
             "(2) S after the chunk": dict(S_wall=11.1),
-            "(2) chunk_end of T not the request alone": dict(recs=[cell(4, 0, 10.0), ce(4, [RID_A, "other"], wall=11.0), ce(5, [RID_A], wall=12.0)]),
-            "(2) no first cell record": dict(recs=[cell(4, 1, 10.5), ce(4, [RID_A], wall=11.0), ce(5, [RID_A], wall=12.0)]),
-            "(2) no chunk_end of T": dict(recs=[cell(4, 0, 10.0), ce(5, [RID_A], wall=12.0)]),
-            "(3) no later chunk": dict(recs=[cell(4, 0, 10.0), ce(4, [RID_A], wall=11.0)]),
-            "(3) later chunk of another request": dict(recs=[cell(4, 0, 10.0), ce(4, [RID_A], wall=11.0), ce(5, ["other"], wall=12.0)]),
-            "(3) later chunk shared": dict(recs=[cell(4, 0, 10.0), ce(4, [RID_A], wall=11.0), ce(5, [RID_A, "other"], wall=12.0)]),
-            "(4) finish length": dict(reqs=[{"key": "ABA:abort", "rid": RID_A, "finish": "length", "completion_tokens": 1}]),
-            "(4) completion 2": dict(reqs=[{"key": "ABA:abort", "rid": RID_A, "finish": "abort", "completion_tokens": 2}]),
-            "(4) completion 0": dict(reqs=[{"key": "ABA:abort", "rid": RID_A, "finish": "abort", "completion_tokens": 0}]),
+            "(2) chunk_end of T not the request alone": dict(recs=base + [ce(3, [RID_A], n_cells=56, wall=9.0), ce(4, [RID_A, "other"], n_cells=56, wall=11.0)] + v2_chunks()[2:]),
+            "(2) no first cell record": dict(recs=[cell(4, 1, 10.5)] + v2_chunks()),
+            "(2) no chunk_end of T": dict(recs=base + v2_chunks(skip=(1,))),
+            "(3) 7 chunks (the last one missing)": dict(recs=base + v2_chunks(n=7)),
+            "(3) 9 chunks": dict(recs=base + v2_chunks(n=9)),
+            "(3) first chunk missing": dict(recs=base + v2_chunks(skip=(0,))),
+            "(3) a middle chunk missing": dict(recs=base + v2_chunks(skip=(4,))),
+            "(3) last ord not T+6": dict(recs=base + v2_chunks(skip=(7,)) + [ce(12, [RID_A], n_cells=56, wall=20.0)]),
+            "(3) a chunk shared with another request": dict(recs=base + v2_chunks(skip=(5,)) + [ce(8, [RID_A, "other"], n_cells=56, wall=15.0)]),
+            "(3) n_cells differs": dict(recs=base + v2_chunks()[:5] + [ce(8, [RID_A], n_cells=55, wall=15.0)] + v2_chunks()[6:]),
+            "(4) finish length": dict(reqs=[ok_req(finish="length")]),
+            "(4) completion 2": dict(reqs=[ok_req(completion_tokens=2)]),
+            "(4) completion 0": dict(reqs=[ok_req(completion_tokens=0)]),
             "(4) record missing": dict(reqs=[]),
+            "(4) other rid only (no key fallback)": dict(reqs=[ok_req(rid="lcg.A1.other.end")]),
+            "(4) internal-error abort: message": dict(reqs=[ok_req(meta={"finish_reason": {"type": "abort", "message": "Internal error", "err_type": None, "status_code": None}})]),
+            "(4) internal-error abort: err_type": dict(reqs=[ok_req(meta={"finish_reason": {"type": "abort", "message": "Aborted", "err_type": "RuntimeError", "status_code": None}})]),
+            "(4) internal-error abort: status_code": dict(reqs=[ok_req(meta={"finish_reason": {"type": "abort", "message": "Aborted", "err_type": None, "status_code": 500}})]),
+            "(4) no finish_reason in meta": dict(reqs=[ok_req(meta={})]),
             "(0) no target": dict(T=None),
         }
         for name, kw in cases.items():
@@ -1664,6 +1708,16 @@ class TestG7aRealization(unittest.TestCase):
             self.assertFalse(r["realized"], name)
             self.assertIsNone(r["branch"], name)
             self.assertTrue(any(x.startswith("[정정] (" + name[1]) for x in r["why"]), (name, r["why"]))     # the broken condition is the one named
+
+    def test_chunk_count_is_derived_not_typed(self):
+        self.assertEqual(-(-S.ABORT_A_LEN // S.CHUNK), 8)
+        orig = S.CHUNK
+        try:
+            S.CHUNK = 4096                                                                          # a different registered chunk size changes the expected count to 16
+            self.assertFalse(R.real_abort_a_v2(**v2_args(recs=[cell(4, 0, 10.0)] + v2_chunks(n=8)))["realized"])
+            self.assertTrue(R.real_abort_a_v2(**v2_args(recs=[cell(4, 0, 10.0)] + v2_chunks(n=16)))["realized"])
+        finally:
+            S.CHUNK = orig
 
     def test_boundaries_are_inclusive(self):
         self.assertTrue(R.real_abort_a_v2(**v2_args(S_wall=10.0))["realized"])
@@ -1686,9 +1740,11 @@ class TestG7aRealization(unittest.TestCase):
         self.assertEqual(later, [65, 66, 67, 68, 69, 70])
         rq = next(q for q in reqs if q["key"] == "ABA:abort")
         self.assertEqual((rq["finish"], rq["completion_tokens"]), ("abort", 1))
-        for name, bad in {"status": dict(abort_post_status=0), "S early": dict(abort_sent_wall=1797794571.5)}.items():
+        for name, bad in {"status": dict(abort_post_status=0), "S early": dict(abort_sent_wall=1797794571.5),
+                          "internal abort": dict(reqs=[dict(q, meta={**q["meta"], "finish_reason": {**q["meta"]["finish_reason"], "message": "boom"}}) if q["key"] == "ABA:abort" else q for q in reqs])}.items():
             self.assertFalse(R.real_abort_a_v2(**{**kw, **bad})["realized"], name)
-        self.assertFalse(R.real_abort_a_v2(**{**kw, "recs": [x for x in recs if not (x.get("ev") == "chunk_end" and x["ord"] > 64)]})["realized"])
+        self.assertFalse(R.real_abort_a_v2(**{**kw, "recs": [x for x in recs if not (x.get("ev") == "chunk_end" and x["ord"] > 69)]})["realized"])      # the last chunk missing
+        self.assertEqual([x["ord"] for x in recs if x.get("ev") == "chunk_end" and x["rids"] == [RID_A]], list(range(63, 71)))     # T-1 .. T+6
 
 
 class TestG7aFakeJob(FakeJobBase):

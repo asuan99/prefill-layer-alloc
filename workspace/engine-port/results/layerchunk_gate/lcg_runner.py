@@ -685,8 +685,8 @@ def real_abort_a_v2(recs, reqs, target_ord, rid: str, n_cells: int, abort_sent_w
     """G7a addendum sec 2: (a) is realized by [기존] (= real_abort_a: abort_inflight record of the request, ord = T, 0 < next_cell < n) OR by [정정] (stock path), all of
     (1) abort sent (abort_sent_wall S recorded) and /abort_request answered 200;
     (2) S lies in the ord = T chunk: wall(first cell record i = 0 of ord T) <= S <= wall(chunk_end of ord T), and that chunk_end has rids == {rid};
-    (3) a chunk_end with rids == {rid} and ord > T exists (the request's prefill went on after the abort was sent);
-    (4) the request's own record (key ABA:abort) has finish type abort and completion_tokens == 1;
+    (3) exactly ceil(ABORT_A_LEN / chunk) = 8 chunk_end records with rids == {rid}, ords T-1 .. T+6 consecutive, each n_cells == n (the prefill ran to its end; G7a audit r1 #2);
+    (4) the request's own record (found by rid) has finish abort, completion_tokens == 1 and meta.finish_reason = {type abort, message 'Aborted', err_type None, status_code None};
     (5) no abort_inflight record for the request (when there is one, only [기존] applies).
     `reqs` = the boot's requests.jsonl records.  Returns {realized, branch ('existing' | 'corrected' | None), why, why_existing, why_corrected, abort_inflight}.  real_abort_a stays the sealed rule of the 19-boot plan."""
     old = _abort_a_existing(recs, target_ord, rid, n_cells)     # not through real_abort_a: lcg_analyze_g7a swaps that name for the duration of a call
@@ -707,17 +707,26 @@ def real_abort_a_v2(recs, reqs, target_ord, rid: str, n_cells: int, abort_sent_w
             wc.append(f"(2) S {abort_sent_wall} outside [{cell0.get('wall')}, {ce_t.get('wall')}] of ord {target_ord}")
     if ce_t is not None and set(ce_t.get("rids") or []) != {rid}:
         wc.append(f"(2) chunk_end of ord {target_ord} has rids {ce_t.get('rids')} != {{request}}")
-    later = [r for r in _chunk_ends(recs) if target_ord is not None and isinstance(r.get("ord"), int) and r.get("ord") > target_ord and set(r.get("rids") or []) == {rid}]
-    if not later:
-        wc.append("(3) no chunk_end with rids == {request} and ord > T")
-    rec = next((r for r in (reqs or []) if r.get("rid") == rid or r.get("key") == "ABA:abort"), None)
+    n_chunks = -(-S.ABORT_A_LEN // S.CHUNK)                     # ceil(ABORT_A_LEN / chunked_prefill_size) = 8, derived from the registered values (audit r1 #2)
+    mine = [r for r in _chunk_ends(recs) if set(r.get("rids") or []) == {rid}]
+    if target_ord is not None:
+        want = list(range(target_ord - 1, target_ord - 1 + n_chunks))        # first chunk = T - 1 (T is the 2nd chunk), last = T + n_chunks - 2 (= T + 6)
+        got = sorted(r.get("ord") for r in mine if isinstance(r.get("ord"), int))
+        if got != want:
+            wc.append(f"(3) chunk_end records with rids == {{request}} have ords {got}, need exactly {want} ({n_chunks} chunks, last at T+{n_chunks - 2})")
+        if any(r.get("n_cells") != n_cells for r in mine):
+            wc.append(f"(3) a chunk_end of the request has n_cells != {n_cells}")
+    rec = next((r for r in (reqs or []) if r.get("rid") == rid), None)       # rid only (no key fallback)
     if rec is None:
         wc.append("(4) request record missing")
     else:
+        fr = (rec.get("meta") or {}).get("finish_reason")
         if rec.get("finish") != "abort":
             wc.append(f"(4) finish {rec.get('finish')!r} != 'abort'")
         if rec.get("completion_tokens") != 1:
             wc.append(f"(4) completion_tokens {rec.get('completion_tokens')!r} != 1")
+        if not (isinstance(fr, dict) and fr.get("type") == "abort" and fr.get("message") == "Aborted" and fr.get("err_type") is None and fr.get("status_code") is None):
+            wc.append(f"(4) meta.finish_reason {fr!r} is not a plain client abort (type abort, message 'Aborted', err_type None, status_code None)")
     if ab:
         wc.append("(5) abort_inflight record present (only the [기존] condition applies)")
     if old["realized"]:

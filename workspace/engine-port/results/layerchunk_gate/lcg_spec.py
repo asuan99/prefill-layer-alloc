@@ -247,6 +247,9 @@ def plan_for(variant: str = "") -> dict:
     raise ValueError(f"unregistered plan variant {variant!r} (registered: {PLAN_VARIANTS})")
 
 
+PLAN_SHA_REGISTERED = "b44d6ec48d5c5e7617e41ed2f63ddfdfdeef32d604e4cd3e841fe12a9717e322"      # plan_sha of the 19-boot plan (PREREG rev1.3; = PLAN.json of Job pdmux-layerchunk-gate-0a0800c-20261220190243); pinned in seal_problems (G7a audit r1 Also)
+
+
 def plan_sha(plan: dict) -> str:
     return hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -301,7 +304,7 @@ LCG_SEAL_FILES = (
     "env/devtree_manual_edits.patch", "env/sglang_v0.5.10_python_tree.sha256",
 )
 LCG_SEAL_PREREG_GLOB = str(ENG / "results" / "layerchunk_gate" / "PREREG_LCGATE_rev1.3_*.html")      # exactly one match; a name containing DRAFT is an open placeholder
-LCG_SEAL_PREREG_GLOB_G7A = str(ENG / "results" / "layerchunk_gate" / "PREREG_LCGATE_G7a_addendum_rev1_*.html")   # the addendum: exactly one match as well, sealed in BOTH plan variants
+LCG_SEAL_PREREG_GLOB_G7A = str(ENG / "results" / "layerchunk_gate" / "PREREG_LCGATE_G7a_addendum_rev1.1_*.html")   # the addendum rev1.1 (rev1 is SUPERSEDED, not matched): exactly one match as well, sealed in BOTH plan variants
 
 
 EXPECTED_BOOT_IDS = ("U1", "A0", "A56", "A3", "A1", "IA1_k0_l13", "IA1_k2_l14", "IA1_k3_l15", "IA1_k0_l15", "IA1_k2_l13", "IA1_k3_l14",
@@ -316,6 +319,8 @@ def seal_problems(plan_variant: str = "") -> list:
     ids = tuple(b["id"] for b in plan["boots"])
     if ids != EXPECTED_BOOT_IDS:
         p.append(f"plan boots {ids} != the 19 registered in PREREG rev1.2 sec 3-7 (an AR / retract boot must not be reintroduced without a new registration)")
+    if plan_sha(plan) != PLAN_SHA_REGISTERED:
+        p.append(f"make_plan() plan_sha {plan_sha(plan)[:12]} != registered {PLAN_SHA_REGISTERED[:12]} (the 19-boot plan bytes must not change)")
     if plan_variant not in PLAN_VARIANTS:
         p.append(f"plan variant {plan_variant!r} is not registered (registered: {PLAN_VARIANTS})")
         vplan = plan

@@ -4,6 +4,7 @@ Fixture = the REAL boots U1.r1 and A1.r1 of Job pdmux-layerchunk-gate-0a0800c-20
 Job (PLAN.json / RUN_DONE.json rewritten, the A1 ledger recomputed with the addendum realization, sums re-written like lcg_job.sh).  Mutants edit the copy only.
 Run with PYTHONDONTWRITEBYTECODE=1.
 """
+import html
 import json
 import os
 import shutil
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -306,8 +308,156 @@ class TestG7aAnalyzer(unittest.TestCase):
         self.assertIn("G7(a)", html_.read_text())
         self.assertEqual(json.loads(r.stdout.strip().splitlines()[-1]), {"G7a": "PASS", "G7": "PASS", "gate": "PASS"})
 
+    # ------------------------------------------------------------------ audit r1 repairs
+    def write_j3(self, mod, pin=True):
+        j3 = json.loads(self.job3.read_text())
+        mod(j3)
+        (self.d / "j3").mkdir(exist_ok=True)
+        p = self.d / "j3" / "j3.json"
+        p.write_text(json.dumps(j3))
+        return p
+
+    def run_pinned(self, p):
+        with mock.patch.object(G, "JOB3_VERDICT_FILE_SHA256", A.sha_file(p)):
+            return G.analyze(self.raw, p)
+
+    def test_same_job_evidence_is_pass_on_the_clean_raw(self):
+        v = self.run_an()
+        self.assertEqual(v["same_job_evidence"]["label"], "PASS", v["same_job_evidence"])
+        self.assertGreater(v["same_job_evidence"]["n_judged_pairs"], 10)
+        self.assertEqual(v["gate"]["labels"]["SAME_JOB"], "PASS")
+
+    def test_a1_g6_cold_output_difference_is_gate_fail(self):
+        edit_reqs(self.raw, "A1", "G6:cold", lambda r: r["out_ids"].__setitem__(2, r["out_ids"][2] + 1))
+        resum(self.raw)
+        v = self.run_an()
+        self.assertEqual(v["g7"]["label"], "PASS")                                          # q_g7 alone would not see it (the audit's MAJOR 1)
+        self.assertEqual(v["same_job_evidence"]["label"], "FAIL")
+        self.assertEqual(v["gate"]["label"], "FAIL")
+        self.assertIn("SAME_JOB FAIL", v["gate"]["why"])
+
+    def test_a1_s_and_m_differences_and_errors_are_gate_fail(self):
+        keys = [k for k in {q["key"] for q in A.read_jsonl(self.raw / "boots" / "A1.r1" / "requests.jsonl")}]
+        skey = next(k for k in sorted(keys) if k.startswith("S:"))
+        mkey = next(k for k in sorted(keys) if k.startswith("M:"))
+        for key, f in ((skey, lambda r: r["out_ids"].__setitem__(0, r["out_ids"][0] + 1)), (mkey, lambda r: r["lp"].__setitem__(1, r["lp"][1] + 1e-9)),
+                       (skey, lambda r: r.update(error="boom")), ("G6:second", lambda r: r.update(finish="abort"))):
+            shutil.rmtree(self.raw)
+            self.raw = build_raw(self.d / "x")
+            edit_reqs(self.raw, "A1", key, f)
+            resum(self.raw)
+            v = self.run_an()
+            self.assertEqual(v["gate"]["label"], "FAIL", (key, v["same_job_evidence"]["fails"][:2]))
+
+    def test_u1_request_error_and_death_are_gate_fail(self):
+        key = next(k for k in sorted({q["key"] for q in A.read_jsonl(self.raw / "boots" / "U1.r1" / "requests.jsonl")}) if k.startswith("REF:IA"))
+        edit_reqs(self.raw, "U1", key, lambda r: r.update(error="boom"))
+        resum(self.raw)
+        v = self.run_an()
+        self.assertEqual(v["same_job_evidence"]["label"], "FAIL")
+        self.assertEqual(v["gate"]["label"], "FAIL")
+        shutil.rmtree(self.raw)
+        self.raw = build_raw(self.d / "y")
+        edit_json(self.raw / "boots" / "U1.r1" / "result.json", lambda d: d.update(status="DEAD", alive_at_end=False, reason="died"))
+        resum(self.raw)
+        self.assertEqual(self.run_an()["gate"]["label"], "FAIL")
+
+    def test_aborted_request_error_alone_is_not_a_fail(self):
+        edit_reqs(self.raw, "A1", "ABA:abort", lambda r: r.update(error="x"))
+        resum(self.raw)
+        self.assertEqual(self.run_an()["same_job_evidence"]["label"], "PASS")
+
+    def test_non_fail_non_pass_same_job_label_caps_at_incomplete(self):
+        p = self.raw / "boots" / "A1.r1" / "requests.jsonl"
+        rows = [json.loads(x) for x in p.read_text().splitlines() if x.strip()]
+        p.write_text("".join(json.dumps(r) + "\n" for r in rows if r["key"] != "G6:cold"))        # a registered pair is missing -> UNRESOLVED (C-1), not FAIL
+        resum(self.raw)
+        v = self.run_an()
+        self.assertEqual(v["same_job_evidence"]["label"], "UNRESOLVED")
+        self.assertEqual(v["gate"]["label"], "INCOMPLETE")
+
+    def test_job3_g0_baseline_unstable_does_not_demote_same_job_fails(self):
+        edit_reqs(self.raw, "A1", "G6:cold", lambda r: r["out_ids"].__setitem__(2, r["out_ids"][2] + 1))
+        resum(self.raw)
+        p = self.write_j3(lambda j: j["questions"]["G0"].update(label="BASELINE_UNSTABLE"))
+        self.assertEqual(self.run_pinned(p)["gate"]["label"], "FAIL")
+
+    def test_job3_integrity_not_ok_demotes_pass(self):
+        p = self.write_j3(lambda j: j["integrity"].update(ok=False))
+        self.assertEqual(self.run_pinned(p)["gate"]["label"], "INCOMPLETE")
+        p = self.write_j3(lambda j: j.pop("integrity"))
+        self.assertEqual(self.run_pinned(p)["gate"]["label"], "INCOMPLETE")
+        p = self.write_j3(lambda j: None)                                                       # control: same content re-written, pin patched -> PASS
+        self.assertEqual(self.run_pinned(p)["gate"]["label"], "PASS")
+
+    def test_job3_verdict_file_sha_is_pinned(self):
+        self.assertEqual(A.sha_file(self.job3), G.JOB3_VERDICT_FILE_SHA256)
+        v = self.run_an()
+        self.assertTrue(v["job3_verdict"]["file_sha256_is_pinned_one"])
+        p = self.write_j3(lambda j: None)                                                       # semantically equal, different bytes
+        v = G.analyze(self.raw, p)
+        self.assertFalse(v["job3_verdict"]["file_sha256_is_pinned_one"])
+        self.assertEqual(v["gate"]["label"], "INCOMPLETE")
+        self.assertIn("file sha256", v["gate"]["why"][0])
+
+    def test_final_gate_pass_needs_every_flag(self):
+        j3 = json.loads(self.job3.read_text())
+        self.assertEqual(G.final_gate(j3, "PASS", True, True)["label"], "PASS")
+        for kw in ({"integ_ok": False}, {"job3_sha_ok": False}, {"sj_label": "UNRESOLVED"}, {"job3_integrity_ok": False}, {"job3_file_ok": False}):
+            args = dict(integ_ok=True, job3_sha_ok=True, sj_label="PASS", job3_integrity_ok=True, job3_file_ok=True)
+            args.update(kw)
+            self.assertEqual(G.final_gate(j3, "PASS", args["integ_ok"], args["job3_sha_ok"], args["sj_label"], args["job3_integrity_ok"], args["job3_file_ok"])["label"], "INCOMPLETE", kw)
+        self.assertEqual(G.final_gate(j3, "PASS", True, True, "FAIL")["label"], "FAIL")
+
+    def test_substrate_of_both_jobs_and_u1_comparison_are_recorded(self):
+        v = self.run_an()
+        self.assertTrue(v["substrate"]["this_job"] and v["substrate"]["job3"])
+        self.assertEqual(len(v["substrate"]["this_job"][0]), 3)                                  # uuid, driver, host
+        self.assertTrue(v["substrate"]["same_gpu_and_host"])
+        u = v["u1_vs_job3_u1"]
+        self.assertTrue(u["available"])
+        self.assertEqual((u["n_differ"], u["n_unusable"]), (0, 0))
+        self.assertGreater(u["n_equal"], 20)
+
+    def test_u1_vs_u1_difference_is_descriptive_only(self):
+        edit_reqs(self.raw, "U1", "REF:IB", lambda r: r["out_ids"].__setitem__(1, r["out_ids"][1] + 1))      # a key no same-Job pair uses
+        resum(self.raw)
+        v = self.run_an()
+        u = v["u1_vs_job3_u1"]
+        self.assertEqual(u["n_differ"], 1)
+        self.assertTrue(u["differing"][0].startswith("REF:IB"))
+        self.assertEqual(v["gate"]["label"], "PASS")                                              # labels unaffected
+        p = self.write_j3(lambda j: None)
+        self.assertFalse(G.u1_vs_u1(A.Ctx(self.raw), p)["available"])                            # no raw dir next to this verdict file
+
+    def test_caveat_sentence_verbatim_in_output_and_addendum(self):
+        v = self.run_an()
+        self.assertIn(G.CAVEAT_CORRECTED, v["limitations"])
+        self.assertIn("칸 사이 중단(next_cell < n)은 이 장면에서 일어나지 않았고 검사되지 않았다", G.CAVEAT_CORRECTED)
+        add = html.unescape((LG / "PREREG_LCGATE_G7a_addendum_rev1.1_2026-12-21.html").read_text())
+        self.assertIn(G.CAVEAT_CORRECTED, add)
+        for s in G.DISCLOSURES:
+            self.assertIn(s, v["disclosures"])
+
+    def test_addendum_rev11_registers_every_repair(self):
+        add = html.unescape((LG / "PREREG_LCGATE_G7a_addendum_rev1.1_2026-12-21.html").read_text())
+        for s in ("R1 ", "R2 ", "R3 ", "R4 ", "R5 ", "R6 ", "R7 ", "R8 ", "정확히 ceil(ABORT_A_LEN / chunked_prefill_size) = 8개", "T+6", "message = \"Aborted\"", "같은 Job 증거", "FAIL이다", "최대 INCOMPLETE",
+                  "공시 #18의 예외", "G0가 없다", "처음 기록된 것만 유효", "새 U1 = Job 3 U1", "JOB3_VERDICT_FILE_SHA256", "PLAN_SHA_REGISTERED", "SUPERSEDED"):
+            self.assertIn(s, add, s)
+        self.assertIn("SUPERSEDED", (LG / "PREREG_LCGATE_G7a_addendum_rev1_2026-12-21.html").read_text())
+
+    def test_same_job_includes_the_g4_no_pair_block(self):
+        """q_g4 on A1 adds NOT_REALIZED when no M repetition has a signature-matched pair; q_g123 alone would not say so."""
+        import re as _re
+        p = self.raw / "boots" / "A1.r1" / "server.log"
+        p.write_text("\n".join(x for x in p.read_text().splitlines() if "Prefill batch" not in x) + "\n")
+        resum(self.raw)
+        v = self.run_an()
+        self.assertTrue(any("no signature-matched M pair" in b["detail"] for b in v["same_job_evidence"]["blocks"]), v["same_job_evidence"]["blocks"])
+        self.assertEqual(v["gate"]["label"], "INCOMPLETE")
+
     def test_reading_choices_pinned(self):
-        self.assertEqual(G.READING_CHOICES, ("G-1", "G-2", "G-3", "G-4", "G-5", "G-6"))
+        self.assertEqual(G.READING_CHOICES, tuple(f"G-{i}" for i in range(1, 10)))
         for k in G.READING_CHOICES:
             self.assertIn(k + "  ", Path(G.__file__).read_text())
 
