@@ -1,0 +1,1222 @@
+{
+ "boots": [
+  {
+   "alive_at_end": true,
+   "cand": 0,
+   "death_is_evidence": false,
+   "id": "U1",
+   "leak_hits": 0,
+   "realization": {
+    "final_counters": {},
+    "parts": {
+     "G6": {
+      "cold_cached_tokens": 0,
+      "second_cached_tokens": 16384
+     }
+    },
+    "realized": true
+   },
+   "reason": "",
+   "row": 1,
+   "run": 1,
+   "scene_results": {
+    "G6": {},
+    "M": {
+     "rids": [
+      "lcg.U1.M:0:0.end",
+      "lcg.U1.M:0:1.end",
+      "lcg.U1.M:0:2.end",
+      "lcg.U1.M:0:3.end",
+      "lcg.U1.M:1:0.end",
+      "lcg.U1.M:1:1.end",
+      "lcg.U1.M:1:2.end",
+      "lcg.U1.M:1:3.end",
+      "lcg.U1.M:2:0.end",
+      "lcg.U1.M:2:1.end",
+      "lcg.U1.M:2:2.end",
+      "lcg.U1.M:2:3.end"
+     ]
+    },
+    "REF": {},
+    "S": {}
+   },
+   "status": "OK",
+   "tree": "U",
+   "validity": {
+    "on_lines": 0,
+    "problems": [],
+    "valid": true
+   },
+   "window_wall": [
+    1797793460.2902567,
+    1797793747.671238
+   ]
+  },
+  {
+   "alive_at_end": true,
+   "cand": 0,
+   "death_is_evidence": false,
+   "id": "A0",
+   "leak_hits": 0,
+   "realization": {
+    "final_counters": {},
+    "parts": {
+     "G6": {
+      "cold_cached_tokens": 0,
+      "second_cached_tokens": 16384
+     }
+    },
+    "realized": true
+   },
+   "reason": "",
+   "row": 2,
+   "run": 1,
+   "scene_results": {
+    "G6": {},
+    "M": {
+     "rids": [
+      "lcg.A0.M:0:0.end",
+      "lcg.A0.M:0:1.end",
+      "lcg.A0.M:0:2.end",
+      "lcg.A0.M:0:3.end",
+      "lcg.A0.M:1:0.end",
+      "lcg.A0.M:1:1.end",
+      "lcg.A0.M:1:2.end",
+      "lcg.A0.M:1:3.end",
+      "lcg.A0.M:2:0.end",
+      "lcg.A0.M:2:1.end",
+      "lcg.A0.M:2:2.end",
+      "lcg.A0.M:2:3.end"
+     ]
+    },
+    "S": {}
+   },
+   "status": "OK",
+   "tree": "A",
+   "validity": {
+    "on_lines": 0,
+    "problems": [],
+    "valid": true
+   },
+   "window_wall": [
+    1797793747.6857264,
+    1797793966.8117573
+   ]
+  },
+  {
+   "alive_at_end": true,
+   "cand": 0,
+   "death_is_evidence": false,
+   "id": "A56",
+   "leak_hits": 0,
+   "realization": {
+    "final_counters": {
+     "aborted_inflight": 0,
+     "cells": 63,
+     "chunks": 63,
+     "interleave_skipped_empty": 0,
+     "interleaves": 0,
+     "lead_wait_s": 0.0,
+     "lead_waits": 0,
+     "mut_reinit_skipped": 0,
+     "mut_stash": 0,
+     "pause_downgraded": 0,
+     "refused_flush": 0,
+     "refused_inflight": 0,
+     "reinits": 0,
+     "rejected_requests": 0,
+     "stock_fallback": 0,
+     "stops": 0
+    },
+    "parts": {
+     "G6": {
+      "cold_cached_tokens": 0,
+      "second_cached_tokens": 16384
+     }
+    },
+    "realized": true
+   },
+   "reason": "",
+   "row": 3,
+   "run": 1,
+   "scene_results": {
+    "G6": {},
+    "M": {
+     "rids": [
+      "lcg.A56.M:0:0.end",
+      "lcg.A56.M:0:1.end",
+      "lcg.A56.M:0:2.end",
+      "lcg.A56.M:0:3.end",
+      "lcg.A56.M:1:0.end",
+      "lcg.A56.M:1:1.end",
+      "lcg.A56.M:1:2.end",
+      "lcg.A56.M:1:3.end",
+      "lcg.A56.M:2:0.end",
+      "lcg.A56.M:2:1.end",
+      "lcg.A56.M:2:2.end",
+      "lcg.A56.M:2:3.end"
+     ]
+    },
+    "S": {}
+   },
+   "status": "OK",
+   "tree": "A",
+   "validity": {
+    "on_lines": 1,
+    "problems": [],
+    "valid": true
+   },
+   "window_wall": [
+    1797793966.8251638,
+    1797794163.1950302
+   ]
+  },
+  {
+   "alive_at_end": true,
+   "cand": 0,
+   "death_is_evidence": false,
+   "id": "A3",
+   "leak_hits": 0,
+   "realization": {
+    "final_counters": {
+     "aborted_inflight": 0,
+     "cells": 356,
+     "chunks": 89,
+     "interleave_skipped_empty": 0,
+     "interleaves": 0,
+     "lead_wait_s": 0.0,
+     "lead_waits": 0,
+     "mut_reinit_skipped": 0,
+     "mut_stash": 0,
+     "pause_downgraded": 0,
+     "refused_flush": 1,
+     "refused_inflight": 1,
+     "reinits": 0,
+     "rejected_requests": 3,
+     "stock_fallback": 1,
+     "stops": 0
+    },
+    "parts": {
+     "G6": {
+      "cold_cached_tokens": 0,
+      "second_cached_tokens": 16384
+     },
+     "G9": {
+      "flush_refused_record": true,
+      "flush_update_between_cells": true,
+      "kinds": {
+       "input_embeds": {
+        "engine_kind": false,
+        "reject_record": false,
+        "sent_after_first_cell": true
+       },
+       "logprob": {
+        "engine_kind": true,
+        "reject_record": true,
+        "sent_after_first_cell": true
+       },
+       "max_new_tokens0": {
+        "engine_kind": true,
+        "reject_record": true,
+        "sent_after_first_cell": true
+       },
+       "regex": {
+        "engine_kind": true,
+        "reject_record": true,
+        "sent_after_first_cell": true
+       },
+       "return_hidden_states": {
+        "engine_kind": false,
+        "reject_record": false,
+        "sent_after_first_cell": true
+       }
+      },
+      "update_refused_record": true
+     }
+    },
+    "realized": true
+   },
+   "reason": "",
+   "row": 4,
+   "run": 1,
+   "scene_results": {
+    "G6": {},
+    "G9": {
+     "flush_update": {
+      "between_cells": true,
+      "flush_status": 400,
+      "flush_wall": 1797794379.2944086,
+      "supported_rid": "lcg.A3.G9:F.end",
+      "update_status": 400,
+      "update_wall": 1797794379.3086662
+     },
+     "kinds": {
+      "input_embeds": {
+       "after_first_cell": true,
+       "sent_wall": 1797794373.5030863,
+       "supported_rid": "lcg.A3.G9:S:input_embeds.end",
+       "unsupported_rid": "lcg.A3.G9:U:input_embeds.end"
+      },
+      "logprob": {
+       "after_first_cell": true,
+       "sent_wall": 1797794348.5481458,
+       "supported_rid": "lcg.A3.G9:S:logprob.end",
+       "unsupported_rid": "lcg.A3.G9:U:logprob.end"
+      },
+      "max_new_tokens0": {
+       "after_first_cell": true,
+       "sent_wall": 1797794355.9617302,
+       "supported_rid": "lcg.A3.G9:S:max_new_tokens0.end",
+       "unsupported_rid": "lcg.A3.G9:U:max_new_tokens0.end"
+      },
+      "regex": {
+       "after_first_cell": true,
+       "sent_wall": 1797794361.8268054,
+       "supported_rid": "lcg.A3.G9:S:regex.end",
+       "unsupported_rid": "lcg.A3.G9:U:regex.end"
+      },
+      "return_hidden_states": {
+       "after_first_cell": true,
+       "sent_wall": 1797794367.6889567,
+       "supported_rid": "lcg.A3.G9:S:return_hidden_states.end",
+       "unsupported_rid": "lcg.A3.G9:U:return_hidden_states.end"
+      }
+     }
+    },
+    "M": {
+     "rids": [
+      "lcg.A3.M:0:0.end",
+      "lcg.A3.M:0:1.end",
+      "lcg.A3.M:0:2.end",
+      "lcg.A3.M:0:3.end",
+      "lcg.A3.M:1:0.end",
+      "lcg.A3.M:1:1.end",
+      "lcg.A3.M:1:2.end",
+      "lcg.A3.M:1:3.end",
+      "lcg.A3.M:2:0.end",
+      "lcg.A3.M:2:1.end",
+      "lcg.A3.M:2:2.end",
+      "lcg.A3.M:2:3.end"
+     ]
+    },
+    "S": {}
+   },
+   "status": "OK",
+   "tree": "A",
+   "validity": {
+    "on_lines": 1,
+    "problems": [],
+    "valid": true
+   },
+   "window_wall": [
+    1797794163.2078297,
+    1797794386.5763004
+   ]
+  },
+  {
+   "alive_at_end": true,
+   "cand": 0,
+   "death_is_evidence": false,
+   "id": "A1",
+   "leak_hits": 0,
+   "realization": {
+    "final_counters": {
+     "aborted_inflight": 0,
+     "cells": 4088,
+     "chunks": 73,
+     "interleave_skipped_empty": 0,
+     "interleaves": 0,
+     "lead_wait_s": 0.0,
+     "lead_waits": 0,
+     "mut_reinit_skipped": 0,
+     "mut_stash": 0,
+     "pause_downgraded": 0,
+     "refused_flush": 0,
+     "refused_inflight": 0,
+     "reinits": 0,
+     "rejected_requests": 0,
+     "stock_fallback": 0,
+     "stops": 0
+    },
+    "parts": {
+     "ABORT_A": {
+      "abort_inflight": [],
+      "realized": false,
+      "why": [
+       "no abort_inflight record for the request"
+      ]
+     },
+     "G6": {
+      "cold_cached_tokens": 0,
+      "second_cached_tokens": 16384
+     }
+    },
+    "realized": false
+   },
+   "reason": "",
+   "row": 5,
+   "run": 1,
+   "scene_results": {
+    "ABORT_A": {
+     "abort_sent": true,
+     "abort_sent_wall": 1797794571.5653844,
+     "base": 63,
+     "rid": "lcg.A1.ABA:abort.end",
+     "target_ord": 64
+    },
+    "G6": {},
+    "M": {
+     "rids": [
+      "lcg.A1.M:0:0.end",
+      "lcg.A1.M:0:1.end",
+      "lcg.A1.M:0:2.end",
+      "lcg.A1.M:0:3.end",
+      "lcg.A1.M:1:0.end",
+      "lcg.A1.M:1:1.end",
+      "lcg.A1.M:1:2.end",
+      "lcg.A1.M:1:3.end",
+      "lcg.A1.M:2:0.end",
+      "lcg.A1.M:2:1.end",
+      "lcg.A1.M:2:2.end",
+      "lcg.A1.M:2:3.end"
+     ]
+    },
+    "S": {}
+   },
+   "status": "OK",
+   "tree": "A",
+   "validity": {
+    "on_lines": 1,
+    "problems": [],
+    "valid": true
+   },
+   "window_wall": [
+    1797794386.592322,
+    1797794587.2030208
+   ]
+  },
+  {
+   "alive_at_end": true,
+   "cand": 0,
+   "death_is_evidence": false,
+   "id": "IA1_k0_l13",
+   "leak_hits": 0,
+   "realization": {
+    "final_counters": {
+     "aborted_inflight": 0,
+     "cells": 336,
+     "chunks": 6,
+     "interleave_skipped_empty": 1,
+     "interleaves": 2,
+     "lead_wait_s": 0.0,
+     "lead_waits": 0,
+     "mut_reinit_skipped": 0,
+     "mut_stash": 0,
+     "pause_downgraded": 0,
+     "refused_flush": 0,
+     "refused_inflight": 0,
+     "reinits": 1,
+     "rejected_requests": 0,
+     "stock_fallback": 0,
+     "stops": 1
+    },
+    "parts": {
+     "I": {
+      "b_chunk_ends": 4,
+      "interleaved_before": 2,
+      "pre_b_chunk_ends": 2,
+      "realized": true,
+      "reinit_next": true,
+      "stop_index": 128,
+      "why": []
+     }
+    },
+    "realized": true
+   },
+   "reason": "",
+   "row": 6,
+   "run": 1,
+   "scene_results": {
+    "I": {
+     "A_rid": "lcg.IA1_k0_l13.I:A.end",
+     "B_rid": "lcg.IA1_k0_l13.I:B.end"
+    }
+   },
+   "status": "OK",
+   "tree": "A",
+   "validity": {
+    "on_lines": 1,
+    "problems": [],
+    "valid": true
+   },
+   "window_wall": [
+    1797794587.2354982,
+    1797794689.9347076
+   ]
+  },
+  {
+   "alive_at_end": true,
+   "cand": 0,
+   "death_is_evidence": false,
+   "id": "IA1_k2_l14",
+   "leak_hits": 0,
+   "realization": {
+    "final_counters": {
+     "aborted_inflight": 0,
+     "cells": 336,
+     "chunks": 6,
+     "interleave_skipped_empty": 1,
+     "interleaves": 2,
+     "lead_wait_s": 0.0,
+     "lead_waits": 0,
+     "mut_reinit_skipped": 0,
+     "mut_stash": 0,
+     "pause_downgraded": 0,
+     "refused_flush": 0,
+     "refused_inflight": 0,
+     "reinits": 1,
+     "rejected_requests": 0,
+     "stock_fallback": 0,
+     "stops": 1
+    },
+    "parts": {
+     "I": {
+      "b_chunk_ends": 4,
+      "interleaved_before": 2,
+      "pre_b_chunk_ends": 2,
+      "realized": true,
+      "reinit_next": true,
+      "stop_index": 243,
+      "why": []
+     }
+    },
+    "realized": true
+   },
+   "reason": "",
+   "row": 7,
+   "run": 1,
+   "scene_results": {
+    "I": {
+     "A_rid": "lcg.IA1_k2_l14.I:A.end",
+     "B_rid": "lcg.IA1_k2_l14.I:B.end"
+    }
+   },
+   "status": "OK",
+   "tree": "A",
+   "validity": {
+    "on_lines": 1,
+    "problems": [],
+    "valid": true
+   },
+   "window_wall": [
+    1797794689.9465346,
+    1797794787.8876727
+   ]
+  },
+  {
+   "alive_at_end": true,
+   "cand": 0,
+   "death_is_evidence": false,
+   "id": "IA1_k3_l15",
+   "leak_hits": 0,
+   "realization": {
+    "final_counters": {
+     "aborted_inflight": 0,
+     "cells": 336,
+     "chunks": 6,
+     "interleave_skipped_empty": 1,
+     "interleaves": 2,
+     "lead_wait_s": 0.0,
+     "lead_waits": 0,
+     "mut_reinit_skipped": 0,
+     "mut_stash": 0,
+     "pause_downgraded": 0,
+     "refused_flush": 0,
+     "refused_inflight": 0,
+     "reinits": 1,
+     "rejected_requests": 0,
+     "stock_fallback": 0,
+     "stops": 1
+    },
+    "parts": {
+     "I": {
+      "b_chunk_ends": 4,
+      "interleaved_before": 2,
+      "pre_b_chunk_ends": 2,
+      "realized": true,
+      "reinit_next": true,
+      "stop_index": 301,
+      "why": []
+     }
+    },
+    "realized": true
+   },
+   "reason": "",
+   "row": 8,
+   "run": 1,
+   "scene_results": {
+    "I": {
+     "A_rid": "lcg.IA1_k3_l15.I:A.end",
+     "B_rid": "lcg.IA1_k3_l15.I:B.end"
+    }
+   },
+   "status": "OK",
+   "tree": "A",
+   "validity": {
+    "on_lines": 1,
+    "problems": [],
+    "valid": true
+   },
+   "window_wall": [
+    1797794787.9002492,
+    1797794885.7322755
+   ]
+  },
+  {
+   "alive_at_end": true,
+   "cand": 0,
+   "death_is_evidence": false,
+   "id": "IA1_k0_l15",
+   "leak_hits": 0,
+   "realization": {
+    "final_counters": {
+     "aborted_inflight": 0,
+     "cells": 336,
+     "chunks": 6,
+     "interleave_skipped_empty": 1,
+     "interleaves": 1,
+     "lead_wait_s": 0.0,
+     "lead_waits": 0,
+     "mut_reinit_skipped": 0,
+     "mut_stash": 0,
+     "pause_downgraded": 0,
+     "refused_flush": 0,
+     "refused_inflight": 0,
+     "reinits": 1,
+     "rejected_requests": 0,
+     "stock_fallback": 0,
+     "stops": 1
+    },
+    "parts": {
+     "I": {
+      "b_chunk_ends": 4,
+      "interleaved_before": 1,
+      "pre_b_chunk_ends": 2,
+      "realized": true,
+      "reinit_next": true,
+      "stop_index": 130,
+      "why": []
+     }
+    },
+    "realized": true
+   },
+   "reason": "",
+   "row": 9,
+   "run": 1,
+   "scene_results": {
+    "I": {
+     "A_rid": "lcg.IA1_k0_l15.I:A.end",
+     "B_rid": "lcg.IA1_k0_l15.I:B.end"
+    }
+   },
+   "status": "OK",
+   "tree": "A",
+   "validity": {
+    "on_lines": 1,
+    "problems": [],
+    "valid": true
+   },
+   "window_wall": [
+    1797794885.746211,
+    1797794984.1919477
+   ]
+  },
+  {
+   "alive_at_end": true,
+   "cand": 0,
+   "death_is_evidence": false,
+   "id": "IA1_k2_l13",
+   "leak_hits": 0,
+   "realization": {
+    "final_counters": {
+     "aborted_inflight": 0,
+     "cells": 336,
+     "chunks": 6,
+     "interleave_skipped_empty": 1,
+     "interleaves": 2,
+     "lead_wait_s": 0.0,
+     "lead_waits": 0,
+     "mut_reinit_skipped": 0,
+     "mut_stash": 0,
+     "pause_downgraded": 0,
+     "refused_flush": 0,
+     "refused_inflight": 0,
+     "reinits": 1,
+     "rejected_requests": 0,
+     "stock_fallback": 0,
+     "stops": 1
+    },
+    "parts": {
+     "I": {
+      "b_chunk_ends": 4,
+      "interleaved_before": 2,
+      "pre_b_chunk_ends": 2,
+      "realized": true,
+      "reinit_next": true,
+      "stop_index": 242,
+      "why": []
+     }
+    },
+    "realized": true
+   },
+   "reason": "",
+   "row": 10,
+   "run": 1,
+   "scene_results": {
+    "I": {
+     "A_rid": "lcg.IA1_k2_l13.I:A.end",
+     "B_rid": "lcg.IA1_k2_l13.I:B.end"
+    }
+   },
+   "status": "OK",
+   "tree": "A",
+   "validity": {
+    "on_lines": 1,
+    "problems": [],
+    "valid": true
+   },
+   "window_wall": [
+    1797794984.2072797,
+    1797795086.9001575
+   ]
+  },
+  {
+   "alive_at_end": true,
+   "cand": 0,
+   "death_is_evidence": false,
+   "id": "IA1_k3_l14",
+   "leak_hits": 0,
+   "realization": {
+    "final_counters": {
+     "aborted_inflight": 0,
+     "cells": 336,
+     "chunks": 6,
+     "interleave_skipped_empty": 1,
+     "interleaves": 2,
+     "lead_wait_s": 0.0,
+     "lead_waits": 0,
+     "mut_reinit_skipped": 0,
+     "mut_stash": 0,
+     "pause_downgraded": 0,
+     "refused_flush": 0,
+     "refused_inflight": 0,
+     "reinits": 1,
+     "rejected_requests": 0,
+     "stock_fallback": 0,
+     "stops": 1
+    },
+    "parts": {
+     "I": {
+      "b_chunk_ends": 4,
+      "interleaved_before": 2,
+      "pre_b_chunk_ends": 2,
+      "realized": true,
+      "reinit_next": true,
+      "stop_index": 300,
+      "why": []
+     }
+    },
+    "realized": true
+   },
+   "reason": "",
+   "row": 11,
+   "run": 1,
+   "scene_results": {
+    "I": {
+     "A_rid": "lcg.IA1_k3_l14.I:A.end",
+     "B_rid": "lcg.IA1_k3_l14.I:B.end"
+    }
+   },
+   "status": "OK",
+   "tree": "A",
+   "validity": {
+    "on_lines": 1,
+    "problems": [],
+    "valid": true
+   },
+   "window_wall": [
+    1797795086.914913,
+    1797795185.577877
+   ]
+  },
+  {
+   "alive_at_end": true,
+   "cand": 0,
+   "death_is_evidence": false,
+   "id": "IA3_k0_l14",
+   "leak_hits": 0,
+   "realization": {
+    "final_counters": {
+     "aborted_inflight": 0,
+     "cells": 24,
+     "chunks": 6,
+     "interleave_skipped_empty": 1,
+     "interleaves": 2,
+     "lead_wait_s": 0.0,
+     "lead_waits": 0,
+     "mut_reinit_skipped": 0,
+     "mut_stash": 0,
+     "pause_downgraded": 0,
+     "refused_flush": 0,
+     "refused_inflight": 0,
+     "reinits": 1,
+     "rejected_requests": 0,
+     "stock_fallback": 0,
+     "stops": 1
+    },
+    "parts": {
+     "I": {
+      "b_chunk_ends": 4,
+      "interleaved_before": 2,
+      "pre_b_chunk_ends": 2,
+      "realized": true,
+      "reinit_next": true,
+      "stop_index": 12,
+      "why": []
+     }
+    },
+    "realized": true
+   },
+   "reason": "",
+   "row": 12,
+   "run": 1,
+   "scene_results": {
+    "I": {
+     "A_rid": "lcg.IA3_k0_l14.I:A.end",
+     "B_rid": "lcg.IA3_k0_l14.I:B.end"
+    }
+   },
+   "status": "OK",
+   "tree": "A",
+   "validity": {
+    "on_lines": 1,
+    "problems": [],
+    "valid": true
+   },
+   "window_wall": [
+    1797795185.5926378,
+    1797795286.5185044
+   ]
+  },
+  {
+   "alive_at_end": true,
+   "cand": 0,
+   "death_is_evidence": false,
+   "id": "IA3_k3_l42",
+   "leak_hits": 0,
+   "realization": {
+    "final_counters": {
+     "aborted_inflight": 0,
+     "cells": 24,
+     "chunks": 6,
+     "interleave_skipped_empty": 1,
+     "interleaves": 2,
+     "lead_wait_s": 0.0,
+     "lead_waits": 0,
+     "mut_reinit_skipped": 0,
+     "mut_stash": 0,
+     "pause_downgraded": 0,
+     "refused_flush": 0,
+     "refused_inflight": 0,
+     "reinits": 1,
+     "rejected_requests": 0,
+     "stock_fallback": 0,
+     "stops": 1
+    },
+    "parts": {
+     "I": {
+      "b_chunk_ends": 4,
+      "interleaved_before": 2,
+      "pre_b_chunk_ends": 2,
+      "realized": true,
+      "reinit_next": true,
+      "stop_index": 29,
+      "why": []
+     }
+    },
+    "realized": true
+   },
+   "reason": "",
+   "row": 13,
+   "run": 1,
+   "scene_results": {
+    "I": {
+     "A_rid": "lcg.IA3_k3_l42.I:A.end",
+     "B_rid": "lcg.IA3_k3_l42.I:B.end"
+    }
+   },
+   "status": "OK",
+   "tree": "A",
+   "validity": {
+    "on_lines": 1,
+    "problems": [],
+    "valid": true
+   },
+   "window_wall": [
+    1797795286.5297997,
+    1797795387.2859879
+   ]
+  },
+  {
+   "alive_at_end": true,
+   "cand": 0,
+   "death_is_evidence": false,
+   "id": "IA3_k2_l42",
+   "leak_hits": 0,
+   "realization": {
+    "final_counters": {
+     "aborted_inflight": 0,
+     "cells": 24,
+     "chunks": 6,
+     "interleave_skipped_empty": 1,
+     "interleaves": 2,
+     "lead_wait_s": 0.0,
+     "lead_waits": 0,
+     "mut_reinit_skipped": 0,
+     "mut_stash": 0,
+     "pause_downgraded": 0,
+     "refused_flush": 0,
+     "refused_inflight": 0,
+     "reinits": 1,
+     "rejected_requests": 0,
+     "stock_fallback": 0,
+     "stops": 1
+    },
+    "parts": {
+     "I": {
+      "b_chunk_ends": 4,
+      "interleaved_before": 2,
+      "pre_b_chunk_ends": 2,
+      "realized": true,
+      "reinit_next": true,
+      "stop_index": 24,
+      "why": []
+     }
+    },
+    "realized": true
+   },
+   "reason": "",
+   "row": 14,
+   "run": 1,
+   "scene_results": {
+    "I": {
+     "A_rid": "lcg.IA3_k2_l42.I:A.end",
+     "B_rid": "lcg.IA3_k2_l42.I:B.end"
+    }
+   },
+   "status": "OK",
+   "tree": "A",
+   "validity": {
+    "on_lines": 1,
+    "problems": [],
+    "valid": true
+   },
+   "window_wall": [
+    1797795387.297871,
+    1797795485.796048
+   ]
+  },
+  {
+   "alive_at_end": true,
+   "cand": 0,
+   "death_is_evidence": false,
+   "id": "IA3_k3_l14",
+   "leak_hits": 0,
+   "realization": {
+    "final_counters": {
+     "aborted_inflight": 0,
+     "cells": 24,
+     "chunks": 6,
+     "interleave_skipped_empty": 1,
+     "interleaves": 2,
+     "lead_wait_s": 0.0,
+     "lead_waits": 0,
+     "mut_reinit_skipped": 0,
+     "mut_stash": 0,
+     "pause_downgraded": 0,
+     "refused_flush": 0,
+     "refused_inflight": 0,
+     "reinits": 1,
+     "rejected_requests": 0,
+     "stock_fallback": 0,
+     "stops": 1
+    },
+    "parts": {
+     "I": {
+      "b_chunk_ends": 4,
+      "interleaved_before": 2,
+      "pre_b_chunk_ends": 2,
+      "realized": true,
+      "reinit_next": true,
+      "stop_index": 27,
+      "why": []
+     }
+    },
+    "realized": true
+   },
+   "reason": "",
+   "row": 15,
+   "run": 1,
+   "scene_results": {
+    "I": {
+     "A_rid": "lcg.IA3_k3_l14.I:A.end",
+     "B_rid": "lcg.IA3_k3_l14.I:B.end"
+    }
+   },
+   "status": "OK",
+   "tree": "A",
+   "validity": {
+    "on_lines": 1,
+    "problems": [],
+    "valid": true
+   },
+   "window_wall": [
+    1797795485.816378,
+    1797795583.7253847
+   ]
+  },
+  {
+   "alive_at_end": true,
+   "cand": 0,
+   "death_is_evidence": false,
+   "id": "IAB",
+   "leak_hits": 0,
+   "realization": {
+    "final_counters": {
+     "aborted_inflight": 1,
+     "cells": 392,
+     "chunks": 7,
+     "interleave_skipped_empty": 1,
+     "interleaves": 2,
+     "lead_wait_s": 0.0,
+     "lead_waits": 0,
+     "mut_reinit_skipped": 0,
+     "mut_stash": 0,
+     "pause_downgraded": 0,
+     "refused_flush": 0,
+     "refused_inflight": 0,
+     "reinits": 1,
+     "rejected_requests": 0,
+     "stock_fallback": 0,
+     "stops": 1
+    },
+    "parts": {
+     "ABORT_B": {
+      "abort_index": 244,
+      "abort_sent": true,
+      "pre_b_chunk_ends": 2,
+      "realized": true,
+      "stop_index": 243,
+      "why": []
+     }
+    },
+    "realized": true
+   },
+   "reason": "",
+   "row": 16,
+   "run": 1,
+   "scene_results": {
+    "ABORT_B": {
+     "A_rid": "lcg.IAB.I:A.end",
+     "B_rid": "lcg.IAB.I:B.end",
+     "abort_sent": true,
+     "abort_sent_wall": 1797795678.4889233,
+     "force_ord": 4
+    }
+   },
+   "status": "OK",
+   "tree": "A",
+   "validity": {
+    "on_lines": 1,
+    "problems": [],
+    "valid": true
+   },
+   "window_wall": [
+    1797795583.7365603,
+    1797795686.266242
+   ]
+  },
+  {
+   "alive_at_end": true,
+   "cand": 0,
+   "death_is_evidence": false,
+   "id": "U2",
+   "leak_hits": 0,
+   "realization": {
+    "final_counters": {},
+    "parts": {
+     "G6": {
+      "cold_cached_tokens": 0,
+      "second_cached_tokens": 16384
+     }
+    },
+    "realized": true
+   },
+   "reason": "",
+   "row": 17,
+   "run": 1,
+   "scene_results": {
+    "G6": {},
+    "M": {
+     "rids": [
+      "lcg.U2.M:0:0.end",
+      "lcg.U2.M:0:1.end",
+      "lcg.U2.M:0:2.end",
+      "lcg.U2.M:0:3.end",
+      "lcg.U2.M:1:0.end",
+      "lcg.U2.M:1:1.end",
+      "lcg.U2.M:1:2.end",
+      "lcg.U2.M:1:3.end",
+      "lcg.U2.M:2:0.end",
+      "lcg.U2.M:2:1.end",
+      "lcg.U2.M:2:2.end",
+      "lcg.U2.M:2:3.end"
+     ]
+    },
+    "REF": {},
+    "S": {}
+   },
+   "status": "OK",
+   "tree": "U",
+   "validity": {
+    "on_lines": 0,
+    "problems": [],
+    "valid": true
+   },
+   "window_wall": [
+    1797795686.2838805,
+    1797795931.327064
+   ]
+  },
+  {
+   "alive_at_end": false,
+   "cand": 0,
+   "death_is_evidence": true,
+   "id": "VR",
+   "leak_hits": 0,
+   "realization": {
+    "final_counters": {
+     "aborted_inflight": 0,
+     "cells": 13,
+     "chunks": 4,
+     "interleave_skipped_empty": 1,
+     "interleaves": 1,
+     "lead_wait_s": 0.0,
+     "lead_waits": 0,
+     "mut_reinit_skipped": 1,
+     "mut_stash": 0,
+     "pause_downgraded": 0,
+     "refused_flush": 0,
+     "refused_inflight": 0,
+     "reinits": 0,
+     "rejected_requests": 0,
+     "stock_fallback": 0,
+     "stops": 1
+    },
+    "parts": {
+     "I": {
+      "b_chunk_ends": 1,
+      "interleaved_before": null,
+      "pre_b_chunk_ends": 2,
+      "realized": false,
+      "reinit_next": null,
+      "stop_index": 17,
+      "why": [
+       "1 chunk_end records with rids == {B} (need 4)",
+       "B has fewer chunk_end records than k + 1",
+       "no cell record after the stop cell"
+      ]
+     }
+    },
+    "realized": false
+   },
+   "reason": "server process is gone (rc=-9) in scene I",
+   "row": 18,
+   "run": 1,
+   "scene_results": {},
+   "status": "DEAD",
+   "tree": "A",
+   "validity": {
+    "on_lines": 1,
+    "problems": [],
+    "valid": true
+   },
+   "window_wall": [
+    1797795931.3409498,
+    1797796023.496275
+   ]
+  },
+  {
+   "alive_at_end": true,
+   "cand": 0,
+   "death_is_evidence": true,
+   "id": "VS",
+   "leak_hits": 0,
+   "realization": {
+    "final_counters": {
+     "aborted_inflight": 0,
+     "cells": 20,
+     "chunks": 5,
+     "interleave_skipped_empty": 0,
+     "interleaves": 0,
+     "lead_wait_s": 0.0,
+     "lead_waits": 0,
+     "mut_reinit_skipped": 0,
+     "mut_stash": 6,
+     "pause_downgraded": 0,
+     "refused_flush": 0,
+     "refused_inflight": 0,
+     "reinits": 0,
+     "rejected_requests": 0,
+     "stock_fallback": 0,
+     "stops": 0
+    },
+    "parts": {
+     "G6": {
+      "cold_cached_tokens": 0,
+      "second_cached_tokens": 16384
+     }
+    },
+    "realized": true
+   },
+   "reason": "",
+   "row": 19,
+   "run": 1,
+   "scene_results": {
+    "G6": {}
+   },
+   "status": "OK",
+   "tree": "A",
+   "validity": {
+    "on_lines": 1,
+    "problems": [],
+    "valid": true
+   },
+   "window_wall": [
+    1797796023.5171516,
+    1797796122.223948
+   ]
+  }
+ ],
+ "boots_filter": null,
+ "carried": [],
+ "config_abort": null,
+ "elapsed_min": 44.365855145454404,
+ "job": "layerchunk_gate",
+ "not_realized": [
+  "A1",
+  "VR"
+ ],
+ "plan_sha": "b44d6ec48d5c5e7617e41ed2f63ddfdfdeef32d604e4cd3e841fe12a9717e322",
+ "status": "DONE"
+}

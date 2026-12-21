@@ -1,0 +1,12 @@
+{
+ "hostname": "job-v4o6i1fwbqz6-w2t8c",
+ "smi": {
+  "host": "job-v4o6i1fwbqz6-w2t8c",
+  "rc": 0,
+  "rows": [
+   "GPU-9a8801c8-9737-d6cb-bb7d-beca736e7ca0, 580.178.04, 210 MHz, 1593 MHz, 61.75 W, 27, 0x0000000000000001"
+  ],
+  "utc": "2026-12-20T19:04:20Z"
+ },
+ "utc": "2026-12-20T19:04:20Z"
+}

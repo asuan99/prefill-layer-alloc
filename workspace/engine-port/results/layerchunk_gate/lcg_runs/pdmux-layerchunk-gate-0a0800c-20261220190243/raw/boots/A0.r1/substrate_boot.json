@@ -1,0 +1,29 @@
+[
+ {
+  "at": "boot_start",
+  "host": "job-v4o6i1fwbqz6-w2t8c",
+  "rc": 0,
+  "rows": [
+   "GPU-9a8801c8-9737-d6cb-bb7d-beca736e7ca0, 580.178.04, 1410 MHz, 1593 MHz, 91.07 W, 39, 0x0000000000000000"
+  ],
+  "utc": "2026-12-20T19:09:07Z"
+ },
+ {
+  "at": "ready",
+  "host": "job-v4o6i1fwbqz6-w2t8c",
+  "rc": 0,
+  "rows": [
+   "GPU-9a8801c8-9737-d6cb-bb7d-beca736e7ca0, 580.178.04, 1410 MHz, 1593 MHz, 83.45 W, 29, 0x0000000000000000"
+  ],
+  "utc": "2026-12-20T19:10:57Z"
+ },
+ {
+  "at": "end",
+  "host": "job-v4o6i1fwbqz6-w2t8c",
+  "rc": 0,
+  "rows": [
+   "GPU-9a8801c8-9737-d6cb-bb7d-beca736e7ca0, 580.178.04, 1410 MHz, 1593 MHz, 87.06 W, 38, 0x0000000000000000"
+  ],
+  "utc": "2026-12-20T19:12:46Z"
+ }
+]

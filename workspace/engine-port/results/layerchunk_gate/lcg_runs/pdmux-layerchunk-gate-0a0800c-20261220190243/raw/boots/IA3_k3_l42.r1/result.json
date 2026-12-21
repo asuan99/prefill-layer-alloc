@@ -1,0 +1,59 @@
+{
+ "alive_at_end": true,
+ "cand": 0,
+ "death_is_evidence": false,
+ "id": "IA3_k3_l42",
+ "leak_hits": 0,
+ "realization": {
+  "final_counters": {
+   "aborted_inflight": 0,
+   "cells": 24,
+   "chunks": 6,
+   "interleave_skipped_empty": 1,
+   "interleaves": 2,
+   "lead_wait_s": 0.0,
+   "lead_waits": 0,
+   "mut_reinit_skipped": 0,
+   "mut_stash": 0,
+   "pause_downgraded": 0,
+   "refused_flush": 0,
+   "refused_inflight": 0,
+   "reinits": 1,
+   "rejected_requests": 0,
+   "stock_fallback": 0,
+   "stops": 1
+  },
+  "parts": {
+   "I": {
+    "b_chunk_ends": 4,
+    "interleaved_before": 2,
+    "pre_b_chunk_ends": 2,
+    "realized": true,
+    "reinit_next": true,
+    "stop_index": 29,
+    "why": []
+   }
+  },
+  "realized": true
+ },
+ "reason": "",
+ "row": 13,
+ "run": 1,
+ "scene_results": {
+  "I": {
+   "A_rid": "lcg.IA3_k3_l42.I:A.end",
+   "B_rid": "lcg.IA3_k3_l42.I:B.end"
+  }
+ },
+ "status": "OK",
+ "tree": "A",
+ "validity": {
+  "on_lines": 1,
+  "problems": [],
+  "valid": true
+ },
+ "window_wall": [
+  1797795286.5297997,
+  1797795387.2859879
+ ]
+}

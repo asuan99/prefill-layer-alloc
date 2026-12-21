@@ -1,0 +1,52 @@
+{
+ "alive_at_end": true,
+ "cand": 0,
+ "death_is_evidence": false,
+ "id": "U1",
+ "leak_hits": 0,
+ "realization": {
+  "final_counters": {},
+  "parts": {
+   "G6": {
+    "cold_cached_tokens": 0,
+    "second_cached_tokens": 16384
+   }
+  },
+  "realized": true
+ },
+ "reason": "",
+ "row": 1,
+ "run": 1,
+ "scene_results": {
+  "G6": {},
+  "M": {
+   "rids": [
+    "lcg.U1.M:0:0.end",
+    "lcg.U1.M:0:1.end",
+    "lcg.U1.M:0:2.end",
+    "lcg.U1.M:0:3.end",
+    "lcg.U1.M:1:0.end",
+    "lcg.U1.M:1:1.end",
+    "lcg.U1.M:1:2.end",
+    "lcg.U1.M:1:3.end",
+    "lcg.U1.M:2:0.end",
+    "lcg.U1.M:2:1.end",
+    "lcg.U1.M:2:2.end",
+    "lcg.U1.M:2:3.end"
+   ]
+  },
+  "REF": {},
+  "S": {}
+ },
+ "status": "OK",
+ "tree": "U",
+ "validity": {
+  "on_lines": 0,
+  "problems": [],
+  "valid": true
+ },
+ "window_wall": [
+  1797793460.2902567,
+  1797793747.671238
+ ]
+}

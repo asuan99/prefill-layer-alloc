@@ -1,0 +1,10 @@
+{
+ "HF_HUB_OFFLINE": "1",
+ "PYTHONPATH": "/data/runs/pdmux-layerchunk-gate-0a0800c-20261220190243/lcg_trees/A/python",
+ "SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION": "0",
+ "SGLANG_ENGINE_DEV": "/opt/pdmux/sglang_engine_dev/python",
+ "SGLANG_LOG_MS": "1",
+ "TRANSFORMERS_OFFLINE": "1",
+ "TZ": "UTC",
+ "__source": "proc_environ"
+}

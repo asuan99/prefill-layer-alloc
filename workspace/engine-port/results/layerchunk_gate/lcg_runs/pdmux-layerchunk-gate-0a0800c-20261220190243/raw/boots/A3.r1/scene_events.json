@@ -1,0 +1,26 @@
+[
+ {
+  "post": "/flush_cache",
+  "status": 400,
+  "text": "Flush cache failed.\n",
+  "wall": 1797794379.304879
+ },
+ {
+  "post": "/pause_generation",
+  "status": 200,
+  "text": "{\"message\":\"Generation paused successfully.\",\"status\":\"ok\"}",
+  "wall": 1797794379.3086631
+ },
+ {
+  "post": "/update_weights_from_disk",
+  "status": 400,
+  "text": "{\"success\":false,\"message\":\"PDMUX layerchunk: UpdateWeightFromDiskReqInput refused while a prefill chunk is in flight (cell 3/4); retry\",\"num_paused_requests\":0}",
+  "wall": 1797794379.3139758
+ },
+ {
+  "post": "/continue_generation",
+  "status": 200,
+  "text": "{\"message\":\"Generation continued successfully.\",\"status\":\"ok\"}",
+  "wall": 1797794379.31491
+ }
+]

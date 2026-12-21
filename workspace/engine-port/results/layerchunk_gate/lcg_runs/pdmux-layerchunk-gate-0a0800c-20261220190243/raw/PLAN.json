@@ -1,0 +1,511 @@
+{
+ "boots": [
+  {
+   "cand": 0,
+   "death_is_evidence": false,
+   "force": null,
+   "id": "U1",
+   "ladder": null,
+   "mut": null,
+   "params": {},
+   "row": 1,
+   "runtime": null,
+   "scenes": [
+    "G6",
+    "S",
+    "M",
+    "REF"
+   ],
+   "tree": "U"
+  },
+  {
+   "cand": 0,
+   "death_is_evidence": false,
+   "force": null,
+   "id": "A0",
+   "ladder": null,
+   "mut": null,
+   "params": {},
+   "row": 2,
+   "runtime": null,
+   "scenes": [
+    "G6",
+    "S",
+    "M"
+   ],
+   "tree": "A"
+  },
+  {
+   "cand": 0,
+   "death_is_evidence": false,
+   "force": null,
+   "id": "A56",
+   "ladder": null,
+   "mut": null,
+   "params": {},
+   "row": 3,
+   "runtime": "56",
+   "scenes": [
+    "G6",
+    "S",
+    "M"
+   ],
+   "tree": "A"
+  },
+  {
+   "cand": 0,
+   "death_is_evidence": false,
+   "force": null,
+   "id": "A3",
+   "ladder": null,
+   "mut": null,
+   "params": {},
+   "row": 4,
+   "runtime": "14,28,42",
+   "scenes": [
+    "G6",
+    "S",
+    "M",
+    "G9"
+   ],
+   "tree": "A"
+  },
+  {
+   "cand": 0,
+   "death_is_evidence": false,
+   "force": null,
+   "id": "A1",
+   "ladder": null,
+   "mut": null,
+   "params": {},
+   "row": 5,
+   "runtime": "every:1",
+   "scenes": [
+    "G6",
+    "S",
+    "M",
+    "ABORT_A"
+   ],
+   "tree": "A"
+  },
+  {
+   "cand": 0,
+   "death_is_evidence": false,
+   "force": "2:13:16",
+   "id": "IA1_k0_l13",
+   "ladder": [
+    [
+     8,
+     16
+    ],
+    [
+     24,
+     32
+    ],
+    [
+     48,
+     64
+    ]
+   ],
+   "mut": null,
+   "params": {
+    "D": 16,
+    "k": 0,
+    "l": 13,
+    "nA": 8
+   },
+   "row": 6,
+   "runtime": "every:1",
+   "scenes": [
+    "I"
+   ],
+   "tree": "A"
+  },
+  {
+   "cand": 0,
+   "death_is_evidence": false,
+   "force": "4:14:16",
+   "id": "IA1_k2_l14",
+   "ladder": [
+    [
+     8,
+     16
+    ],
+    [
+     24,
+     32
+    ],
+    [
+     48,
+     64
+    ]
+   ],
+   "mut": null,
+   "params": {
+    "D": 16,
+    "k": 2,
+    "l": 14,
+    "nA": 8
+   },
+   "row": 7,
+   "runtime": "every:1",
+   "scenes": [
+    "I"
+   ],
+   "tree": "A"
+  },
+  {
+   "cand": 0,
+   "death_is_evidence": false,
+   "force": "5:15:16",
+   "id": "IA1_k3_l15",
+   "ladder": [
+    [
+     8,
+     16
+    ],
+    [
+     24,
+     32
+    ],
+    [
+     48,
+     64
+    ]
+   ],
+   "mut": null,
+   "params": {
+    "D": 16,
+    "k": 3,
+    "l": 15,
+    "nA": 8
+   },
+   "row": 8,
+   "runtime": "every:1",
+   "scenes": [
+    "I"
+   ],
+   "tree": "A"
+  },
+  {
+   "cand": 0,
+   "death_is_evidence": false,
+   "force": "2:15:16",
+   "id": "IA1_k0_l15",
+   "ladder": [
+    [
+     8,
+     16
+    ],
+    [
+     24,
+     32
+    ],
+    [
+     48,
+     64
+    ]
+   ],
+   "mut": null,
+   "params": {
+    "D": 16,
+    "k": 0,
+    "l": 15,
+    "nA": 8
+   },
+   "row": 9,
+   "runtime": "every:1",
+   "scenes": [
+    "I"
+   ],
+   "tree": "A"
+  },
+  {
+   "cand": 0,
+   "death_is_evidence": false,
+   "force": "4:13:16",
+   "id": "IA1_k2_l13",
+   "ladder": [
+    [
+     8,
+     16
+    ],
+    [
+     24,
+     32
+    ],
+    [
+     48,
+     64
+    ]
+   ],
+   "mut": null,
+   "params": {
+    "D": 16,
+    "k": 2,
+    "l": 13,
+    "nA": 8
+   },
+   "row": 10,
+   "runtime": "every:1",
+   "scenes": [
+    "I"
+   ],
+   "tree": "A"
+  },
+  {
+   "cand": 0,
+   "death_is_evidence": false,
+   "force": "5:14:16",
+   "id": "IA1_k3_l14",
+   "ladder": [
+    [
+     8,
+     16
+    ],
+    [
+     24,
+     32
+    ],
+    [
+     48,
+     64
+    ]
+   ],
+   "mut": null,
+   "params": {
+    "D": 16,
+    "k": 3,
+    "l": 14,
+    "nA": 8
+   },
+   "row": 11,
+   "runtime": "every:1",
+   "scenes": [
+    "I"
+   ],
+   "tree": "A"
+  },
+  {
+   "cand": 0,
+   "death_is_evidence": false,
+   "force": "2:14:16",
+   "id": "IA3_k0_l14",
+   "ladder": [
+    [
+     8,
+     16
+    ],
+    [
+     24,
+     32
+    ],
+    [
+     48,
+     64
+    ]
+   ],
+   "mut": null,
+   "params": {
+    "D": 16,
+    "k": 0,
+    "l": 14,
+    "nA": 8
+   },
+   "row": 12,
+   "runtime": "14,28,42",
+   "scenes": [
+    "I"
+   ],
+   "tree": "A"
+  },
+  {
+   "cand": 0,
+   "death_is_evidence": false,
+   "force": "5:42:16",
+   "id": "IA3_k3_l42",
+   "ladder": [
+    [
+     8,
+     16
+    ],
+    [
+     24,
+     32
+    ],
+    [
+     48,
+     64
+    ]
+   ],
+   "mut": null,
+   "params": {
+    "D": 16,
+    "k": 3,
+    "l": 42,
+    "nA": 8
+   },
+   "row": 13,
+   "runtime": "14,28,42",
+   "scenes": [
+    "I"
+   ],
+   "tree": "A"
+  },
+  {
+   "cand": 0,
+   "death_is_evidence": false,
+   "force": "4:42:16",
+   "id": "IA3_k2_l42",
+   "ladder": [
+    [
+     8,
+     16
+    ],
+    [
+     24,
+     32
+    ],
+    [
+     48,
+     64
+    ]
+   ],
+   "mut": null,
+   "params": {
+    "D": 16,
+    "k": 2,
+    "l": 42,
+    "nA": 8
+   },
+   "row": 14,
+   "runtime": "14,28,42",
+   "scenes": [
+    "I"
+   ],
+   "tree": "A"
+  },
+  {
+   "cand": 0,
+   "death_is_evidence": false,
+   "force": "5:14:16",
+   "id": "IA3_k3_l14",
+   "ladder": [
+    [
+     8,
+     16
+    ],
+    [
+     24,
+     32
+    ],
+    [
+     48,
+     64
+    ]
+   ],
+   "mut": null,
+   "params": {
+    "D": 16,
+    "k": 3,
+    "l": 14,
+    "nA": 8
+   },
+   "row": 15,
+   "runtime": "14,28,42",
+   "scenes": [
+    "I"
+   ],
+   "tree": "A"
+  },
+  {
+   "cand": 0,
+   "death_is_evidence": false,
+   "force": "4:14:16",
+   "id": "IAB",
+   "ladder": null,
+   "mut": null,
+   "params": {
+    "D": 16,
+    "k": 2,
+    "l": 14,
+    "nA": 8
+   },
+   "row": 16,
+   "runtime": "every:1",
+   "scenes": [
+    "ABORT_B"
+   ],
+   "tree": "A"
+  },
+  {
+   "cand": 0,
+   "death_is_evidence": false,
+   "force": null,
+   "id": "U2",
+   "ladder": null,
+   "mut": null,
+   "params": {},
+   "row": 17,
+   "runtime": null,
+   "scenes": [
+    "G6",
+    "S",
+    "M",
+    "REF"
+   ],
+   "tree": "U"
+  },
+  {
+   "cand": 0,
+   "death_is_evidence": true,
+   "force": "3:14:16",
+   "id": "VR",
+   "ladder": [
+    [
+     8,
+     16
+    ],
+    [
+     24,
+     32
+    ],
+    [
+     48,
+     64
+    ]
+   ],
+   "mut": "no_reinit",
+   "params": {
+    "D": 16,
+    "k": 1,
+    "l": 14,
+    "nA": 8
+   },
+   "row": 18,
+   "runtime": "14,28,42",
+   "scenes": [
+    "I"
+   ],
+   "tree": "A"
+  },
+  {
+   "cand": 0,
+   "death_is_evidence": true,
+   "force": null,
+   "id": "VS",
+   "ladder": null,
+   "mut": "no_stash_skip",
+   "params": {},
+   "row": 19,
+   "runtime": "14,28,42",
+   "scenes": [
+    "G6"
+   ],
+   "tree": "A"
+  }
+ ],
+ "job": "layerchunk_gate",
+ "plan_sha": "b44d6ec48d5c5e7617e41ed2f63ddfdfdeef32d604e4cd3e841fe12a9717e322",
+ "prereg": "rev1.3"
+}

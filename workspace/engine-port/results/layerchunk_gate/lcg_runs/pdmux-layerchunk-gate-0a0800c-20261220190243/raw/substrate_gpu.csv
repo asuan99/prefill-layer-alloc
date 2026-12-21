@@ -1,0 +1,2 @@
+uuid, name, driver_version, power.limit [W], power.max_limit [W], clocks.max.sm [MHz]
+GPU-9a8801c8-9737-d6cb-bb7d-beca736e7ca0, NVIDIA A100-SXM4-80GB, 580.178.04, 400.00 W, 400.00 W, 1410 MHz

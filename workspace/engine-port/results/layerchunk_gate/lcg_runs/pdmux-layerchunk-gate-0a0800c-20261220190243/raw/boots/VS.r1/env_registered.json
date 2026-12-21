@@ -1,0 +1,15 @@
+{
+ "HF_HUB_OFFLINE": "1",
+ "PDMUX_LAYERCHUNK": "1",
+ "PDMUX_LAYERCHUNK_LOG": "/opt/pdmux/prefill-layer-alloc/workspace/engine-port/results/layerchunk_gate/lcg_runs/pdmux-layerchunk-gate-0a0800c-20261220190243/raw/boots/VS.r1/layerchunk.jsonl",
+ "PDMUX_LAYERCHUNK_MUTATION_GATE": "1",
+ "PDMUX_LAYERCHUNK_MUT_NO_STASH_SKIP": "1",
+ "PDMUX_LAYERCHUNK_PLAN": "14,28,42",
+ "PYTHONPATH": "/data/runs/pdmux-layerchunk-gate-0a0800c-20261220190243/lcg_trees/A/python",
+ "SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION": "0",
+ "SGLANG_ENGINE_DEV": "/opt/pdmux/sglang_engine_dev/python",
+ "SGLANG_LOG_MS": "1",
+ "TRANSFORMERS_OFFLINE": "1",
+ "TZ": "UTC",
+ "__source": "proc_environ"
+}

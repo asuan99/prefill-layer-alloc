@@ -1,0 +1,36 @@
+{
+ "covariates": {
+  "context_len": null,
+  "max_running_requests": null,
+  "max_total_num_tokens": 1702371,
+  "model_path": "nvidia/NVIDIA-Nemotron-Nano-9B-v2-Base"
+ },
+ "pins": {
+  "attention_backend": "flashinfer",
+  "chunked_prefill_size": 8192,
+  "decode_attention_backend": null,
+  "disable_overlap_schedule": true,
+  "disable_piecewise_cuda_graph": true,
+  "enable_mixed_chunk": false,
+  "mamba_backend": "triton",
+  "mamba_full_memory_ratio": 0.9,
+  "mamba_scheduler_strategy": "no_buffer",
+  "mamba_ssm_dtype": null,
+  "mamba_track_interval": 256,
+  "max_mamba_cache_size": null,
+  "max_total_tokens": null,
+  "page_size": 1,
+  "prefill_attention_backend": null,
+  "random_seed": 1
+ },
+ "registered": {
+  "attention_backend": "flashinfer",
+  "chunked_prefill_size": 8192,
+  "disable_cuda_graph": false,
+  "disable_overlap_schedule": true,
+  "disable_piecewise_cuda_graph": true,
+  "disable_radix_cache": false,
+  "enable_mixed_chunk": false,
+  "random_seed": 1
+ }
+}

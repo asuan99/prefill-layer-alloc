@@ -34,6 +34,7 @@ layer span × token chunk 2차원 격자로 prefill을 실행하는 엔진과, �
 2. GPU 정확성 게이트 Job(launch.sh dry-run → 사용자 승인).
 3. 갈래 1(Nano PD-mux 출력 일치 게이트)은 이 트랙 우선순위 뒤.
 ## 사용자 결정 대기
+- **대기(2026-12-21)**: GATE INCOMPLETE의 남은 칸 G7(a)만 새 사전등록(§6). 선택지: (1) 실현 조건을 'abort가 진행 중 chunk에 닿음'의 엔진 기록으로 바꿈(stock 경로가 잡은 경우도 기록하는 새 기록, 엔진 바이트 변경·재봉인) (2) (a) 장면을 decode 끼움 중 abort로 바꿔 hook 경로를 강제(엔진 불변) (3) (a)를 판정에서 빼고 기술값으로 공시. 결과 보고·감사는 결정 뒤.
 - **결정(2026-12-21, 사용자) 8차**: analyzer r2 死因 = (1) 권고 — unpaired G0 반복에도 U 요청 오류 검사 복원(UNRESOLVED) + 재현 시험, 감사 없이 확정(감사 상한). 확정 판정 코드 sha256 `84cc4ac75f46f9b504051a3c1ef13ceee237a96d82276b07d77a608bb3e55486`(시험 65 OK, 수리 되돌린 변이는 새 시험 실패, 하네스 봉인 그대로). 회수 뒤 이 바이트로만 판정. promote 필요: 예.
 - **결정(2026-12-21, 사용자) 7차**: 하네스 감사 R-1 = (A) 권고 — 엔진 불변, 하네스가 스트림 사건마다 (wall, completion_tokens) 기록 + PREREG rev1.3에 V1 사망 경로 증거 규칙(조건 4개). R-2–R-4 함께 수리 → 재감사 r2(마지막, 수리 diff만). promote 필요: 예.
 - E3 (가) 구현이 남긴 결정(급하지 않음, E3 GPU 측정 PREREG 때): `lost` 집합을 GATE와 공유(현재) vs 분리 · E1+preempt 조합 허용(현재, 끼움 없는 대조군) · 계수 측정 전 E3 실행 시 자리값 0 대신 보수값 · 경계당 끼움 횟수 상한 · E3 + no-reinit 변이 조합.
@@ -44,7 +45,7 @@ layer span × token chunk 2차원 격자로 prefill을 실행하는 엔진과, �
 - **결정(2026-12-20, 사용자) 2차**: ① env 이름 `PDMUX_LAYERCHUNK_*` 그대로 확정. ② E3 판단식 수정 필요 — 끊을 수 없는 단위가 층 구간 하나만이 아니라 chunk도 포함되는 2차원 격자이므로 식을 그에 맞게 고친다. ③ 다른 prefill 끼움(E4) 검토 — 여러 요청을 배치 처리하므로 일부 요청은 옮기고 일부는 계속 실행해야 하는데, 둘이 한 배치에 있으면 동기화·재구성 문제가 생길 수 있음 → 확인. ④ 설계·구현 리뷰 진행 + GPU 정확성 게이트 PREREG 작성.
 - **결정(2026-12-20, 사용자)**: "새로운 워크트리를 기반으로 엔진 수정 진행 … 본 트랙에서는 2차원 격자에 대한 설계 및 엔진 수정을 최우선 사항으로" · 이름 `layerchunk` · 기준 preempt-sim HEAD. G6 봉인 파일(`preempt_pb.py`·`preempt_pb_scheduler.patch`)은 이 branch에서도 고치지 않음.
 ## 실행 중·미회수 Job
-- `pdmux-layerchunk-gate-0a0800c-20261220190243`(slug `job-v4o6i1fwbqz6`, 커밋 `0a0800ce`, 봉인 바이트 = `4e33b4a0`, image sglang-py312-runtime@4414b5f9 = preempt-engine Job과 같음, launch는 `PDMUX_VESSL_ENV=…/vessl.sg312.env` 필수). boot 19, 약 2.3–3.8 h [유도]. 회수 전 `lcg_analyze.py` 커밋·감사(C1).
+- **회수(2026-12-21)** `pdmux-layerchunk-gate-0a0800c-20261220190243`(slug `job-v4o6i1fwbqz6`, 봉인 바이트 `4e33b4a0`, sg312 image): rc 0, 44 분, boot 19 전부 1회(재시도 0), fetch DONE+sha256·raw SHA256SUMS OK. 확정 판정 코드(sha `84cc4ac7…`) 결과 `lcg_runs/…0190243/VERDICT.json`·`SUMMARY.html`: **GATE INCOMPLETE** — G0–G6·G9 PASS(판정 짝 41/28/28/30/48/20/4/6, FAIL 0), V1 DETECTED(VR 서버 사망 rc -9, mamba `num_actual_tokens == projected_states.shape[0]` AssertionError = §7 예상), V2 DETECTED, **G7 NOT_REALIZED**: (b) IAB 실현, (a) A1 abort는 둘째 chunk(ord 64) 진행 중에 닿았으나 stock `abort_request`가 `cur_batch.reqs`로 먼저 `to_finish`를 세워 hook이 건너뜀 → `abort_inflight` 기록 0(요청은 finish=abort·서버 생존·누수 0·재송신/이후 요청 = U1 기술값 equal). 원인 판독: decode 끼움 없는 장면에선 hook 경로가 구조상 안 탐. GPU clock throttle 표본 4545/26888(정확성 판정엔 무관, 공시).
 - 실패·회수: 1차 `…a806f36-20261220183420` rc 16(경로 resolve, 수리 `4e33b4a0`) · 2차 `…8d5b014-20261220185902` rc 13(py3.14 image로 제출한 운영 실수, 하네스 image 확인이 boot 전에 막음). 둘 다 boot 0·측정 0.
 ## 금지 서술 (링크만)
 범위 감사 r1 F1–F5(`results/preempt_sim/VERDICT_2d_grid_scope_r1_2026-12-20.md`) · 층 시간 M-a 인용 불가 · 식·[유도] 값 서빙 이득 인용 금지.

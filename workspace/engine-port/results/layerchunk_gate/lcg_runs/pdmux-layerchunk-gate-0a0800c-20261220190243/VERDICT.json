@@ -1,0 +1,513 @@
+{
+ "analyzer": {
+  "conservative_readings": [
+   "C-1",
+   "C-2",
+   "C-3",
+   "C-4",
+   "C-5",
+   "C-6",
+   "C-7",
+   "C-8",
+   "C-9",
+   "C-10",
+   "C-11",
+   "C-12",
+   "C-13",
+   "C-14",
+   "C-15",
+   "C-16",
+   "C-17",
+   "C-18",
+   "C-19",
+   "C-20"
+  ],
+  "file": "lcg_analyze.py",
+  "sha256": "84cc4ac75f46f9b504051a3c1ef13ceee237a96d82276b07d77a608bb3e55486",
+  "version": "lcg_analyze rev1 (PREREG rev1.3)"
+ },
+ "boots": {
+  "A0": {
+   "dead": false,
+   "leak_hits": 0,
+   "problems": [],
+   "run": 1,
+   "status": "OK",
+   "valid": true
+  },
+  "A1": {
+   "dead": false,
+   "leak_hits": 0,
+   "problems": [],
+   "run": 1,
+   "status": "OK",
+   "valid": true
+  },
+  "A3": {
+   "dead": false,
+   "leak_hits": 0,
+   "problems": [],
+   "run": 1,
+   "status": "OK",
+   "valid": true
+  },
+  "A56": {
+   "dead": false,
+   "leak_hits": 0,
+   "problems": [],
+   "run": 1,
+   "status": "OK",
+   "valid": true
+  },
+  "IA1_k0_l13": {
+   "dead": false,
+   "leak_hits": 0,
+   "problems": [],
+   "run": 1,
+   "status": "OK",
+   "valid": true
+  },
+  "IA1_k0_l15": {
+   "dead": false,
+   "leak_hits": 0,
+   "problems": [],
+   "run": 1,
+   "status": "OK",
+   "valid": true
+  },
+  "IA1_k2_l13": {
+   "dead": false,
+   "leak_hits": 0,
+   "problems": [],
+   "run": 1,
+   "status": "OK",
+   "valid": true
+  },
+  "IA1_k2_l14": {
+   "dead": false,
+   "leak_hits": 0,
+   "problems": [],
+   "run": 1,
+   "status": "OK",
+   "valid": true
+  },
+  "IA1_k3_l14": {
+   "dead": false,
+   "leak_hits": 0,
+   "problems": [],
+   "run": 1,
+   "status": "OK",
+   "valid": true
+  },
+  "IA1_k3_l15": {
+   "dead": false,
+   "leak_hits": 0,
+   "problems": [],
+   "run": 1,
+   "status": "OK",
+   "valid": true
+  },
+  "IA3_k0_l14": {
+   "dead": false,
+   "leak_hits": 0,
+   "problems": [],
+   "run": 1,
+   "status": "OK",
+   "valid": true
+  },
+  "IA3_k2_l42": {
+   "dead": false,
+   "leak_hits": 0,
+   "problems": [],
+   "run": 1,
+   "status": "OK",
+   "valid": true
+  },
+  "IA3_k3_l14": {
+   "dead": false,
+   "leak_hits": 0,
+   "problems": [],
+   "run": 1,
+   "status": "OK",
+   "valid": true
+  },
+  "IA3_k3_l42": {
+   "dead": false,
+   "leak_hits": 0,
+   "problems": [],
+   "run": 1,
+   "status": "OK",
+   "valid": true
+  },
+  "IAB": {
+   "dead": false,
+   "leak_hits": 0,
+   "problems": [],
+   "run": 1,
+   "status": "OK",
+   "valid": true
+  },
+  "U1": {
+   "dead": false,
+   "leak_hits": 0,
+   "problems": [],
+   "run": 1,
+   "status": "OK",
+   "valid": true
+  },
+  "U2": {
+   "dead": false,
+   "leak_hits": 0,
+   "problems": [],
+   "run": 1,
+   "status": "OK",
+   "valid": true
+  },
+  "VR": {
+   "dead": true,
+   "leak_hits": 0,
+   "problems": [],
+   "run": 1,
+   "status": "DEAD",
+   "valid": true
+  },
+  "VS": {
+   "dead": false,
+   "leak_hits": 0,
+   "problems": [],
+   "run": 1,
+   "status": "OK",
+   "valid": true
+  }
+ },
+ "descriptive": {},
+ "disclosures": [
+  "D-2: G5\u00b7V1 \uc720\ud6a8 \uc9dd\uc758 'decode \ubc30\uce58 \ud06c\uae30 1' \ud310\ub3c5(C-2)\uc5d0 \uc4f4 A \ub9c8\uc9c0\ub9c9\u00b7B \uccab \uc2a4\ud2b8\ub9bc \uc0ac\uac74 \uc21c\uc11c\ub3c4 \ud074\ub77c\uc774\uc5b8\ud2b8 \uc218\uc2e0 \uc2dc\uac01\uc774\ub2e4. \uc774 \uc870\uac74\uc740 \uc5d4\uc9c4 \uae30\ub85d \uc870\uac74(interleave_skipped_empty \uc99d\uac00)\uc5d0 \ub354\ud574 \uc9dd\uc744 \uc881\ud788\uae30\ub9cc \ud558\uace0 \ub113\ud788\uc9c0 \uc54a\ub294\ub2e4.",
+  "m-1: G4\u00b7G6 \ub77c\ubca8\uc758 \uc11c\ubc84 \uc0ac\ub9dd\u00b7\ub204\uc218 FAIL\uc740 \ub4f1\ub85d \u00a75 G4\u00b7G6 FAIL \uce78\uc5d0 \uc5c6\ub294 analyzer \ud310\ub3c5(C-5)\uc774\ub2e4. G4\u00b7G6 arm boot\ub294 \ubaa8\ub450 G1\u2013G3 arm\uc774\ub77c GATE \ub77c\ubca8\uc740 \ubc14\ub00c\uc9c0 \uc54a\ub294\ub2e4.",
+  "m-2: G4 \uc11c\uba85\uc740 server.log Prefill \uc904\uc758 (#new-seq, #new-token, #cached-token) \uc5f4\ub85c, \ub4f1\ub85d \uc11c\uba85(rid \uc9d1\ud569\u00b7rid\ubcc4 extend \uae38\uc774)\ubcf4\ub2e4 \uac70\uce60\ub2e4. runtime boot\uc5d0\uc11c\ub294 chunk_end.rids\ub85c rid \uc218\ub9cc \ub300\uc870\ud588\ub2e4.",
+  "m-3: S \uc694\uccad\uc5d0\uc11c cached_tokens \u2260 0\uc778 \uac83\uc740 \ub4f1\ub85d(\u00a73-1)\ub300\ub85c \ube90\uace0, 1\uac74\uc774\ub77c\ub3c4 \ube60\uc9c0\uba74 \uadf8 \uc9c8\ubb38\uc744 PASS\ub85c \ub0b4\uc9c0 \uc54a\uc558\ub2e4(INVALID, \ub4f1\ub85d\ubcf4\ub2e4 \uc5c4\uaca9)."
+ ],
+ "gate": {
+  "label": "INCOMPLETE",
+  "why": [
+   "G7 NOT_REALIZED"
+  ]
+ },
+ "integrity": {
+  "notes": [],
+  "ok": true,
+  "problems": []
+ },
+ "prereg": "PREREG_LCGATE_rev1.3_2026-12-21.html",
+ "questions": {
+  "G0": {
+   "blocks": [],
+   "descriptive": [],
+   "label": "PASS",
+   "mismatches": [],
+   "n_judged_pairs": 41,
+   "notes": []
+  },
+  "G1": {
+   "blocks": [],
+   "descriptive": [],
+   "fails": [],
+   "label": "PASS",
+   "n_judged_pairs": 28,
+   "notes": [],
+   "why_empty": null
+  },
+  "G2": {
+   "blocks": [],
+   "descriptive": [],
+   "fails": [],
+   "label": "PASS",
+   "n_judged_pairs": 28,
+   "notes": [],
+   "why_empty": null
+  },
+  "G3": {
+   "blocks": [],
+   "descriptive": [],
+   "fails": [],
+   "label": "PASS",
+   "n_judged_pairs": 30,
+   "notes": [],
+   "why_empty": null
+  },
+  "G4": {
+   "blocks": [],
+   "descriptive": [],
+   "fails": [],
+   "label": "PASS",
+   "n_judged_pairs": 48,
+   "notes": [],
+   "why_empty": null
+  },
+  "G5": {
+   "blocks": [],
+   "descriptive": [],
+   "fails": [],
+   "label": "PASS",
+   "n_judged_pairs": 20,
+   "notes": [
+    {
+     "cells": [
+      {
+       "candidates": [
+        {
+         "A": "equal",
+         "B": "equal",
+         "batch1": true,
+         "batch1_why": [],
+         "boot": "IA1_k0_l13",
+         "realized": true,
+         "valid": true,
+         "why": []
+        }
+       ],
+       "cell": "IA1_k0_l13"
+      },
+      {
+       "candidates": [
+        {
+         "A": "equal",
+         "B": "equal",
+         "batch1": true,
+         "batch1_why": [],
+         "boot": "IA1_k2_l14",
+         "realized": true,
+         "valid": true,
+         "why": []
+        }
+       ],
+       "cell": "IA1_k2_l14"
+      },
+      {
+       "candidates": [
+        {
+         "A": "equal",
+         "B": "equal",
+         "batch1": true,
+         "batch1_why": [],
+         "boot": "IA1_k3_l15",
+         "realized": true,
+         "valid": true,
+         "why": []
+        }
+       ],
+       "cell": "IA1_k3_l15"
+      },
+      {
+       "candidates": [
+        {
+         "A": "equal",
+         "B": "equal",
+         "batch1": true,
+         "batch1_why": [],
+         "boot": "IA1_k0_l15",
+         "realized": true,
+         "valid": true,
+         "why": []
+        }
+       ],
+       "cell": "IA1_k0_l15"
+      },
+      {
+       "candidates": [
+        {
+         "A": "equal",
+         "B": "equal",
+         "batch1": true,
+         "batch1_why": [],
+         "boot": "IA1_k2_l13",
+         "realized": true,
+         "valid": true,
+         "why": []
+        }
+       ],
+       "cell": "IA1_k2_l13"
+      },
+      {
+       "candidates": [
+        {
+         "A": "equal",
+         "B": "equal",
+         "batch1": true,
+         "batch1_why": [],
+         "boot": "IA1_k3_l14",
+         "realized": true,
+         "valid": true,
+         "why": []
+        }
+       ],
+       "cell": "IA1_k3_l14"
+      },
+      {
+       "candidates": [
+        {
+         "A": "equal",
+         "B": "equal",
+         "batch1": true,
+         "batch1_why": [],
+         "boot": "IA3_k0_l14",
+         "realized": true,
+         "valid": true,
+         "why": []
+        }
+       ],
+       "cell": "IA3_k0_l14"
+      },
+      {
+       "candidates": [
+        {
+         "A": "equal",
+         "B": "equal",
+         "batch1": true,
+         "batch1_why": [],
+         "boot": "IA3_k3_l42",
+         "realized": true,
+         "valid": true,
+         "why": []
+        }
+       ],
+       "cell": "IA3_k3_l42"
+      },
+      {
+       "candidates": [
+        {
+         "A": "equal",
+         "B": "equal",
+         "batch1": true,
+         "batch1_why": [],
+         "boot": "IA3_k2_l42",
+         "realized": true,
+         "valid": true,
+         "why": []
+        }
+       ],
+       "cell": "IA3_k2_l42"
+      },
+      {
+       "candidates": [
+        {
+         "A": "equal",
+         "B": "equal",
+         "batch1": true,
+         "batch1_why": [],
+         "boot": "IA3_k3_l14",
+         "realized": true,
+         "valid": true,
+         "why": []
+        }
+       ],
+       "cell": "IA3_k3_l14"
+      }
+     ],
+     "coverage": {
+      "k3": true,
+      "l13_A1": true,
+      "l14": true,
+      "l15": true,
+      "l42_A3": true
+     }
+    }
+   ],
+   "why_empty": null
+  },
+  "G6": {
+   "blocks": [],
+   "descriptive": [],
+   "fails": [],
+   "label": "PASS",
+   "n_judged_pairs": 4,
+   "notes": [],
+   "why_empty": null
+  },
+  "G7": {
+   "blocks": [
+    {
+     "detail": "abort (a): no abort_inflight record for the request; harness ledger: not realized",
+     "label": "NOT_REALIZED"
+    }
+   ],
+   "descriptive": [
+    {
+     "akey": "ABA:resend",
+     "arm": "A1",
+     "judged": false,
+     "ref": "U1",
+     "result": "equal",
+     "results": [
+      [
+       "equal",
+       ""
+      ]
+     ],
+     "rkey": "REF:ABA"
+    },
+    {
+     "akey": "PA:after",
+     "arm": "A1",
+     "judged": false,
+     "ref": "U1",
+     "result": "equal",
+     "results": [
+      [
+       "equal",
+       ""
+      ]
+     ],
+     "rkey": "REF:PA"
+    }
+   ],
+   "fails": [],
+   "label": "NOT_REALIZED",
+   "n_judged_pairs": 2,
+   "notes": [],
+   "why_empty": null
+  },
+  "G8": {
+   "label": "EXCLUDED",
+   "why": "rev1.2: excluded from the gate by user decision 2026-12-21 (6th); no label, not in the GATE"
+  },
+  "G9": {
+   "blocks": [],
+   "descriptive": [],
+   "fails": [],
+   "label": "PASS",
+   "n_judged_pairs": 6,
+   "notes": [],
+   "why_empty": null
+  },
+  "V1": {
+   "candidates": [
+    {
+     "batch1": false,
+     "boot": "VR",
+     "dead": true,
+     "realized": false,
+     "valid": true,
+     "why": [
+      "1 chunk_end records with rids == {B} (need 4)",
+      "B has fewer chunk_end records than k + 1",
+      "no cell record after the stop cell",
+      "harness ledger does not record the window as realized"
+     ]
+    }
+   ],
+   "death_path": null,
+   "label": "DETECTED",
+   "why": [
+    "VR: server died, mut_reinit_skipped 1 recorded (server error)"
+   ]
+  },
+  "V2": {
+   "label": "DETECTED",
+   "why": [
+    "second output differs"
+   ]
+  }
+ },
+ "raw": "lcg_runs/pdmux-layerchunk-gate-0a0800c-20261220190243/raw"
+}

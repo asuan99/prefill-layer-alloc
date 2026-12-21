@@ -1,0 +1,12 @@
+{
+  "samples": 26888,
+  "throttle_active_samples": 4545,
+  "throttle_flag": true,
+  "per_gpu": {
+    "0": {
+      "samples": 26888,
+      "throttle_active_samples": 4545,
+      "throttle_flag": true
+    }
+  }
+}
